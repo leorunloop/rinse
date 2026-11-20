@@ -150,12 +150,8 @@ enum Format {
         return "\(value) B"
     }
 
-    /// 整数百分比：空间/内存占用的主读数用，0.1% 的差别在这里没有意义。
-    static func percent(_ value: Double) -> String {
-        String(format: "%.0f%%", value)
-    }
-
-    /// 一位小数百分比：CPU 的量化步进约 0.1%（100 Hz tick），整数会把跳动抹平。
+    /// 一位小数百分比：面板上的占用率统一用它。CPU 的量化步进约 0.1%（100 Hz tick），
+    /// 空间/内存的 0.1% 也有意义（32 GiB 的 0.1% ≈ 33 MiB，不是噪声）。
     static func percent1(_ value: Double) -> String {
         String(format: "%.1f%%", value)
     }

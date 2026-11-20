@@ -26,8 +26,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # `-l` 会优先选 .dylib——它的 install_name 是构建目录绝对路径（不自包含），
 # 而且本机 ld-27106 解析该 dylib 时报 "mis-aligned LINKEDIT string pool"。
 # .app 按设计静态链接，见 apps/macos/README.md。
+# `-disable-sandbox`：Swift 宏（`@State` / `@Environment` 等）在编译期要拉起
+# swift-plugin-server，而本机构建已经在 DSH 的沙箱里，插件服务器再套一层
+# sandbox-exec 会直接失败（"sandbox_apply: Operation not permitted"），
+# 表现为 "SwiftUIMacros.StateMacro could not be found / malformed response"。
+# 关掉编译器自己的插件沙箱即可；构建输入都是仓库内源码，风险可控。
 # shellcheck disable=SC2086
-swiftc -O -parse-as-library \
+swiftc -O -parse-as-library -disable-sandbox \
     -target "$TARGET" \
     -import-objc-header "$ROOT/apps/macos/Bridging.h" \
     -Xcc -fmodules-cache-path="$BUILD_ROOT/clang-modules" \

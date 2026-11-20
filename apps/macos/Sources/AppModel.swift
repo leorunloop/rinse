@@ -14,6 +14,9 @@ final class AppModel: ObservableObject {
 
     /// 1 Hz：Rust 侧的 CPU 采样窗口也按 1 秒算（`rinse.h` 的 `rinse_sample_json`）。
     private static let sampleInterval: TimeInterval = 1
+    /// 显示层平滑窗口：1 秒窗口的 CPU 抖动可达 ±15 个点，面板取最近 3 次（≈3 秒）平均，
+    /// 与活动监视器（默认 5 秒更新）的观感对齐。口径不变，只是别让数字一秒跳一次。
+    private static let cpuAverageWindow = 3
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var status: StatusReport?
@@ -34,6 +37,8 @@ final class AppModel: ObservableObject {
     private var isSystemSleeping = false
     /// 暂停后恢复的第一帧窗口长度不可控（唤醒/刚可见），它的 CPU 不可信，整帧丢弃。
     private var discardNextCPU = false
+    /// 最近几次 CPU 采样，最多 [`cpuAverageWindow`] 个；空窗时界面显示「—」。
+    private var cpuSamples: [CpuStat] = []
 
     init() {
         abiMatches = RinseBridge.abiVersion == RinseBridge.supportedABIVersion
@@ -47,6 +52,9 @@ final class AppModel: ObservableObject {
     }
 
     var isScanning: Bool { phase == .scanning }
+
+    /// 当前平均值覆盖的采样次数（0–3），界面用它标注「近 N 秒」；0 表示还没样本。
+    var cpuWindowSeconds: Int { cpuSamples.count }
 
     // MARK: 系统读数（1 Hz）
 
@@ -77,6 +85,7 @@ final class AppModel: ObservableObject {
             resumeAfterPause()
         } else {
             stopTicker()
+            resetCPUWindow()
         }
     }
 
@@ -85,6 +94,7 @@ final class AppModel: ObservableObject {
         guard abiMatches else { return }
         isSystemSleeping = true
         stopTicker()
+        resetCPUWindow()
     }
 
     /// 系统唤醒：恢复 1 Hz，并丢弃首帧 CPU（间隔不可控）。
@@ -146,12 +156,43 @@ final class AppModel: ObservableObject {
         }
         status = report
         if discardNextCPU {
-            cpu = nil
+            // 恢复后的首帧：CPU 窗口长度不可控，不参与平均，界面回到「—」。
             discardNextCPU = false
+            resetCPUWindow()
+        } else if let sample = report.cpu {
+            cpuSamples.append(sample)
+            if cpuSamples.count > Self.cpuAverageWindow {
+                cpuSamples.removeFirst(cpuSamples.count - Self.cpuAverageWindow)
+            }
+            cpu = Self.average(cpuSamples)
         } else {
-            cpu = report.cpu
+            // Rust 判定这次没有可用 CPU（首帧 / 间隔超过 3 倍窗口）：空窗，显示「—」。
+            resetCPUWindow()
         }
         statusError = nil
+    }
+
+    /// 清空平滑窗口；界面随即显示「—」而不是旧数字。
+    private func resetCPUWindow() {
+        cpuSamples.removeAll()
+        cpu = nil
+    }
+
+    /// 最近几次采样的分量平均；`window_ms` 累加，`cores` 取最新一帧。
+    private static func average(_ samples: [CpuStat]) -> CpuStat? {
+        guard let last = samples.last else { return nil }
+        let count = Double(samples.count)
+        let mean = { (value: (CpuStat) -> Double) in
+            samples.reduce(0.0) { $0 + value($1) } / count
+        }
+        return CpuStat(
+            userPercent: mean(\.userPercent),
+            systemPercent: mean(\.systemPercent),
+            idlePercent: mean(\.idlePercent),
+            nicePercent: mean(\.nicePercent),
+            windowMs: samples.reduce(0) { $0 + $1.windowMs },
+            cores: last.cores
+        )
     }
 
     // MARK: 扫描
