@@ -29,7 +29,7 @@ mod walk_common;
 use std::path::PathBuf;
 
 pub use bundles::{BundleInfo, bundle_info};
-pub use cpu::{CpuSampler, cpu_snapshot, cpu_ticks};
+pub use cpu::{CoreBusy, CpuSampler, cpu_snapshot, cpu_ticks, per_core_usage};
 pub use fast_walk::FastWalker;
 pub use paths::home;
 pub use portable_walk::PortableWalker;

@@ -87,7 +87,7 @@ cargo build --release -p rinse-cli
 
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace   # 93 通过：core 40 / macos 19 / ai 10 / ffi 9 / cli 15
+cargo test --workspace   # 95 通过：core 40 / macos 21 / ai 10 / ffi 9 / cli 15
 ```
 
 退出码：`0` 成功；`2` 参数非法（clap，例如 `--panel urgent`）；其余错误 `1`（stderr 一行 `rinse: ...`）。
@@ -168,7 +168,7 @@ name/type/size/linkcount/mtime，配合 rayon 按子目录并行下探。工程�
 
 | 里程碑 | 范围 |
 |---|---|
-| **M1（2026-11-20 完成）** | 只读扫描闭环：`status` / `scan` / `plan` / `spin` / `drain`，JSON 契约 v2（系统读数改口径），零写盘；93 测试通过 |
+| **M1（2026-11-20 完成）** | 只读扫描闭环：`status` / `scan` / `plan` / `spin` / `drain`，JSON 契约 v2（系统读数改口径），零写盘；95 测试通过 |
 | M2 | `rinsed` 守护进程、写路径（`Trash` 移动）、journal 与回滚、`apply`、配置持久化、AI 复核 |
 | M3（已部分交付） | SwiftUI 桌面端已可运行（看板 / 选档 / 扫描结果 / 三态），待办：图标、「叮」完成音、FDA 引导页 |
 | M4 | Developer ID 签名与公证、Sparkle 更新、通用二进制（arm64 + x86_64） |

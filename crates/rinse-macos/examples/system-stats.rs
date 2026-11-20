@@ -65,6 +65,22 @@ fn main() {
         ticks.total()
     );
 
+    match cpu::per_core_usage(window) {
+        Ok(cores) => {
+            let busy: Vec<String> = cores
+                .iter()
+                .map(|core| format!("core{} {:.0}%", core.index, core.busy_percent()))
+                .collect();
+            let mean =
+                cores.iter().map(|core| core.busy_percent()).sum::<f64>() / cores.len() as f64;
+            println!("按核        : {}", busy.join("  "));
+            // 聚合接口给的就是各核 tick 之和，所以「同一窗口的按核平均」= 聚合值；
+            // 上面那行「使用率」是另一个 1 秒窗口，逐位不必相等。
+            println!("本次窗口聚合: {mean:.1}%（= 按核平均，与上面的使用率是两个不同窗口）");
+        }
+        Err(err) => println!("按核读数失败: {err}"),
+    }
+
     println!("\n== 内存 ==");
     let memory = &report.memory;
     println!(

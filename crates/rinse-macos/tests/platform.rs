@@ -17,7 +17,7 @@ use rinse_core::scope;
 use rinse_core::{FdaState, Panel, PressureLevel, Risk, WalkOptions, Walker, WalkerKind};
 use rinse_macos::{
     CpuSampler, FastWalker, PlatformError, PortableWalker, bundle_info, cpu_snapshot,
-    memory_report, residue_candidates, status_for, status_with_cpu, targets_for,
+    memory_report, per_core_usage, residue_candidates, status_for, status_with_cpu, targets_for,
     uninstall_report_for_app, uninstall_report_for_id,
 };
 
@@ -690,5 +690,57 @@ fn cpu_sampler_needs_two_samples_and_drops_stale_ones() {
     assert!(
         sampler.sample().expect("过期采样不应失败").is_none(),
         "超过 3 倍窗口的样本必须丢弃"
+    );
+}
+
+/// 按核读数：每核四态之和必须是 100%，聚合口径就是各核平均。
+#[test]
+fn per_core_usage_covers_every_core_and_sums_to_100() {
+    let cores = per_core_usage(Duration::from_millis(600)).expect("按核采样不应失败");
+    assert!(!cores.is_empty(), "至少要有一个核");
+    assert_eq!(
+        cores.len(),
+        (0..cores.len())
+            .map(|i| i as u32)
+            .filter(|i| cores.iter().any(|c| c.index == *i))
+            .count(),
+        "index 必须是 0..n 连续"
+    );
+    let mut mean = 0.0;
+    for core in &cores {
+        let sum = core.user_percent + core.system_percent + core.idle_percent + core.nice_percent;
+        assert!(
+            (sum - 100.0).abs() < 1e-6,
+            "core{} 四态之和应为 100%，实际 {sum}",
+            core.index
+        );
+        assert!((0.0..=100.0).contains(&core.busy_percent()));
+        mean += core.busy_percent();
+    }
+    mean /= cores.len() as f64;
+    assert!((0.0..=100.0).contains(&mean), "平均占用越界：{mean}");
+}
+
+/// 采样器：窗口太短时丢弃样本，但**保留旧基准**，所以下一次窗口会累加变长。
+#[test]
+fn sampler_discards_short_window_without_losing_baseline() {
+    let mut sampler = CpuSampler::new(Duration::from_millis(1000));
+    assert!(sampler.sample().expect("首次采样不应失败").is_none());
+
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        sampler.sample().expect("短窗口采样不应失败").is_none(),
+        "100 ms 窗口必须被丢弃"
+    );
+
+    std::thread::sleep(Duration::from_millis(600));
+    let usage = sampler
+        .sample()
+        .expect("采样不应失败")
+        .expect("累计窗口 >500 ms 后必须出数");
+    assert!(
+        usage.window_ms >= 550,
+        "短样本不能重置基准，窗口应约 700 ms，实际 {} ms",
+        usage.window_ms
     );
 }
