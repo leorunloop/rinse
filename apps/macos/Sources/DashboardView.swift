@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import SwiftUI
 
 // MARK: - 顶层布局
@@ -18,11 +20,22 @@ struct RootView: View {
         .background(Theme.bg)
         .preferredColorScheme(.dark)
         .onAppear {
-            model.refreshStatus()
+            model.startLiveUpdates()
             // 冒烟/截图用：RINSE_AUTOSCAN=1 时启动即扫描一次。
             if ProcessInfo.processInfo.environment["RINSE_AUTOSCAN"] == "1" {
                 model.scan()
             }
+        }
+        // 只有「窗口完全不可见」才停表；失焦、被别的窗口部分遮挡都不算。
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
+            guard let window = note.object as? NSWindow else { return }
+            model.setWindowVisible(window.occlusionState.contains(.visible))
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+            model.suspendLiveUpdates()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            model.resumeLiveUpdates()
         }
     }
 }
@@ -140,6 +153,8 @@ struct MetricsRow: View {
     private var readouts: some View {
         PanelSurface {
             VStack(spacing: Theme.space3) {
+                readout(label: "CPU", value: cpuValue, sub: cpuDetail)
+                rule
                 readout(
                     label: "磁盘可用",
                     value: model.status.map { Format.bytes($0.disk.importantAvailableBytes) } ?? "—",
@@ -159,6 +174,25 @@ struct MetricsRow: View {
                 )
             }
         }
+    }
+
+    /// CPU 使用率：拿不到（首帧、唤醒首帧、采样失败）显示「—」，绝不显示 0%。
+    private var cpuValue: String {
+        guard let cpu = model.cpu else { return "—" }
+        return Format.percent1(cpu.usagePercent)
+    }
+
+    /// 明细行：nice 并入用户态。CPU 是中性文字，强调色仍只留给主操作与 hero 数字。
+    private var cpuDetail: String {
+        guard let cpu = model.cpu else {
+            return model.status == nil ? "读取中" : "等待采样"
+        }
+        return String(
+            format: "系统 %.1f · 用户 %.1f · 空闲 %.1f",
+            cpu.systemPercent,
+            cpu.displayUserPercent,
+            cpu.idlePercent
+        )
     }
 
     /// 可用量是「含可清除」口径，把其中可清除的部分单列，避免把可清除当成马上能删的字节。

@@ -26,6 +26,11 @@ struct CpuStat: Decodable {
     var usagePercent: Double {
         min(100, max(0, userPercent + systemPercent + nicePercent))
     }
+
+    /// 明细行里的「用户」：桌面上 nice 几乎总是 0，但仍按分析稿 §D1 并入用户态。
+    var displayUserPercent: Double {
+        min(100, userPercent + nicePercent)
+    }
 }
 
 struct DiskStat: Decodable {

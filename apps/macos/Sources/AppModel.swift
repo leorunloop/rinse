@@ -1,7 +1,8 @@
+import AppKit
 import Foundation
 import SwiftUI
 
-/// 界面状态机：扫描只有一个在跑，结果与错误都落在同一个地方。
+/// 界面状态机：扫描只有一个在跑；系统读数由后台串行队列按 1 Hz 采样驱动。
 @MainActor
 final class AppModel: ObservableObject {
     enum Phase: Equatable {
@@ -11,32 +12,145 @@ final class AppModel: ObservableObject {
         case failed(String)
     }
 
+    /// 1 Hz：Rust 侧的 CPU 采样窗口也按 1 秒算（`rinse.h` 的 `rinse_sample_json`）。
+    private static let sampleInterval: TimeInterval = 1
+
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var status: StatusReport?
+    /// 展示用的 CPU 读数：首次采样与「暂停后恢复的首帧」为 `nil`，界面显示「—」而不是 0%。
+    @Published private(set) var cpu: CpuStat?
     @Published private(set) var statusError: String?
     @Published private(set) var plan: ScanPlan?
     @Published var panel: RinsePanel = .auto
 
-    private let formatter = DateComponentsFormatter()
+    /// 所有采样都走这一条串行队列：C ABI 不在主线程执行；而且 Rust 的采样器按调用顺序
+    /// 配对 tick，并发调用会互相偷窗口，「重新读取」与 1 Hz 定时器必须排队。
+    private let sampleQueue = DispatchQueue(label: "io.rinse.sample", qos: .utility)
+    private var ticker: DispatchSourceTimer?
+    private let abiMatches: Bool
 
-    var isScanning: Bool { phase == .scanning }
+    /// 窗口完全不可见（occlusion）或系统睡眠时停表；窗口失焦不算暂停。
+    private var isWindowVisible = true
+    private var isSystemSleeping = false
+    /// 暂停后恢复的第一帧窗口长度不可控（唤醒/刚可见），它的 CPU 不可信，整帧丢弃。
+    private var discardNextCPU = false
 
-    // MARK: 状态
-
-    func refreshStatus() {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let json = RinseBridge.statusJSON()
-            guard let self else { return }
-            if let json, let report = try? RinseDecode.status(json) {
-                Task { @MainActor in self.apply(status: report) }
-            } else {
-                Task { @MainActor in self.statusError = "读取系统状态失败（详见 stderr）" }
-            }
+    init() {
+        abiMatches = RinseBridge.abiVersion == RinseBridge.supportedABIVersion
+        if !abiMatches {
+            // 链接到旧库时先在这里把话说清楚，否则界面只会显示一串读取失败。
+            let message = "链接的 Rust 库 ABI 版本是 \(RinseBridge.abiVersion)，"
+                + "本 App 需要 \(RinseBridge.supportedABIVersion)，请重新构建"
+            statusError = message
+            FileHandle.standardError.write(Data("[rinse] \(message)\n".utf8))
         }
     }
 
-    private func apply(status report: StatusReport) {
+    var isScanning: Bool { phase == .scanning }
+
+    // MARK: 系统读数（1 Hz）
+
+    /// 界面出现时调用一次：立刻补一帧（CPU 首帧为 null），之后每 1 秒一帧。
+    func startLiveUpdates() {
+        guard abiMatches else { return }
+        // 启动就被隐藏（例如 `open -j`）时先别跑，等可见性通知。
+        let visibleWindows = NSApp.windows.filter {
+            $0.isVisible && $0.occlusionState.contains(.visible)
+        }
+        isWindowVisible = NSApp.windows.isEmpty || !visibleWindows.isEmpty
+        guard isWindowVisible else { return }
+        startTicker()
+        sampleNow()
+    }
+
+    /// 「重新读取」按钮：立刻补一帧。与 1 Hz 定时器共用队列，不会并发进 C ABI。
+    func refreshStatus() {
+        guard abiMatches else { return }
+        sampleNow()
+    }
+
+    /// 窗口可见性变化：只有「完全不可见」才停表，失焦/被部分遮挡都继续刷新。
+    func setWindowVisible(_ visible: Bool) {
+        guard abiMatches, visible != isWindowVisible else { return }
+        isWindowVisible = visible
+        if visible {
+            resumeAfterPause()
+        } else {
+            stopTicker()
+        }
+    }
+
+    /// 系统即将睡眠：停表（睡眠期间 tick 不增长，采到的窗口没有意义）。
+    func suspendLiveUpdates() {
+        guard abiMatches else { return }
+        isSystemSleeping = true
+        stopTicker()
+    }
+
+    /// 系统唤醒：恢复 1 Hz，并丢弃首帧 CPU（间隔不可控）。
+    func resumeLiveUpdates() {
+        guard abiMatches, isSystemSleeping else { return }
+        isSystemSleeping = false
+        resumeAfterPause()
+    }
+
+    private var isPaused: Bool { isSystemSleeping || !isWindowVisible }
+
+    private func startTicker() {
+        guard ticker == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: sampleQueue)
+        timer.schedule(
+            deadline: .now() + Self.sampleInterval,
+            repeating: Self.sampleInterval,
+            leeway: .milliseconds(100)
+        )
+        timer.setEventHandler { [weak self] in
+            let report = AppModel.readSample()
+            Task { @MainActor in self?.apply(sample: report) }
+        }
+        timer.resume()
+        ticker = timer
+    }
+
+    private func stopTicker() {
+        ticker?.cancel()
+        ticker = nil
+    }
+
+    /// 暂停后恢复：置「丢弃首帧」再补一帧，这样界面先显示「—」，下一帧才是 1 秒窗口的读数。
+    private func resumeAfterPause() {
+        guard !isPaused else { return }
+        discardNextCPU = true
+        startTicker()
+        sampleNow()
+    }
+
+    /// 在采样队列上立刻补一帧。
+    private func sampleNow() {
+        sampleQueue.async {
+            let report = AppModel.readSample()
+            Task { @MainActor in self.apply(sample: report) }
+        }
+    }
+
+    /// FFI 调用 + 解码。`nonisolated` 让它可以跑在采样队列上，不碰主线程。
+    nonisolated private static func readSample() -> StatusReport? {
+        guard let json = RinseBridge.sampleJSON() else { return nil }
+        return try? RinseDecode.status(json)
+    }
+
+    private func apply(sample report: StatusReport?) {
+        guard let report else {
+            statusError = "读取系统状态失败（详见 stderr）"
+            return
+        }
         status = report
+        if discardNextCPU {
+            cpu = nil
+            discardNextCPU = false
+        } else {
+            cpu = report.cpu
+        }
         statusError = nil
     }
 

@@ -32,8 +32,8 @@ apps/macos/
 │   ├── RinseApp.swift    # @main App + AppDelegate（激活为前台普通应用）
 │   ├── Theme.swift       # 设计系统：调色板 / 字号阶梯 / 间距 / 圆角 / 复用组件
 │   ├── Models.swift      # 与 JSON 契约一一对应的 Decodable 模型 + RinsePanel
-│   ├── RinseBridge.swift # 唯一接触裸指针的地方（status/scan + 所有权释放）
-│   ├── AppModel.swift    # 状态机：idle / scanning / done / failed
+│   ├── RinseBridge.swift # 唯一接触裸指针的地方（sample/status/scan + 所有权释放）
+│   ├── AppModel.swift    # 状态机 + 1 Hz 读数采样（串行队列 / 可见性 / 睡眠暂停）
 │   ├── DashboardView.swift # 顶栏、指标区、控制条、面板选择器、按钮样式
 │   └── ResultsView.swift # 结果表 + 空/加载/错误三态
 └── build/Rinse.app       # 构建产物（gitignore）
@@ -42,18 +42,21 @@ apps/macos/
 ## 调用的 FFI
 
 ```c
-uint32_t rinse_abi_version(void);
+uint32_t rinse_abi_version(void);                    // 当前 = 2
 char    *rinse_scan_json(const char *request_json);  // → Plan JSON
-char    *rinse_status_json(const char *home);        // → StatusReport JSON（本轮为看板新增）
+char    *rinse_status_json(const char *home);        // → StatusReport JSON（瞬时，cpu 恒为 null）
+char    *rinse_sample_json(const char *home);        // → StatusReport JSON + CPU（1 Hz 轮询用）
 void     rinse_string_free(char *s);
 ```
 
 - 跨语言只传 UTF-8 JSON，`schema_version = 2`，与 `rinse plan --json` / `rinse status --json` 完全一致；
 - 看板读数按 v2 口径解码：磁盘用「含可清除」的可用量（并单列其中可清除），内存用「已用 = App + 联动 + 被压缩」，
-  swap 只报字节（总量动态增长，百分比没有可比性）；`status.cpu` 为瞬时读数、固定 `null`，界面暂不展示 CPU；
+  swap 只报字节（总量动态增长，百分比没有可比性）；
+- CPU 只从 `rinse_sample_json` 取：第一次调用 `cpu` 是 `null`（没有 tick 基准，不能编造 0%），之后每次返回
+  「距上次调用」窗口内的使用率；`rinse_status_json` 是瞬时读数、`cpu` 恒为 `null`，不拿它做 CPU；
 - 返回值由 Rust 分配，Swift 侧统一用 `rinse_string_free` 释放（`RinseBridge.take`）；
 - 扫描是同步阻塞调用，**放在后台队列**（`DispatchQueue.global(qos: .userInitiated)`），主线程只更新 UI；
-- 启动时校验 `rinse_abi_version()`，不一致说明链接了别的头文件/别的库。
+- 启动时校验 `rinse_abi_version() == 2`，不一致说明链接了旧库/旧头文件（界面直接报错，不假装能读）。
 
 ## 设计系统
 
@@ -69,8 +72,21 @@ void     rinse_string_free(char *s);
 | 间距 | 4 / 8 / 12 / 16 / 24 / 32 / 48 |
 | 圆角 | 面 10、药丸 6 |
 
-层级：**可回收空间** 是唯一的大数字（一眼看到），右侧三行读数（磁盘/内存/swap）降一级，
+层级：**可回收空间** 是唯一的大数字（一眼看到），右侧四行读数（CPU/磁盘/内存/swap）降一级，
 结果表再降一级。空态、扫描中、失败三态都单独设计过。
+
+单位：界面全部用**十进制** GB / MB / KB（1 GB = 10^9 B，一位小数），与 Finder、活动监视器、
+`rinse status` 的人类输出一致；JSON 里的字节数口径不变。总容量 `994.6 GB` 与 `926.4 GiB` 是同一个数。
+
+## 实时读数（1 Hz）
+
+- 后台串行队列每 1 秒调一次 `rinse_sample_json`（解码也在后台，主线程只 `@Published` 更新）；
+  「重新读取」按钮补的那一帧也排在同一条队列上——Rust 的采样器按调用顺序配对 tick，并发调用会互相偷窗口；
+- CPU 首帧是 `null`，界面显示「—」；第二帧起才有百分比。明细行是「系统 / 用户 / 空闲」，
+  `nice` 并入用户态；
+- 窗口**完全不可见**（`NSWindow.didChangeOcclusionStateNotification`）或系统睡眠
+  （`NSWorkspace.willSleepNotification`）时停表，窗口失焦不算；恢复（可见 / `didWakeNotification`）后
+  先丢弃首帧 CPU，再回到 1 Hz——避免把「暂停了多久都不确定」的窗口当成 1 秒读数。
 
 ## 诚实性约定
 
@@ -95,4 +111,7 @@ void     rinse_string_free(char *s);
 RINSE_AUTOSCAN=1 ./apps/macos/build/Rinse.app/Contents/MacOS/Rinse
 ```
 
-正常双击 / `open` 启动时不受影响，界面停在空态等你点「开始扫描」（快捷键 ⌘R）。
+注意 `open --env` 在本机不会把变量带进 App；需要自动扫描时按上面的方式直接跑二进制。
+
+正常双击 / `open` 启动时不受影响，界面停在空态等你点「开始扫描」（快捷键 ⌘R），
+读数从窗口出现起就按 1 Hz 刷新。

@@ -5,10 +5,18 @@ import Foundation
 /// 契约（见 `crates/rinse-ffi/include/rinse.h`）：
 /// 返回的指针由 Rust 分配，必须用 `rinse_string_free` 释放，不能 `free()`。
 enum RinseBridge {
-    /// 启动时校验一次：版本不匹配说明链接的是别的头文件/别的库。
+    /// 本 App 编译时假定的 ABI 版本：`rinse_sample_json` 引入时升到 2。
+    static let supportedABIVersion: UInt32 = 2
+
+    /// 启动时读一次：和 `supportedABIVersion` 不一致说明链接的是旧库/旧头文件。
     static let abiVersion: UInt32 = rinse_abi_version()
 
-    /// 读取磁盘 / 内存 / swap / FDA 状态。失败返回 `nil`（详情在 stderr）。
+    /// 读取一次带 CPU 的采样（桌面端 1 Hz 轮询用）。首次调用 `cpu` 为 `null`。
+    static func sampleJSON() -> String? {
+        take(rinse_sample_json(nil))
+    }
+
+    /// 读取磁盘 / 内存 / swap / FDA 状态（瞬时，`cpu` 恒为 `null`）。失败返回 `nil`（详情在 stderr）。
     static func statusJSON() -> String? {
         take(rinse_status_json(nil))
     }

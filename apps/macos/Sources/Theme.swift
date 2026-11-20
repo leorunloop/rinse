@@ -136,26 +136,28 @@ struct MicroLabel: View {
 // MARK: - 格式化
 
 enum Format {
-    /// 二进制单位（GiB / MiB），与 CLI 和 docs 里的口径一致。
-    /// `ByteCountFormatter` 会打成「GB」但按 1024 进位，容易被误读，所以自己格式化。
+    /// 十进制单位（GB / MB / KB，1 GB = 10^9 B），与 CLI、Finder、活动监视器一致。
+    /// JSON 里的字节数不变，这里只决定展示；`ByteCountFormatter` 会跟随系统区域设置，
+    /// 口径不固定，所以自己格式化。一位小数足够，再多是虚假精确。
     static func bytes(_ value: UInt64) -> String {
-        let gib = 1024.0 * 1024.0 * 1024.0
-        let mib = 1024.0 * 1024.0
+        let gb = 1_000_000_000.0
+        let mb = 1_000_000.0
+        let kb = 1_000.0
         let raw = Double(value)
-        if raw >= gib {
-            let number = raw / gib
-            let digits = number >= 100 ? 0 : (number >= 10 ? 1 : 2)
-            return String(format: "%.\(digits)f GiB", number)
-        }
-        if raw >= mib {
-            let number = raw / mib
-            return number >= 100 ? String(format: "%.0f MiB", number) : String(format: "%.1f MiB", number)
-        }
+        if raw >= gb { return String(format: "%.1f GB", raw / gb) }
+        if raw >= mb { return String(format: "%.1f MB", raw / mb) }
+        if raw >= kb { return String(format: "%.1f KB", raw / kb) }
         return "\(value) B"
     }
 
+    /// 整数百分比：空间/内存占用的主读数用，0.1% 的差别在这里没有意义。
     static func percent(_ value: Double) -> String {
         String(format: "%.0f%%", value)
+    }
+
+    /// 一位小数百分比：CPU 的量化步进约 0.1%（100 Hz tick），整数会把跳动抹平。
+    static func percent1(_ value: Double) -> String {
+        String(format: "%.1f%%", value)
     }
 
     static func age(days: Int?) -> String {
