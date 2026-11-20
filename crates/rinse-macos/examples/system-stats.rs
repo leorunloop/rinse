@@ -2,9 +2,13 @@
 //! `vm_stat` / `memory_pressure` / `df` / `diskutil` 对照。
 //!
 //! ```text
-//! cargo run -q -p rinse-macos --example system-stats            # CPU 窗口 1 秒
-//! cargo run -q -p rinse-macos --example system-stats -- 2000    # CPU 窗口 2 秒
+//! cargo run -q -p rinse-macos --example system-stats                 # CPU 窗口 1 秒
+//! cargo run -q -p rinse-macos --example system-stats -- 2000         # CPU 窗口 2 秒
+//! cargo run -q -p rinse-macos --example system-stats -- 1000 --per-core  # 额外打印每个核
 //! ```
+//!
+//! `--per-core` 是**可选**的：逐核采样要再花一个窗口，会让对账脚本的两侧采样间隔变大，
+//! 所以默认不跑。
 //!
 //! 输出里的 GiB 是 1024 进制；交叉验证时注意 `df -h`/Finder 用的是十进制 GB。
 
@@ -17,10 +21,16 @@ fn gib(bytes: u64) -> f64 {
 }
 
 fn main() {
-    let window = std::env::args()
-        .nth(1)
-        .and_then(|raw| raw.parse::<u64>().ok())
-        .map_or(Duration::from_millis(1000), Duration::from_millis);
+    let mut window_ms = 1000_u64;
+    let mut per_core = false;
+    for arg in std::env::args().skip(1) {
+        if arg == "--per-core" {
+            per_core = true;
+        } else if let Ok(parsed) = arg.parse::<u64>() {
+            window_ms = parsed;
+        }
+    }
+    let window = Duration::from_millis(window_ms);
     let home = paths::home();
 
     println!("== 采集 ==");
@@ -65,20 +75,22 @@ fn main() {
         ticks.total()
     );
 
-    match cpu::per_core_usage(window) {
-        Ok(cores) => {
-            let busy: Vec<String> = cores
-                .iter()
-                .map(|core| format!("core{} {:.0}%", core.index, core.busy_percent()))
-                .collect();
-            let mean =
-                cores.iter().map(|core| core.busy_percent()).sum::<f64>() / cores.len() as f64;
-            println!("按核        : {}", busy.join("  "));
-            // 聚合接口给的就是各核 tick 之和，所以「同一窗口的按核平均」= 聚合值；
-            // 上面那行「使用率」是另一个 1 秒窗口，逐位不必相等。
-            println!("本次窗口聚合: {mean:.1}%（= 按核平均，与上面的使用率是两个不同窗口）");
+    if per_core {
+        match cpu::per_core_usage(window) {
+            Ok(cores) => {
+                let busy: Vec<String> = cores
+                    .iter()
+                    .map(|core| format!("core{} {:.0}%", core.index, core.busy_percent()))
+                    .collect();
+                let mean =
+                    cores.iter().map(|core| core.busy_percent()).sum::<f64>() / cores.len() as f64;
+                println!("按核        : {}", busy.join("  "));
+                // 聚合接口给的就是各核 tick 之和，所以「同一窗口的按核平均」= 聚合值；
+                // 上面那行「使用率」是另一个 1 秒窗口，逐位不必相等。
+                println!("本次窗口聚合: {mean:.1}%（= 按核平均，与上面的使用率是两个不同窗口）");
+            }
+            Err(err) => println!("按核读数失败: {err}"),
         }
-        Err(err) => println!("按核读数失败: {err}"),
     }
 
     println!("\n== 内存 ==");

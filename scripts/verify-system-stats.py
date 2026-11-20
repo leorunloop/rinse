@@ -9,10 +9,13 @@
 
 1. **对账看板**：用十进制 GB（1 GB = 10^9 B）打印磁盘 / 内存 / swap / CPU，
    与 Finder、活动监视器、RunCat 同口径，方便肉眼比；
-2. **逐项对账表**：与 `vm_stat` / `df` / `diskutil` 比对，超差会标 FAIL 并让退出码非 0。
+2. **逐项对账表**：与 `vm_stat` / `df` / `diskutil` 比对，超差标 FAIL 并让退出码非 0。
 
-为什么需要它：App 内存分解、important-usage 可用量、mach tick 差分都是我们自己算的，
-必须能证明每个数字都对得上系统自带工具。任何一次改动采集逻辑后都应该跑一遍。
+为什么用「区间」而不是单点比对：内存页每时每刻都在变（本机实测 wired 一秒能差 165 MB），
+两侧采样必然错开 1–2 秒。所以先拍一份系统快照，再跑 Rust，再拍一份；只要我们的数字落在
+「前后快照区间 ± 容差」内就算一致——这比拿两个不同瞬间硬减更诚实。
+
+口径依据见 docs/phase1-system-scan-analysis.md，对账记录见 docs/phase1-stats-verification.md。
 """
 
 from __future__ import annotations
@@ -23,14 +26,13 @@ import re
 import subprocess
 import sys
 
-# 内存页在两次采样之间会变动，容差给到 128 MiB（约为 32 GiB 的 0.4%）。
+# 内存页在两次采样之间会变，容差给 128 MiB（约为 32 GiB 的 0.4%）。
 MEMORY_TOLERANCE = 128 * 1024 * 1024
 # swap 是动态的，容差放宽到 256 MiB。
 SWAP_TOLERANCE = 256 * 1024 * 1024
-# 磁盘总量在两次采样之间不会变，1 MiB 足够。
+# 磁盘总量在采样期间不变，1 MiB 足够。
 TOTAL_TOLERANCE = 1024 * 1024
-# 可用量会随写入/删除实时变化（本机实测两次采样相差 2 MB），给 32 MiB；
-# 这个容差仍能抓住任何单位/量级错误（GiB 与 GB 差 7% = 70 GB）。
+# 可用量会随写入/删除实时变化，给 32 MiB；仍能抓住单位/量级错误（GiB 与 GB 差 7% ≈ 70 GB）。
 DISK_TOLERANCE = 32 * 1024 * 1024
 
 GB = 1e9
@@ -55,6 +57,7 @@ def collect_rust(release: bool) -> dict[str, str]:
         "memory.compressed_bytes",
         "memory.file_cache_bytes",
         "memory.swap_used_bytes",
+        "memory.swap_total_bytes",
         "disk.total_bytes",
         "disk.available_bytes",
         "disk.important_available_bytes",
@@ -69,7 +72,8 @@ def collect_rust(release: bool) -> dict[str, str]:
     return values
 
 
-def collect_system() -> dict[str, int]:
+def snapshot() -> dict[str, int]:
+    """拍一份系统侧读数（vm_stat / swapusage / df / diskutil）。"""
     vm_stat = run(["vm_stat"])
     page_size = int(re.search(r"page size of (\d+) bytes", vm_stat).group(1))
 
@@ -105,7 +109,7 @@ def gb(raw: str | int) -> float:
     return int(raw) / GB
 
 
-def print_dashboard(rust: dict[str, str]) -> None:
+def print_dashboard(rust: dict[str, str], system: dict[str, int]) -> None:
     total = int(rust["disk.total_bytes"])
     important = int(rust["disk.important_available_bytes"])
     used = int(rust["disk.used_bytes"])
@@ -113,6 +117,7 @@ def print_dashboard(rust: dict[str, str]) -> None:
     writable = int(rust["disk.available_bytes"])
     mem_total = int(rust["memory.total_bytes"])
     mem_used = int(rust["memory.used_bytes"])
+    swap_total = int(rust["memory.swap_total_bytes"])
 
     print("=" * 74)
     print(" 对账看板（十进制 GB，与 Finder / 活动监视器 / RunCat 同口径）")
@@ -135,8 +140,7 @@ def print_dashboard(rust: dict[str, str]) -> None:
         f" ｜ 压力 {rust['memory.pressure']}（内核等级）"
     )
     print(
-        f" swap   {gb(rust['memory.swap_used_bytes']):.2f} GB 已用 / "
-        f"{gb(rust['memory.swap_total_bytes']):.2f} GB 已分配"
+        f" swap   {gb(rust['memory.swap_used_bytes']):.2f} GB 已用 / {gb(swap_total):.2f} GB 已分配"
     )
     if "cpu.usage_percent" in rust:
         print(
@@ -145,6 +149,8 @@ def print_dashboard(rust: dict[str, str]) -> None:
             f"空闲 {float(rust['cpu.idle_percent']):.1f}）"
             f" ｜ 窗口 {rust['cpu.window_ms']} ms ｜ {rust['cpu.cores']} 核"
         )
+    print(f" 系统工具侧（第二次快照）：df 可写 {gb(system['disk_available_bytes']):.1f} GB，"
+          f"diskutil Container Free {gb(system['disk_container_free_bytes']):.1f} GB")
     print()
 
 
@@ -154,31 +160,34 @@ def main() -> int:
     args = parser.parse_args()
     os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+    before = snapshot()
     rust = collect_rust(args.release)
-    system = collect_system()
-    print_dashboard(rust)
+    after = snapshot()
+    print_dashboard(rust, after)
 
-    checks: list[tuple[str, int, int, int]] = [
-        ("App 内存（anon − purgeable）", int(rust["memory.app_bytes"]), system["app_bytes"], MEMORY_TOLERANCE),
-        ("联动内存（wired）", int(rust["memory.wired_bytes"]), system["wired_bytes"], MEMORY_TOLERANCE),
-        ("被压缩（compressor）", int(rust["memory.compressed_bytes"]), system["compressed_bytes"], MEMORY_TOLERANCE),
-        ("文件缓存（file-backed）", int(rust["memory.file_cache_bytes"]), system["file_cache_bytes"], MEMORY_TOLERANCE),
-        ("swap 已用", int(rust["memory.swap_used_bytes"]), system["swap_used_bytes"], SWAP_TOLERANCE),
-        ("磁盘总量 vs diskutil", int(rust["disk.total_bytes"]), system["disk_total_bytes"], TOTAL_TOLERANCE),
-        ("可写空间 vs df", int(rust["disk.available_bytes"]), system["disk_available_bytes"], DISK_TOLERANCE),
+    checks = [
+        ("App 内存（anon − purgeable）", int(rust["memory.app_bytes"]), "app_bytes", MEMORY_TOLERANCE),
+        ("联动内存（wired）", int(rust["memory.wired_bytes"]), "wired_bytes", MEMORY_TOLERANCE),
+        ("被压缩（compressor）", int(rust["memory.compressed_bytes"]), "compressed_bytes", MEMORY_TOLERANCE),
+        ("文件缓存（file-backed）", int(rust["memory.file_cache_bytes"]), "file_cache_bytes", MEMORY_TOLERANCE),
+        ("swap 已用", int(rust["memory.swap_used_bytes"]), "swap_used_bytes", SWAP_TOLERANCE),
+        ("磁盘总量 vs diskutil", int(rust["disk.total_bytes"]), "disk_total_bytes", TOTAL_TOLERANCE),
+        ("可写空间 vs df", int(rust["disk.available_bytes"]), "disk_available_bytes", DISK_TOLERANCE),
     ]
 
-    print(f"{'项目':30s}{'平台层':>16s}{'系统工具':>16s}{'差值':>14s}  结果")
+    print(f"{'项目':30s}{'平台层':>16s}{'系统工具（前 → 后）':>34s}  结果")
     failed = 0
-    for name, ours, theirs, tolerance in checks:
-        delta = ours - theirs
-        ok = abs(delta) <= tolerance
+    for name, ours, key, tolerance in checks:
+        lo = min(before[key], after[key]) - tolerance
+        hi = max(before[key], after[key]) + tolerance
+        ok = lo <= ours <= hi
         failed += 0 if ok else 1
-        print(f"{name:30s}{ours:>16,}{theirs:>16,}{delta:>+14,}  {'OK' if ok else 'FAIL'}")
+        span = f"{before[key]:,} → {after[key]:,}"
+        print(f"{name:30s}{ours:>16,}{span:>34s}  {'OK' if ok else 'FAIL'}")
 
     important = int(rust["disk.important_available_bytes"])
     purgeable = int(rust["disk.purgeable_bytes"])
-    container_free = system["disk_container_free_bytes"]
+    container_free = after["disk_container_free_bytes"]
     semantic = important > container_free
     print(
         f"\nimportant-usage 口径：{important:,} B = Container Free {container_free:,} B"
