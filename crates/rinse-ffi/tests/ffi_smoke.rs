@@ -2,7 +2,7 @@
 #![allow(unsafe_code)]
 
 //! FFI smoke test：走真实 C ABI（`CString` 传入 / `CStr` 读回 / `rinse_string_free` 释放），
-//! 断言返回的 JSON 可解析、`schema_version == 1`，并覆盖失败路径与空指针释放。
+//! 断言返回的 JSON 可解析、`schema_version == 2`，并覆盖失败路径与空指针释放。
 
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
@@ -74,8 +74,9 @@ fn request(home: &Path, panel: &str, walker: &str) -> String {
 
 #[test]
 fn abi_version_is_one() {
+    // ABI 只描述函数签名与调用约定；v2 改的是 JSON 内容（字段增删），所以 ABI 不动。
     assert_eq!(rinse_ffi::rinse_abi_version(), 1);
-    assert_eq!(rinse_ffi::rinse_abi_version(), rinse_core::SCHEMA_VERSION);
+    assert_eq!(rinse_core::SCHEMA_VERSION, 2);
 }
 
 #[test]
@@ -83,7 +84,7 @@ fn scan_returns_parseable_plan_json() {
     let home = fixture_home();
     let json = call(&request(home.path(), "quick", "portable")).expect("C ABI 应返回 JSON");
 
-    assert_eq!(json["schema_version"].as_u64(), Some(1));
+    assert_eq!(json["schema_version"].as_u64(), Some(2));
     assert_eq!(json["panel"].as_str(), Some("quick"));
     assert_eq!(json["dispatch"]["chosen_by"].as_str(), Some("user"));
 
@@ -100,7 +101,7 @@ fn auto_panel_uses_heuristic_policy() {
     let home = fixture_home();
     let json = call(&request(home.path(), "auto", "portable")).expect("C ABI 应返回 JSON");
 
-    assert_eq!(json["schema_version"].as_u64(), Some(1));
+    assert_eq!(json["schema_version"].as_u64(), Some(2));
     assert_eq!(
         json["dispatch"]["chosen_by"].as_str(),
         Some("auto"),
@@ -154,11 +155,82 @@ fn status_json_has_the_documented_shape() {
     unsafe { rinse_ffi::rinse_string_free(raw) };
 
     let value: Value = serde_json::from_str(&text).expect("状态必须是合法 JSON");
-    assert_eq!(value["schema_version"], 1);
-    for key in ["home", "disk", "memory", "full_disk_access"] {
+    assert_eq!(value["schema_version"], 2);
+
+    // 顶层字段集是契约：`cpu` 在瞬时读数里是 null，但键必须存在。
+    for key in ["home", "cpu", "disk", "memory", "full_disk_access"] {
         assert!(value.get(key).is_some(), "缺少字段 {key}");
     }
-    assert!(value["disk"]["total_bytes"].as_u64().unwrap() > 0);
-    let free = value["memory"]["free_percent"].as_f64().unwrap();
-    assert!((0.0..=100.0).contains(&free), "free_percent 越界：{free}");
+
+    // v2 删掉了 v1 的 disk.free_bytes / memory.free_percent，它们不能再被序列化出来。
+    assert!(
+        value["disk"].get("free_bytes").is_none(),
+        "v2 已删除 disk.free_bytes"
+    );
+    assert!(
+        value["memory"].get("free_percent").is_none(),
+        "v2 已删除 memory.free_percent"
+    );
+
+    // 磁盘：两个可用量并存，`important` 夹在 [available, total]（由 DiskStat::new 保证）。
+    let disk = &value["disk"];
+    let total = disk["total_bytes"]
+        .as_u64()
+        .expect("disk.total_bytes 必须是整数");
+    let available = disk["available_bytes"]
+        .as_u64()
+        .expect("disk.available_bytes 必须是整数");
+    let important = disk["important_available_bytes"]
+        .as_u64()
+        .expect("disk.important_available_bytes 必须是整数");
+    assert!(total > 0, "disk.total_bytes = {total}");
+    assert!(
+        available <= total,
+        "disk.available_bytes = {available} 不能超过 total = {total}"
+    );
+    assert!(
+        important >= available && important <= total,
+        "disk.important_available_bytes = {important} 应在 [{available}, {total}] 内"
+    );
+    assert!(
+        disk["volume"].as_str().is_some(),
+        "disk.volume 必须是字符串"
+    );
+
+    // 瞬时 status 不采样 CPU：必须是 null，而不是 0%（v2 的「未采样」语义）。
+    assert!(value["cpu"].is_null(), "瞬时 status 的 cpu 应为 null");
+
+    // 内存：四分解 + swap 字节 + 内核压力等级；不再有 free_percent。
+    let memory = &value["memory"];
+    for key in [
+        "total_bytes",
+        "app_bytes",
+        "wired_bytes",
+        "compressed_bytes",
+        "file_cache_bytes",
+        "swap_total_bytes",
+        "swap_used_bytes",
+    ] {
+        assert!(memory[key].as_u64().is_some(), "memory.{key} 必须是整数");
+    }
+    assert!(
+        memory["total_bytes"].as_u64().unwrap() > 0,
+        "memory.total_bytes 必须 > 0"
+    );
+    let pressure = memory["pressure"]
+        .as_str()
+        .expect("memory.pressure 必须是字符串");
+    assert!(
+        ["normal", "warning", "critical", "unknown"].contains(&pressure),
+        "memory.pressure = {pressure}"
+    );
+
+    // FDA 三态之一；具体值取决于本机权限，不做环境相关断言。
+    let fda = value["full_disk_access"]
+        .as_str()
+        .expect("full_disk_access 必须是字符串");
+    assert!(
+        ["granted", "denied", "unknown"].contains(&fda),
+        "full_disk_access = {fda}"
+    );
 }

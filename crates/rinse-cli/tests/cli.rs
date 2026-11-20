@@ -76,15 +76,145 @@ fn status_json_has_the_documented_shape() {
     let output = run(home.path(), &["status", "--json"]);
     let json = expect_json(&output);
 
-    assert_eq!(json["schema_version"].as_u64(), Some(1));
-    for key in ["home", "disk", "memory", "full_disk_access"] {
+    assert_eq!(json["schema_version"].as_u64(), Some(2));
+    for key in ["home", "cpu", "disk", "memory", "full_disk_access"] {
         assert!(json.get(key).is_some(), "status JSON 缺少字段 {key}");
     }
     assert!(json["home"].as_str().is_some(), "home 必须是字符串");
-    assert!(json["disk"]["total_bytes"].as_u64().unwrap_or(0) > 0);
+
+    // 默认路径必须真采样一次 CPU：窗口 ≥ 500 ms，四态百分比之和约 100%。
+    let cpu = &json["cpu"];
+    assert!(cpu.is_object(), "默认 status 应包含 CPU 采样：{cpu:?}");
     assert!(
-        json["memory"]["free_percent"].as_f64().is_some(),
-        "free_percent 必须是数字"
+        cpu["window_ms"].as_u64().unwrap_or(0) >= 500,
+        "window_ms = {cpu:?}"
+    );
+    assert!(cpu["cores"].as_u64().unwrap_or(0) > 0, "cores = {cpu:?}");
+    let sum: f64 = [
+        "user_percent",
+        "system_percent",
+        "idle_percent",
+        "nice_percent",
+    ]
+    .iter()
+    .map(|key| {
+        cpu[*key]
+            .as_f64()
+            .unwrap_or_else(|| panic!("cpu 缺少字段 {key}：{cpu:?}"))
+    })
+    .sum();
+    assert!((sum - 100.0).abs() < 0.01, "四态百分比之和 = {sum}");
+
+    // v2 磁盘：两个可用量并存，旧 free_bytes 已删除。
+    let disk = &json["disk"];
+    for key in [
+        "total_bytes",
+        "available_bytes",
+        "important_available_bytes",
+        "volume",
+    ] {
+        assert!(disk.get(key).is_some(), "disk 缺少字段 {key}");
+    }
+    assert!(
+        disk.get("free_bytes").is_none(),
+        "free_bytes 已从 v2 契约删除"
+    );
+    assert!(disk["total_bytes"].as_u64().unwrap_or(0) > 0);
+    let available = disk["available_bytes"].as_u64().unwrap_or(0);
+    let important = disk["important_available_bytes"].as_u64().unwrap_or(0);
+    assert!(
+        important >= available,
+        "important_available_bytes 必须 ≥ available_bytes"
+    );
+
+    // v2 内存：四分解 + 内核压力等级，旧 free_percent 已删除。
+    let memory = &json["memory"];
+    for key in [
+        "total_bytes",
+        "app_bytes",
+        "wired_bytes",
+        "compressed_bytes",
+        "file_cache_bytes",
+        "swap_total_bytes",
+        "swap_used_bytes",
+        "pressure",
+    ] {
+        assert!(memory.get(key).is_some(), "memory 缺少字段 {key}");
+    }
+    assert!(
+        memory.get("free_percent").is_none(),
+        "free_percent 已从 v2 契约删除"
+    );
+    let pressure = memory["pressure"].as_str().expect("pressure 必须是字符串");
+    assert!(
+        ["normal", "warning", "critical", "unknown"].contains(&pressure),
+        "pressure = {pressure}"
+    );
+}
+
+#[test]
+fn status_no_cpu_marks_null_and_prints_the_breakdown() {
+    let home = fixture_home();
+    let json = expect_json(&run(home.path(), &["status", "--no-cpu", "--json"]));
+    assert_eq!(json["schema_version"].as_u64(), Some(2));
+    assert!(json.get("cpu").is_some(), "cpu 字段必须存在");
+    assert!(
+        json["cpu"].is_null(),
+        "--no-cpu 必须给 null 而不是 0%：{}",
+        json["cpu"]
+    );
+
+    let human = run(home.path(), &["status", "--no-cpu"]);
+    assert!(human.status.success(), "stderr：{}", stderr_text(&human));
+    let text = stdout_text(&human);
+    for needle in [
+        "CPU",
+        "未采样",
+        "内存",
+        "已用：",
+        "App：",
+        "联动：",
+        "被压缩：",
+        "文件缓存：",
+        "压力：",
+        "swap：",
+        "磁盘",
+        "可用（含可清除）：",
+        "其中可清除：",
+        "真实可写：",
+        "完全磁盘访问：",
+    ] {
+        assert!(text.contains(needle), "人类输出缺少「{needle}」：\n{text}");
+    }
+}
+
+#[test]
+fn status_human_prints_cpu_window_and_core_count() {
+    let home = fixture_home();
+    let human = run(home.path(), &["status"]);
+    assert!(human.status.success(), "stderr：{}", stderr_text(&human));
+    let text = stdout_text(&human);
+    for needle in ["使用率：", "窗口", "逻辑核数", "系统：", "用户：", "空闲："]
+    {
+        assert!(text.contains(needle), "人类输出缺少「{needle}」：\n{text}");
+    }
+}
+
+#[test]
+fn cpu_window_below_platform_minimum_fails_with_actionable_chinese_error() {
+    let home = fixture_home();
+    let output = run(home.path(), &["status", "--cpu-window-ms", "300"]);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "窗口过短必须退出 1，stderr：{}",
+        stderr_text(&output)
+    );
+    let stderr = stderr_text(&output);
+    assert!(stderr.contains("最少 500 ms"), "stderr：{stderr}");
+    assert!(
+        stderr.contains("--no-cpu"),
+        "错误信息要给出可执行的退路：{stderr}"
     );
 }
 
@@ -97,7 +227,7 @@ fn scan_quick_portable_json_lists_findings() {
     );
     let json = expect_json(&output);
 
-    assert_eq!(json["schema_version"].as_u64(), Some(1));
+    assert_eq!(json["schema_version"].as_u64(), Some(2));
     assert_eq!(json["panel"].as_str(), Some("quick"));
     assert_eq!(json["dispatch"]["chosen_by"].as_str(), Some("user"));
 
@@ -202,12 +332,29 @@ fn invalid_panel_exits_with_code_two() {
 }
 
 #[test]
-fn drain_json_reports_memory_honestly() {
+fn drain_reports_memory_breakdown_honestly() {
     let home = fixture_home();
     let json = expect_json(&run(home.path(), &["drain", "--json"]));
 
-    assert_eq!(json["schema_version"].as_u64(), Some(1));
-    assert!(json["memory"].is_object());
+    assert_eq!(json["schema_version"].as_u64(), Some(2));
+    let memory = json["memory"].as_object().expect("memory 必须是对象");
+    for key in [
+        "total_bytes",
+        "app_bytes",
+        "wired_bytes",
+        "compressed_bytes",
+        "file_cache_bytes",
+        "swap_total_bytes",
+        "swap_used_bytes",
+        "pressure",
+    ] {
+        assert!(memory.contains_key(key), "memory 缺少字段 {key}");
+    }
+    assert!(
+        !memory.contains_key("free_percent"),
+        "free_percent 已从 v2 契约删除"
+    );
+
     let notes = json["notes"].as_array().expect("notes 必须是数组");
     assert!(!notes.is_empty());
     assert!(
@@ -217,6 +364,23 @@ fn drain_json_reports_memory_honestly() {
             .contains("没有公开的系统级内存释放 API")),
         "notes = {notes:?}"
     );
+
+    // 人类输出要同步新的内存分解，并保留「只报告不释放」的说明。
+    let human = run(home.path(), &["drain"]);
+    assert!(human.status.success(), "stderr：{}", stderr_text(&human));
+    let text = stdout_text(&human);
+    for needle in [
+        "已用：",
+        "App：",
+        "联动：",
+        "被压缩：",
+        "文件缓存：",
+        "压力：",
+        "swap：",
+        "没有公开的系统级内存释放 API",
+    ] {
+        assert!(text.contains(needle), "人类输出缺少「{needle}」：\n{text}");
+    }
 }
 
 #[test]
@@ -227,7 +391,7 @@ fn spin_bundle_id_json_is_read_only_report() {
         &["spin", "--bundle-id", "com.apple.Safari", "--json"],
     ));
 
-    assert_eq!(json["schema_version"].as_u64(), Some(1));
+    assert_eq!(json["schema_version"].as_u64(), Some(2));
     assert_eq!(json["bundle_id"].as_str(), Some("com.apple.Safari"));
     assert!(json["candidates"].as_array().is_some());
     assert_eq!(json["total_bytes"].as_u64(), Some(0));

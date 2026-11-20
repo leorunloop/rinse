@@ -11,12 +11,14 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
+use std::time::Duration;
 
 use rinse_core::scope;
 use rinse_core::{FdaState, Panel, PressureLevel, Risk, WalkOptions, Walker, WalkerKind};
 use rinse_macos::{
-    FastWalker, PlatformError, PortableWalker, bundle_info, memory_report, residue_candidates,
-    status_for, targets_for, uninstall_report_for_app, uninstall_report_for_id,
+    CpuSampler, FastWalker, PlatformError, PortableWalker, bundle_info, cpu_snapshot,
+    memory_report, residue_candidates, status_for, status_with_cpu, targets_for,
+    uninstall_report_for_app, uninstall_report_for_id,
 };
 
 // ---------------------------------------------------------------------------
@@ -574,19 +576,60 @@ fn stats_are_plausible_and_honest() {
 
     let status = status_for(home).expect("status 采集不应失败");
     assert_eq!(status.home, home);
+    // 瞬时快照不采样 CPU：必须是 None，而不是 0%。
+    assert!(status.cpu.is_none(), "status_for 不应阻塞采 CPU");
+
+    // 磁盘：两个可用量都在 [0, total]，且 important >= available。
     assert!(status.disk.total_bytes > 0, "磁盘总量应大于 0");
     assert!(
-        status.disk.free_bytes <= status.disk.total_bytes,
-        "可用空间不应超过总量"
+        status.disk.available_bytes <= status.disk.total_bytes,
+        "可写空间不应超过总量"
     );
-    assert!((0.0..=100.0).contains(&status.disk.free_percent()));
+    assert!(
+        status.disk.important_available_bytes >= status.disk.available_bytes,
+        "含可清除的可用量不应小于真实可写空间"
+    );
+    assert!(
+        status.disk.important_available_bytes <= status.disk.total_bytes,
+        "含可清除的可用量不应超过总量"
+    );
+    assert!((0.0..=100.0).contains(&status.disk.used_percent()));
+    assert!(
+        (status.disk.used_percent() + status.disk.available_percent() - 100.0).abs() < 1e-9,
+        "已用 + 可用 必须等于 100%"
+    );
     assert!(!status.disk.volume.is_empty(), "卷名不应为空");
-    assert!(status.memory.total_bytes > 0, "内存总量应大于 0");
-    assert!((0.0..=100.0).contains(&status.memory.free_percent));
+
+    // 内存：四分解都能量出来，已用 = App + 联动 + 被压缩，且不超过总量。
+    let memory = &status.memory;
+    assert!(memory.total_bytes > 0, "内存总量应大于 0");
+    assert!(memory.app_bytes > 0, "App 内存应大于 0");
+    assert!(memory.wired_bytes > 0, "联动内存应大于 0");
+    assert!(memory.compressed_bytes > 0, "被压缩内存应大于 0");
+    assert!(memory.file_cache_bytes > 0, "文件缓存应大于 0");
+    assert_eq!(
+        memory.used_bytes(),
+        memory.app_bytes + memory.wired_bytes + memory.compressed_bytes
+    );
+    assert!(
+        memory.used_bytes() <= memory.total_bytes,
+        "已用内存不应超过总量：{memory:?}"
+    );
+    assert!((0.0..=100.0).contains(&memory.used_percent()));
+    assert_eq!(
+        memory.available_bytes() + memory.used_bytes(),
+        memory.total_bytes
+    );
+    // 压力等级来自内核：1/2/4 之一；读不到时是 Unknown（允许，但必须能解释）。
     assert!(matches!(
-        status.memory.pressure,
-        PressureLevel::Normal | PressureLevel::Warning | PressureLevel::Critical
+        memory.pressure,
+        PressureLevel::Normal
+            | PressureLevel::Warning
+            | PressureLevel::Critical
+            | PressureLevel::Unknown
     ));
+    // swap 是动态的，用量不应超过分配量。
+    assert!(memory.swap_used_bytes <= memory.swap_total_bytes);
     assert!(matches!(
         status.full_disk_access,
         FdaState::Granted | FdaState::Denied | FdaState::Unknown
@@ -598,5 +641,54 @@ fn stats_are_plausible_and_honest() {
     assert!(
         report.notes.iter().any(|note| note.contains("不执行")),
         "notes 必须诚实说明不执行任何释放动作"
+    );
+}
+
+/// CPU：阻塞采样 1 秒，四态之和必须是 100%，且窗口与核数合理。
+#[test]
+fn cpu_snapshot_is_coherent() {
+    let usage = status_with_cpu(Path::new("/"), Duration::from_millis(1000))
+        .expect("CPU 采样不应失败")
+        .cpu
+        .expect("status_with_cpu 必须带上 CPU");
+    assert!(
+        (usage.sum_percent() - 100.0).abs() < 1e-6,
+        "四态之和必须是 100%：{usage:?}"
+    );
+    assert!((0.0..=100.0).contains(&usage.idle_percent));
+    assert!((usage.usage_percent() + usage.idle_percent - 100.0).abs() < 1e-6);
+    assert!(usage.window_ms >= 900, "窗口应至少 900 ms：{usage:?}");
+    assert!(usage.cores > 0, "核数应大于 0：{usage:?}");
+    // 精确到 0.1% 的量级：tick 量化误差不会超过 1%。
+    assert!(usage.sum_percent() <= 100.0 + 1e-6);
+}
+
+/// 采样窗口太短必须报错，而不是给出噪声很大的百分比。
+#[test]
+fn cpu_snapshot_rejects_short_window() {
+    let error = cpu_snapshot(Duration::from_millis(50)).expect_err("50 ms 窗口必须被拒绝");
+    assert!(
+        error.to_string().contains("太短"),
+        "错误信息应说明窗口太短：{error}"
+    );
+}
+
+/// CpuSampler：第一次没有基准返回 None，第二次给出有效百分比，过期样本被丢弃。
+#[test]
+fn cpu_sampler_needs_two_samples_and_drops_stale_ones() {
+    let mut sampler = CpuSampler::new(Duration::from_millis(500));
+    assert!(sampler.sample().expect("首次采样不应失败").is_none());
+    std::thread::sleep(Duration::from_millis(600));
+    let usage = sampler
+        .sample()
+        .expect("第二次采样不应失败")
+        .expect("间隔足够时必须给出百分比");
+    assert!((usage.sum_percent() - 100.0).abs() < 1e-6);
+
+    // 睡超过 3 倍窗口：样本必须被丢弃（模拟睡眠/挂起）。
+    std::thread::sleep(Duration::from_millis(1600));
+    assert!(
+        sampler.sample().expect("过期采样不应失败").is_none(),
+        "超过 3 倍窗口的样本必须丢弃"
     );
 }

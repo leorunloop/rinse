@@ -8,7 +8,7 @@
 //!
 //! 边界约定：
 //!
-//! - 跨语言只传 UTF-8 JSON 字符串，`schema_version = 1`，与 `rinse plan --json` 完全一致；
+//! - 跨语言只传 UTF-8 JSON 字符串，`schema_version = 2`，与 `rinse plan --json` 完全一致；
 //! - 不做业务判断、不缓存全局状态：每次调用都从请求里重新构造一次扫描；
 //! - 同步阻塞：一次扫描可能跑数十秒，调用方必须放到后台队列；
 //! - 失败只用空指针 + stderr 日志表达，不做部分输出。
@@ -26,17 +26,16 @@ use std::path::PathBuf;
 use std::ptr;
 
 use rinse_ai::{DispatchPolicy, HeuristicPolicy};
-use rinse_core::{
-    DispatchTrace, Panel, PlanConfig, SCHEMA_VERSION, WalkOptions, Walker, build, scan,
-};
+use rinse_core::{DispatchTrace, Panel, PlanConfig, WalkOptions, Walker, build, scan};
 use rinse_macos::{fast_walk::FastWalker, portable_walk::PortableWalker, stats, targets};
 use serde::Deserialize;
 
 /// 本 crate 的 C ABI 版本。
 ///
-/// M1 里与 [`SCHEMA_VERSION`] 同为 1；两者独立演进——加 JSON 字段不动 ABI，
-/// 改函数签名才递增这个常量。
-pub const ABI_VERSION: u32 = SCHEMA_VERSION;
+/// 只描述函数签名与调用约定，与 JSON 里的 [`rinse_core::SCHEMA_VERSION`] **独立演进**：
+/// 加字段、改字段、删字段都只升 `schema_version`（v2 的 `status` 就是这种），
+/// 只有增删导出函数或改参数/返回值才递增这个常量。
+pub const ABI_VERSION: u32 = 1;
 
 /// `rinse_scan_json` 的请求。除 `home` 外全部可省略。
 #[derive(Debug, Deserialize)]

@@ -4,13 +4,14 @@
 //! `plan` / `scan` 只走 `scan → build → operations` 三步，`operations` 是纯映射。
 
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use rinse_ai::{DispatchPolicy, HeuristicPolicy};
 use rinse_core::{
-    DispatchTrace, FdaState, Finding, MIB, MemoryReport, Panel, Plan, PlanConfig, StatusReport,
-    UninstallCandidate, UninstallReport, WalkOptions, Walker, build, operations,
-    scan as scan_targets,
+    CpuStat, DiskStat, DispatchTrace, FdaState, Finding, MIB, MemoryReport, MemoryStat, Panel,
+    Plan, PlanConfig, StatusReport, UninstallCandidate, UninstallReport, WalkOptions, Walker,
+    build, operations, scan as scan_targets,
 };
 use rinse_macos::{
     fast_walk::FastWalker, paths, portable_walk::PortableWalker, stats, targets, uninstall,
@@ -21,10 +22,22 @@ use crate::cli::{PanelArg, WalkerArg};
 use crate::human;
 use crate::{DrainArgs, PlanArgs, ScanArgs, SpinArgs, StatusArgs};
 
-/// `rinse status`：磁盘、内存、FDA 状态。
+/// `rinse status`：磁盘、内存、CPU、FDA 状态。
 pub fn status(args: StatusArgs) -> Result<()> {
     let home = paths::home();
-    let report = stats::status_for(&home).map_err(|err| anyhow!("读取系统状态失败：{err}"))?;
+    // CPU 只有两次采样才能求差，所以默认路径会阻塞一个窗口（≥ 500 ms）；
+    // `--no-cpu` 走瞬时快照，cpu 给 null 而不是编造 0%（分析稿 §D1）。
+    let report = if args.no_cpu {
+        stats::status_for(&home).map_err(|err| anyhow!("读取系统状态失败：{err}"))?
+    } else {
+        let window = Duration::from_millis(args.cpu_window_ms);
+        stats::status_with_cpu(&home, window).map_err(|err| {
+            anyhow!(
+                "读取系统状态失败（CPU 采样窗口 {} ms）：{err}；窗口不足 500 ms 会被平台层拒绝，可调大 --cpu-window-ms 或用 --no-cpu 跳过采样",
+                window.as_millis()
+            )
+        })?
+    };
     if args.json {
         return print_json(&report);
     }
@@ -169,31 +182,12 @@ fn print_status_human(report: &StatusReport) {
     println!("Rinse 状态");
     println!("  扫描根：{}", report.home.display());
     println!();
-    println!("磁盘");
-    println!("  卷：{}", report.disk.volume);
-    println!("  总量：{}", human::bytes_human(report.disk.total_bytes));
-    println!(
-        "  可用：{}（{} 空闲）",
-        human::bytes_human(report.disk.free_bytes),
-        human::percent(report.disk.free_percent())
-    );
+    print_cpu_human(report.cpu);
     println!();
     println!("内存");
-    println!(
-        "  物理内存：{}",
-        human::bytes_human(report.memory.total_bytes)
-    );
-    println!(
-        "  空闲率：{}（压力：{}）",
-        human::percent(report.memory.free_percent),
-        human::pressure_zh(report.memory.pressure)
-    );
-    println!(
-        "  swap：{} 已用 / {} 总量（{}）",
-        human::bytes_human(report.memory.swap_used_bytes),
-        human::bytes_human(report.memory.swap_total_bytes),
-        human::percent(report.memory.swap_used_percent())
-    );
+    print_memory_human(&report.memory);
+    println!();
+    print_disk_human(&report.disk);
     println!();
     println!("完全磁盘访问：{}", human::fda_zh(report.full_disk_access));
     match report.full_disk_access {
@@ -205,6 +199,79 @@ fn print_status_human(report: &StatusReport) {
         }
         FdaState::Granted => {}
     }
+}
+
+/// CPU 段：没有样本时明说「未采样」，绝不把 `null` 显示成 0%。
+fn print_cpu_human(cpu: Option<CpuStat>) {
+    println!("CPU");
+    let Some(cpu) = cpu else {
+        println!("  未采样（cpu = null，不是 0%）：本次用 --no-cpu 跳过了采样。");
+        return;
+    };
+    println!(
+        "  使用率：{}（窗口 {} ms ｜ 逻辑核数 {}）",
+        human::percent(cpu.usage_percent()),
+        cpu.window_ms,
+        cpu.cores
+    );
+    println!("  系统：{}", human::percent(cpu.system_percent));
+    // nice 在桌面场景基本是 0，按分析稿 §D1 并入用户行展示；JSON 里仍保留独立字段。
+    println!(
+        "  用户：{}（含 nice {}）",
+        human::percent(cpu.user_percent + cpu.nice_percent),
+        human::percent(cpu.nice_percent)
+    );
+    println!("  空闲：{}", human::percent(cpu.idle_percent));
+}
+
+/// 内存段：已用 = App + 联动 + 被压缩（活动监视器口径），文件缓存单列并注明可回收。
+fn print_memory_human(memory: &MemoryStat) {
+    println!(
+        "  已用：{} / {}（{}）",
+        human::bytes_human(memory.used_bytes()),
+        human::bytes_human(memory.total_bytes),
+        human::percent(memory.used_percent())
+    );
+    println!("  App：{}", human::bytes_human(memory.app_bytes));
+    println!("  联动：{}", human::bytes_human(memory.wired_bytes));
+    println!("  被压缩：{}", human::bytes_human(memory.compressed_bytes));
+    println!(
+        "  文件缓存：{}（可回收，不计入已用）",
+        human::bytes_human(memory.file_cache_bytes)
+    );
+    println!("  压力：{}", human::pressure_zh(memory.pressure));
+    // swap 总量是动态增长的，百分比没有可比性，所以只报字节（分析稿 §D2）。
+    println!(
+        "  swap：{} 已用 / {} 已分配",
+        human::bytes_human(memory.swap_used_bytes),
+        human::bytes_human(memory.swap_total_bytes)
+    );
+}
+
+/// 磁盘段：可用量用 important-usage 口径（与 Finder 一致），并单列可清除与真实可写。
+fn print_disk_human(disk: &DiskStat) {
+    println!("磁盘");
+    println!("  卷：{}", disk.volume);
+    println!(
+        "  可用（含可清除）：{} / {}（{}）",
+        human::bytes_human(disk.important_available_bytes),
+        human::bytes_human(disk.total_bytes),
+        human::percent(disk.available_percent())
+    );
+    println!(
+        "  已用：{}（{}）",
+        human::bytes_human(disk.used_bytes()),
+        human::percent(disk.used_percent())
+    );
+    // 可清除是系统能回收的空间，不等于清理工具能腾出的量；清理承诺只认 plan 的实测字节。
+    println!(
+        "  其中可清除：{}（系统可回收，非清理承诺量）",
+        human::bytes_human(disk.purgeable_bytes())
+    );
+    println!(
+        "  真实可写：{}（现在就写得进去的字节数）",
+        human::bytes_human(disk.available_bytes)
+    );
 }
 
 fn print_scan_human(plan: &Plan) {
@@ -381,21 +448,7 @@ fn print_spin_human(report: &UninstallReport) {
 
 fn print_drain_human(report: &MemoryReport) {
     println!("内存与 swap（只报告，不执行释放）");
-    println!(
-        "  物理内存：{}",
-        human::bytes_human(report.memory.total_bytes)
-    );
-    println!(
-        "  空闲率：{}（压力：{}）",
-        human::percent(report.memory.free_percent),
-        human::pressure_zh(report.memory.pressure)
-    );
-    println!(
-        "  swap：{} 已用 / {} 总量（{}）",
-        human::bytes_human(report.memory.swap_used_bytes),
-        human::bytes_human(report.memory.swap_total_bytes),
-        human::percent(report.memory.swap_used_percent())
-    );
+    print_memory_human(&report.memory);
     println!();
     println!("说明：");
     for note in &report.notes {

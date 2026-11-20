@@ -49,16 +49,22 @@ enum Command {
 
 #[derive(Debug, Args)]
 struct StatusArgs {
-    /// 输出 JSON（英文键，schema_version = 1）
+    /// 输出 JSON（英文键，schema_version = 2）
     #[arg(long)]
     json: bool,
+    /// 跳过 CPU 采样：输出里的 cpu 为 null，命令不阻塞
+    #[arg(long)]
+    no_cpu: bool,
+    /// CPU 采样窗口（毫秒）；平台层要求 ≥ 500，太短会报错而不是给出假精度
+    #[arg(long, value_name = "MS", default_value_t = 1000)]
+    cpu_window_ms: u64,
 }
 
 #[derive(Debug, Args)]
 struct ScanArgs {
     /// 面板：quick（快洗）/ standard（标准洗）/ heavy（强力洗）/ delicate（轻柔洗）/ auto（自动）
     ///
-    /// 省略等价于 auto：由 rinse-ai 依据磁盘空闲率与内存压力选档。
+    /// 省略等价于 auto：由 rinse-ai 依据磁盘可用率与内核内存压力选档。
     #[arg(long, value_enum, default_value_t = PanelArg::Auto)]
     panel: PanelArg,
     /// 遍历实现：fast = getattrlistbulk 快路径；portable = walkdir 对照实现

@@ -20,7 +20,8 @@ pub use executor::operations;
 pub use model::*;
 pub use planner::{MIB, PlanConfig, build};
 pub use report::{
-    DiskStat, MemoryReport, MemoryStat, StatusReport, UninstallCandidate, UninstallReport,
+    CpuStat, CpuTicks, DiskStat, MemoryReport, MemoryStat, StatusReport, UninstallCandidate,
+    UninstallReport,
 };
 pub use scanner::{MAX_CHILDREN_PER_TARGET, ScanOutcome, scan};
 pub use traits::{ChildSummary, TargetSpec, WalkError, WalkOptions, WalkSummary, Walker};

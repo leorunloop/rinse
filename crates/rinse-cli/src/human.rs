@@ -72,12 +72,15 @@ pub const fn fda_zh(state: FdaState) -> &'static str {
 }
 
 /// 内存压力等级的中文说法。
+///
+/// `critical` 用「危急」而不是「紧张」：后者听起来像「可用空间紧张」这类容量描述，
+/// 会让人误以为压力是算出来的百分比；内核实际报的是等级（分析稿 §D2）。
 #[must_use]
 pub const fn pressure_zh(pressure: PressureLevel) -> &'static str {
     match pressure {
         PressureLevel::Normal => "正常",
         PressureLevel::Warning => "偏高",
-        PressureLevel::Critical => "紧张",
+        PressureLevel::Critical => "危急",
         PressureLevel::Unknown => "未知",
     }
 }
@@ -164,7 +167,7 @@ mod tests {
     /// 构造一份只关心 scan 口径的 `Plan`；可回收量固定 36 GiB。
     fn plan_with(partial: bool, unreadable_dirs: u64) -> Plan {
         Plan {
-            schema_version: 1,
+            schema_version: 2,
             panel: Panel::Quick,
             generated_at_unix: 0,
             findings: Vec::new(),
@@ -211,5 +214,14 @@ mod tests {
         let text = reclaimable(&plan_with(true, 0));
         assert!(text.starts_with("至少约 36.0 GiB"), "{text}");
         assert!(text.contains("时间预算"), "{text}");
+    }
+
+    #[test]
+    fn pressure_labels_follow_kernel_levels() {
+        // 四档都来自内核等级；critical 用「危急」，不再用让人误解的「紧张」。
+        assert_eq!(pressure_zh(PressureLevel::Normal), "正常");
+        assert_eq!(pressure_zh(PressureLevel::Warning), "偏高");
+        assert_eq!(pressure_zh(PressureLevel::Critical), "危急");
+        assert_eq!(pressure_zh(PressureLevel::Unknown), "未知");
     }
 }

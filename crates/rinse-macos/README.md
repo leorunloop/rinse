@@ -21,9 +21,18 @@ rinse_macos::fast_walk::FastWalker::new(progress: bool)   // getattrlistbulk + r
 rinse_macos::fast_walk::FastWalker::default()             // progress = false
 rinse_macos::portable_walk::PortableWalker::default()     // walkdir 参考实现（oracle）
 
-// 状态
-rinse_macos::stats::status_for(&home) -> Result<StatusReport, PlatformError>
+// 状态（v2 口径：CPU tick 差分 / 内存四分解 / 磁盘双可用量）
+rinse_macos::stats::status_for(&home) -> Result<StatusReport, PlatformError>       // 瞬时，cpu = None
+rinse_macos::stats::status_with_cpu(&home, window) -> Result<StatusReport, _>      // 阻塞采样，最少 500 ms
 rinse_macos::stats::memory_report() -> Result<MemoryReport, PlatformError>
+
+// CPU 原始计数与增量采样器（供 1 Hz 轮询用）
+rinse_macos::cpu::cpu_ticks() -> Result<CpuTicks, PlatformError>
+rinse_macos::cpu::cpu_snapshot(window) -> Result<CpuStat, PlatformError>
+rinse_macos::cpu::CpuSampler::new(window).sample() -> Result<Option<CpuStat>, _>  // 首次返回 None
+
+// 卷容量（CoreFoundation important-usage，含可清除空间）
+rinse_macos::volume::important_available_bytes(path) -> Option<u64>
 
 // 应用包 / 卸载残留
 rinse_macos::bundles::bundle_info(&app) -> Result<BundleInfo, PlatformError>
@@ -36,7 +45,17 @@ rinse_macos::PlatformError { Io / NotABundle / Plist / Other }
 ```
 
 顶层也 re-export 了 `home` / `targets_for` / `FastWalker` / `PortableWalker` / `status_for` /
-`memory_report` / `BundleInfo` / `bundle_info` / `residue_candidates` / `uninstall_report_for_*`。
+`status_with_cpu` / `CpuSampler` / `cpu_snapshot` / `cpu_ticks` / `memory_report` / `BundleInfo` /
+`bundle_info` / `residue_candidates` / `uninstall_report_for_*`。
+
+## 读数对账
+
+```bash
+cargo run -q -p rinse-macos --example system-stats   # 人读版：每个数字 + 机器可读键值行
+python3 scripts/verify-system-stats.py               # 自动对账 vm_stat / df / diskutil（超差退出码非 0）
+```
+
+口径、实测差值与容差见 `docs/phase1-stats-verification.md`。
 
 ## 目录结构
 
@@ -47,7 +66,9 @@ rinse_macos::PlatformError { Io / NotABundle / Plist / Other }
 | `fast_walk.rs` | `open` + `getattrlistbulk(2)` + rayon，逐字节解析属性区 |
 | `portable_walk.rs` | `walkdir` 参考实现，语义与快实现逐条对齐 |
 | `walk_common.rs` | 两个 walker 共享的聚合结构、时间口径、warnings 上限 |
-| `stats.rs` | `statfs` / `host_statistics64` / `sysctl vm.swapusage` / FDA 探测 |
+| `stats.rs` | `statfs` + CoreFoundation 可用量 / `host_statistics64` 四分解 / 内核压力等级 / `sysctl vm.swapusage` / FDA 探测 |
+| `cpu.rs` | `host_statistics(HOST_CPU_LOAD_INFO)` tick 差分（`kern.cp_time` 在 macOS 27 已不存在） |
+| `volume.rs` | CoreFoundation 的 `volumeAvailableCapacityForImportantUsage`（带 autorelease pool） |
 | `bundles.rs` | 读 `Contents/Info.plist` 的 `CFBundleIdentifier` / 名字 / 版本 |
 | `uninstall.rs` | 按 bundle id 在 `$HOME` 内 8 类位置做精确名字匹配（只读） |
 

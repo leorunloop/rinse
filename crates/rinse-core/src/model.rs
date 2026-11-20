@@ -10,7 +10,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 /// 所有 JSON 载荷的格式版本。破坏性变更时才递增。
-pub const SCHEMA_VERSION: u32 = 1;
+///
+/// 变更历史：
+/// - `1`：M1 的只读扫描契约（`status` / `scan` / `plan` / `spin` / `drain`）；
+/// - `2`：系统读数改口径——`disk.free_bytes` → `available_bytes` + `important_available_bytes`，
+///   `memory.free_percent` → App / 联动 / 被压缩 / 文件缓存四分解，`status` 新增 `cpu`。
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// 当前 Unix 秒。取不到时钟时返回 0，使调用方无需处理错误。
 #[must_use]
@@ -165,6 +170,10 @@ pub enum FdaState {
 }
 
 /// 内存压力等级。
+///
+/// macOS 官方**只按等级**报告内存压力（`kern.memorystatus_vm_pressure_level`），
+/// 不提供「压力百分比」。因此这里不存百分比：`Unknown` 表示这次没读到内核等级，
+/// 调用方不得用自算公式冒充。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PressureLevel {
@@ -172,6 +181,28 @@ pub enum PressureLevel {
     Warning,
     Critical,
     Unknown,
+}
+
+impl PressureLevel {
+    /// 把 `kern.memorystatus_vm_pressure_level` 的原始值映射为等级。
+    ///
+    /// macOS 现行取值：`1` = 正常，`2` = 警告，`4` = 危急（`>= 4` 一律按危急处理，
+    /// 以便未来出现更高等级时仍偏保守）。其他值（含 sysctl 读取失败）→ `Unknown`。
+    #[must_use]
+    pub const fn from_kernel_level(level: i32) -> Self {
+        match level {
+            1 => Self::Normal,
+            2 => Self::Warning,
+            level if level >= 4 => Self::Critical,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// 是否已经处于需要用户注意的压力（`Warning` / `Critical`）。
+    #[must_use]
+    pub const fn is_pressured(self) -> bool {
+        matches!(self, Self::Warning | Self::Critical)
+    }
 }
 
 /// 扫描目标的稳定标识，序列化为裸字符串。

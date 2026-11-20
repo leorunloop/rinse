@@ -5,7 +5,8 @@
 //! - 只读：本 crate 没有任何删除/写入用户文件的代码路径；
 //! - 只在 `$HOME` 内动手：目标表由 [`targets_for`] 生成，护栏测试逐条校验允许域；
 //! - 平台相关能力通过 [`rinse_core::Walker`] trait 注入 core，core 侧零 unsafe；
-//! - unsafe 仅出现在 [`fast_walk`] 与 [`stats`] 的系统调用边界，逐处写了 `SAFETY:` 注释。
+//! - unsafe 仅出现在 [`fast_walk`] 与 [`stats`] / [`cpu`] / [`volume`] 的系统调用边界，
+//!   逐处写了 `SAFETY:` 注释。
 //!
 //! 数据流：`targets_for` → [`Walker`](rinse_core::Walker) → core 的
 //! `scan` / `build` / `operations`（只读渲染，M1 不执行任何写操作）。
@@ -15,21 +16,24 @@
 #![allow(unsafe_code)]
 
 pub mod bundles;
+pub mod cpu;
 pub mod fast_walk;
 pub mod paths;
 pub mod portable_walk;
 pub mod stats;
 pub mod targets;
 pub mod uninstall;
+pub mod volume;
 mod walk_common;
 
 use std::path::PathBuf;
 
 pub use bundles::{BundleInfo, bundle_info};
+pub use cpu::{CpuSampler, cpu_snapshot, cpu_ticks};
 pub use fast_walk::FastWalker;
 pub use paths::home;
 pub use portable_walk::PortableWalker;
-pub use stats::{memory_report, status_for};
+pub use stats::{memory_report, status_for, status_with_cpu};
 pub use targets::targets_for;
 pub use uninstall::{residue_candidates, uninstall_report_for_app, uninstall_report_for_id};
 

@@ -6,7 +6,7 @@
 Rinse 是一个用 Rust 写的 macOS 清理工具。**M1 做的一件事：把「哪里占了空间、能回收多少」看清楚。**
 只读扫描、计划可预览、全程不写盘——没有 `apply`，没有守护进程，没有 UI。
 
-**M1 已于 2026-11-20 集成完成**：`cargo test --workspace` **69 通过**（core 31 / macos 16 / ai 9 /
+**M1 已于 2026-11-20 集成完成**：`cargo test --workspace` **90 通过**（core 40 / macos 19 / ai 10 /
 ffi 5 / cli 8），`cargo fmt --all -- --check` 与 `cargo clippy --workspace --all-targets -- -D warnings`
 干净，端到端 27 项验收通过。产品名、面板语义、11 个扫描目标、JSON schema 与实现一致，契约文档见 [docs/](docs/)。
 
@@ -60,7 +60,7 @@ cargo run -p rinse-cli -- status --json
 cargo run -p rinse-cli -- scan --panel quick --progress
 cargo run -p rinse-cli -- scan --panel standard --walker portable --max-seconds 20 --json
 
-# 计划：不可回收的每一项都会进 skipped 并带上原因；--json 输出 schema_version=1 的完整 Plan
+# 计划：不可回收的每一项都会进 skipped 并带上原因；--json 输出 schema_version=2 的完整 Plan
 # 注意：plan 固定 fast 遍历，不接收 --walker / --max-seconds
 cargo run -p rinse-cli -- plan --panel heavy --json
 
@@ -87,7 +87,7 @@ cargo build --release -p rinse-cli
 
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace   # 69 通过：core 31 / macos 16 / ai 9 / ffi 5 / cli 8
+cargo test --workspace   # 90 通过：core 40 / macos 19 / ai 10 / ffi 6 / cli 15
 ```
 
 退出码：`0` 成功；`2` 参数非法（clap，例如 `--panel urgent`）；其余错误 `1`（stderr 一行 `rinse: ...`）。
@@ -160,7 +160,7 @@ name/type/size/linkcount/mtime，配合 rayon 按子目录并行下探。工程�
 | [docs/architecture.md](docs/architecture.md) | crate 依赖图、Scan→Plan→Execute 数据流、walker 抽象、`getattrlistbulk` 实测属性布局、性能预算与实测、FFI 边界 |
 | [docs/safety-model.md](docs/safety-model.md) | 允许域、符号链接/硬链接/跨设备规则、风险分级、FDA 降级、禁止路径 |
 | [docs/scan-targets.md](docs/scan-targets.md) | 11 个扫描目标的 id/路径/kind/risk/面板，以及明确不碰的路径 |
-| [docs/report-schema.md](docs/report-schema.md) | status / plan / uninstall / memory 四份 JSON 契约与 `schema_version=1` 兼容承诺 |
+| [docs/report-schema.md](docs/report-schema.md) | status / plan / uninstall / memory 四份 JSON 契约与 `schema_version=2` 兼容承诺 |
 | [docs/roadmap.md](docs/roadmap.md) | M1→M4 范围、退出条件、已定决策（分发、签名、架构、发布） |
 | [docs/session-naming-transcript.md](docs/session-naming-transcript.md) | 命名阶段完整会话存档（Rinse 定案原始记录，只读） |
 
@@ -168,7 +168,7 @@ name/type/size/linkcount/mtime，配合 rayon 按子目录并行下探。工程�
 
 | 里程碑 | 范围 |
 |---|---|
-| **M1（2026-11-20 完成）** | 只读扫描闭环：`status` / `scan` / `plan` / `spin` / `drain`，JSON 契约 v1，零写盘；69 测试通过 |
+| **M1（2026-11-20 完成）** | 只读扫描闭环：`status` / `scan` / `plan` / `spin` / `drain`，JSON 契约 v2（系统读数改口径），零写盘；90 测试通过 |
 | M2 | `rinsed` 守护进程、写路径（`Trash` 移动）、journal 与回滚、`apply`、配置持久化、AI 复核 |
 | M3（已部分交付） | SwiftUI 桌面端已可运行（看板 / 选档 / 扫描结果 / 三态），待办：图标、「叮」完成音、FDA 引导页 |
 | M4 | Developer ID 签名与公证、Sparkle 更新、通用二进制（arm64 + x86_64） |
@@ -185,15 +185,22 @@ Swift 6.4.2 / Xcode 27.2；无代码签名证书（`security find-identity -v -p
 
 实现侧的口径（源码核对，不是估算）：
 
-- **磁盘**：`statfs("/")`，`total_bytes = f_blocks * f_bsize`，`free_bytes = f_bavail * f_bsize`；
-  `volume` 是挂载点，本机为 `"/"`。实测（15:21）`total_bytes = 994,610,155,520`、`free_bytes = 603,877,650,432`。
-- **内存**：`free_percent = (free + inactive + speculative) / (hw.memsize / sysconf(_SC_PAGESIZE)) * 100`；
-  `/usr/bin/memory_pressure -Q` 当时报 41%，那是另一个口径，**不是** `status` 的取值来源。
-  本机 32 GiB、page size 16384。
-- **swap**：`sysctlbyname("vm.swapusage")` 返回二进制 `xsw_usage` 结构体（不是 `sysctl(8)` 的文本），
-  本机 `swap_total_bytes = 9,663,676,416`（9216 MiB），已用随系统负载变化。
-- **压力**：由 `free_percent` 与 swap 使用率推导（`free < 10%` 或 swap > 85% → critical；否则 `< 20%` 或
-  swap > 50% → warning）。
+- **磁盘**：`statfs("/")` 给 `total_bytes = f_blocks * f_bsize` 与 `available_bytes = f_bavail * f_bsize`；
+  CoreFoundation 的 `volumeAvailableCapacityForImportantUsage` 给 `important_available_bytes`（含可清除空间）。
+  两者之差就是「其中可清除」。实测（16:50）`total = 994,610,155,520`、`available = 601,222,766,592`、
+  `important = 607,769,150,172`，即**可清除 6,546,383,580 B（6.10 GiB）**。
+- **内存**：已用 = App + 联动 + 被压缩（活动监视器口径），四个量都由 `host_statistics64` 的页计数换算：
+  `App = (internal_page_count − purgeable_count) × page`、`联动 = wire_count × page`、
+  `被压缩 = compressor_page_count × page`、`文件缓存 = external_page_count × page`（不计入已用）。
+  本机 32 GiB、page size 16384；实测一次 App 18,395,660,288 / 联动 3,972,562,944 /
+  被压缩 3,188,998,144 / 文件缓存 6,644,137,984（字节）。
+  `/usr/bin/memory_pressure -Q` 报的空闲百分比是另一个口径，**不是** `status` 的取值来源。
+- **CPU**：`host_statistics(HOST_CPU_LOAD_INFO)` 的累计 tick 差分（`kern.cp_time` 在 macOS 27 已不存在），
+  100 Hz/核，窗口最少 500 ms，四态之和恒为 100%。未采样时 `cpu` 为 `null`，不是 0%。
+- **swap**：`sysctlbyname("vm.swapusage")` 返回二进制 `xsw_usage` 结构体（不是 `sysctl(8)` 的文本）。
+  macOS 的 swap 总量是**动态增长**的（本机实测 5.00 GiB，可随负载变化），因此 `status` 只报字节、不报百分比。
+- **压力**：直接取内核等级 `kern.memorystatus_vm_pressure_level`（`1` 正常 / `2` 偏高 / `4` 危急，
+  读不到 → `unknown`），**不再**由空闲率或 swap 使用率推导；macOS 不提供压力百分比。
 - `/usr/sbin/purge` **存在**，但非 root 调用返回 `Unable to purge disk buffers: Operation not permitted`，
   因此 `drain` 不做系统级强制释放（原任务卡写「purge 不存在」，实测修正为「存在但不可用」）。
-- **测试**：`cargo test --workspace` 69 通过。代码字段以 `crates/` 内实际源码为准。
+- **测试**：`cargo test --workspace` 90 通过。代码字段以 `crates/` 内实际源码为准。

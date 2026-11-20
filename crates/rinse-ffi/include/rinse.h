@@ -13,7 +13,7 @@ char    *rinse_status_json(const char *home);
  *   - 没有全局可变状态，每次调用互相独立。
  *
  * 版本：rinse_abi_version() 管函数签名与调用约定（当前 = 1），
- * JSON 里的 schema_version 管内容格式（当前 = 1），两者独立演进。
+ * JSON 里的 schema_version 管内容格式（当前 = 2），两者独立演进。
  */
 
 #ifndef RINSE_H
@@ -36,7 +36,7 @@ extern "C" {
 uint32_t rinse_abi_version(void);
 
 /*
- * 同步执行一次扫描 + 计划，返回 `Plan` JSON（schema_version = 1）。
+ * 同步执行一次扫描 + 计划，返回 `Plan` JSON（schema_version = 2）。
  *
  * 请求 JSON（除 home 外均可省略）：
  *   {
@@ -64,11 +64,19 @@ uint32_t rinse_abi_version(void);
 char *rinse_scan_json(const char *request_json);
 
 /*
- * 读取一次系统状态，返回 StatusReport JSON（schema_version = 1）。
+ * 读取一次系统状态，返回 StatusReport JSON（schema_version = 2）。
  *
  * 参数 home：空指针表示用当前用户的 home（RINSE_HOME 优先，其次 $HOME），
  *            否则必须是绝对路径的 UTF-8 C 字符串。
- * 响应：磁盘 total/free、内存 free_percent 与 pressure、swap、full_disk_access。
+ *
+ * 响应字段（v2 口径，详见 docs/report-schema.md）：
+ *   - disk：total_bytes / available_bytes（statfs 现在真写得进去的量）/
+ *           important_available_bytes（含可清除空间，与 Finder 一致）/ volume；
+ *   - memory：total_bytes / app_bytes / wired_bytes / compressed_bytes /
+ *             file_cache_bytes / swap_total_bytes / swap_used_bytes / pressure；
+ *   - full_disk_access：granted | denied | unknown；
+ *   - cpu：恒为 null——本函数是**瞬时**读数，不做 tick 差分采样；未采样不等于 0%。
+ *
  * 失败（home 非法、系统调用失败、内部错误）返回 NULL。
  * 返回值同样必须用 rinse_string_free() 释放。
  * 阻塞：读一次 statfs / host_statistics64 / sysctl，通常亚毫秒级，仍建议后台调用。
