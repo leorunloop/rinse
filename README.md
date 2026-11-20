@@ -72,6 +72,13 @@ cargo run -p rinse-cli -- spin --app /Applications/Xcode.app --json
 cargo run -p rinse-cli -- drain
 ```
 
+桌面端（原生窗口，数据同样来自 Rust 内核）：
+
+```bash
+scripts/build-macos-app.sh          # Rust 静态库 + SwiftUI + Rinse.app + ad-hoc 签名
+open apps/macos/build/Rinse.app     # 见 apps/macos/README.md
+```
+
 构建与本地检查（与 CI 同一组命令，见 [scripts/dev.sh](scripts/dev.sh)）：
 
 ```bash
@@ -95,7 +102,7 @@ cargo test --workspace   # 69 通过：core 31 / macos 16 / ai 9 / ffi 5 / cli 8
 | [crates/rinse-ai/](crates/rinse-ai/) | 面板裁定：`DispatchPolicy` 规则（磁盘空闲率、swap 使用率 → 面板/阈值/理由），不执行动作 |
 | [crates/rinse-ffi/](crates/rinse-ffi/) | C ABI：`rinse_abi_version` / `rinse_scan_json` / `rinse_string_free`，给 M3 SwiftUI 壳用 |
 | [crates/rinse-cli/](crates/rinse-cli/) | 二进制 `rinse`：五个子命令、中文人类输出、英文键 JSON |
-| [apps/macos/](apps/macos/README.md) | M3 的 SwiftUI 外壳（当前只有计划，无 Xcode 工程文件） |
+| [apps/macos/](apps/macos/README.md) | **已可运行**的 SwiftUI 桌面端（看板 + 面板选档 + 只读结果表），`scripts/build-macos-app.sh` 直接出 `.app` |
 | [docs/](docs/) | 架构、安全模型、扫描目标、JSON 契约、路线图、命名会话存档 |
 | [design/icon-spec.md](design/icon-spec.md) | 图标规格（A 纸 / B 墨），M3 交付 |
 | [scripts/dev.sh](scripts/dev.sh) | 本地检查：fmt --check、clippy -D warnings、全量测试 |
@@ -163,7 +170,7 @@ name/type/size/linkcount/mtime，配合 rayon 按子目录并行下探。工程�
 |---|---|
 | **M1（2026-11-20 完成）** | 只读扫描闭环：`status` / `scan` / `plan` / `spin` / `drain`，JSON 契约 v1，零写盘；69 测试通过 |
 | M2 | `rinsed` 守护进程、写路径（`Trash` 移动）、journal 与回滚、`apply`、配置持久化、AI 复核 |
-| M3 | SwiftUI 原生外壳 + FFI 集成 + 图标 + 「叮」完成音 |
+| M3（已部分交付） | SwiftUI 桌面端已可运行（看板 / 选档 / 扫描结果 / 三态），待办：图标、「叮」完成音、FDA 引导页 |
 | M4 | Developer ID 签名与公证、Sparkle 更新、通用二进制（arm64 + x86_64） |
 
 已定决策：不进入 Mac App Store（App Sandbox 与「扫描其他应用缓存」直接冲突）；当前机器**无代码签名证书**

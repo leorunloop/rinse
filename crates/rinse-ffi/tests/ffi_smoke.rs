@@ -139,3 +139,26 @@ fn freeing_null_is_a_noop() {
     // SAFETY: rinse_string_free 的契约明确允许空指针。
     unsafe { rinse_ffi::rinse_string_free(std::ptr::null_mut()) };
 }
+
+#[test]
+fn status_json_has_the_documented_shape() {
+    // SAFETY: 传空指针是头文件允许的“用当前用户 home”形式。
+    let raw = unsafe { rinse_ffi::rinse_status_json(std::ptr::null()) };
+    assert!(!raw.is_null(), "status 读取不应失败");
+    // SAFETY: raw 来自 rinse_status_json，符合所有权契约。
+    let text = unsafe { CStr::from_ptr(raw) }
+        .to_str()
+        .expect("状态 JSON 必须是 UTF-8")
+        .to_owned();
+    // SAFETY: 同一指针只释放一次。
+    unsafe { rinse_ffi::rinse_string_free(raw) };
+
+    let value: Value = serde_json::from_str(&text).expect("状态必须是合法 JSON");
+    assert_eq!(value["schema_version"], 1);
+    for key in ["home", "disk", "memory", "full_disk_access"] {
+        assert!(value.get(key).is_some(), "缺少字段 {key}");
+    }
+    assert!(value["disk"]["total_bytes"].as_u64().unwrap() > 0);
+    let free = value["memory"]["free_percent"].as_f64().unwrap();
+    assert!((0.0..=100.0).contains(&free), "free_percent 越界：{free}");
+}

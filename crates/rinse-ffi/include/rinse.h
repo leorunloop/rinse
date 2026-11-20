@@ -1,9 +1,10 @@
 /*
  * rinse.h — Rinse 的 C ABI（M3 的 SwiftUI 壳通过它调用 Rust，不链接 Rust 类型）。
  *
- * 三个函数：
+ * 四个函数：
  *   uint32_t rinse_abi_version(void);
  *   char    *rinse_scan_json(const char *request_json);
+char    *rinse_status_json(const char *home);
  *   void     rinse_string_free(char *s);
  *
  * 设计要点（细节见 docs/architecture.md §8）：
@@ -61,6 +62,18 @@ uint32_t rinse_abi_version(void);
  * 线程安全：是（无全局可变状态；不同线程可并发调用）。
  */
 char *rinse_scan_json(const char *request_json);
+
+/*
+ * 读取一次系统状态，返回 StatusReport JSON（schema_version = 1）。
+ *
+ * 参数 home：空指针表示用当前用户的 home（RINSE_HOME 优先，其次 $HOME），
+ *            否则必须是绝对路径的 UTF-8 C 字符串。
+ * 响应：磁盘 total/free、内存 free_percent 与 pressure、swap、full_disk_access。
+ * 失败（home 非法、系统调用失败、内部错误）返回 NULL。
+ * 返回值同样必须用 rinse_string_free() 释放。
+ * 阻塞：读一次 statfs / host_statistics64 / sysctl，通常亚毫秒级，仍建议后台调用。
+ */
+char *rinse_status_json(const char *home);
 
 /*
  * 释放 rinse_scan_json() 返回的字符串。

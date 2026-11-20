@@ -233,11 +233,75 @@ pub unsafe extern "C" fn rinse_scan_json(request_json: *const c_char) -> *mut c_
     }
 }
 
-/// 释放 [`rinse_scan_json`] 返回的字符串。对空指针是安全的空操作。
+/// 读取一次系统状态（磁盘 / 内存 / swap / 完全磁盘访问），返回 `StatusReport` JSON。
+///
+/// 给 M3 的 SwiftUI 看板用：桌面端启动时先要一次状态，不能靠扫描结果反推。
 ///
 /// # Safety
 ///
-/// `s` 必须是 [`rinse_scan_json`] 返回且尚未释放的指针，或空指针。
+/// `home` 必须是空指针，或指向一段有效、只读、以 NUL 结尾的 UTF-8 字节，且该内存
+/// 在本调用结束前保持有效。空指针表示“用当前用户的 home”（`RINSE_HOME` 优先，
+/// 其次 `$HOME`）。返回非空时必须用 [`rinse_string_free`] 释放。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rinse_status_json(home: *const c_char) -> *mut c_char {
+    let home = if home.is_null() {
+        rinse_macos::paths::home()
+    } else {
+        // SAFETY: 调用方契约保证 home 非空、以 NUL 结尾且在本调用期间有效。
+        let Ok(text) = (unsafe { CStr::from_ptr(home) }).to_str() else {
+            eprintln!("rinse-ffi: home 不是合法的 UTF-8");
+            return ptr::null_mut();
+        };
+        if text.is_empty() {
+            rinse_macos::paths::home()
+        } else {
+            PathBuf::from(text)
+        }
+    };
+
+    if !home.is_absolute() {
+        eprintln!("rinse-ffi: home 必须是绝对路径：{}", home.display());
+        return ptr::null_mut();
+    }
+
+    let result = panic::catch_unwind(|| stats::status_for(&home));
+    let json = match result {
+        Ok(Ok(report)) => match serde_json::to_string(&report) {
+            Ok(json) => json,
+            Err(err) => {
+                eprintln!("rinse-ffi: 状态序列化失败：{err}");
+                return ptr::null_mut();
+            }
+        },
+        Ok(Err(err)) => {
+            eprintln!("rinse-ffi: 读取系统状态失败：{err}");
+            return ptr::null_mut();
+        }
+        Err(_) => {
+            eprintln!("rinse-ffi: 内部 panic，已在本层拦截");
+            return ptr::null_mut();
+        }
+    };
+
+    json_into_c(json)
+}
+
+/// JSON 文本 → 由 Rust 持有、交给 C 的堆字符串；含 NUL 时返回空指针。
+fn json_into_c(json: String) -> *mut c_char {
+    match CString::new(json) {
+        Ok(c_string) => c_string.into_raw(),
+        Err(_) => {
+            eprintln!("rinse-ffi: 响应包含 NUL 字节");
+            ptr::null_mut()
+        }
+    }
+}
+
+/// 释放 [`rinse_scan_json`] 或 [`rinse_status_json`] 返回的字符串。对空指针是安全的空操作。
+///
+/// # Safety
+///
+/// `s` 必须是 [`rinse_scan_json`] / [`rinse_status_json`] 返回且尚未释放的指针，或空指针。
 /// 同一指针只能释放一次；释放后不得再使用。传入其他来源的指针是未定义行为
 /// （Rust 与 C 的分配器不保证相同，不能混用 `free()`）。
 #[unsafe(no_mangle)]

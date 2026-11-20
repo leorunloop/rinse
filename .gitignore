@@ -1,5 +1,6 @@
 /target
 /.cargo-target
+/apps/macos/build
 /.build
 .DS_Store
 *.swp
