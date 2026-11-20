@@ -1,36 +1,111 @@
 import Foundation
 
-// 与 `rinse-core` 的 JSON 契约（schema_version = 1）一一对应。
+// 与 `rinse-core` 的 JSON 契约（schema_version = 2）一一对应。
 // 解码时用 `.convertFromSnakeCase`，所以这里只写驼峰字段名；新增字段保持可选即可前向兼容。
 
 struct StatusReport: Decodable {
     let schemaVersion: Int
     let home: String
+    /// 瞬时读数没有 CPU 采样时为 `nil`（**不是 0%**）；FFI 的 status 走瞬时路径。
+    let cpu: CpuStat?
     let disk: DiskStat
     let memory: MemoryStat
     let fullDiskAccess: String
 }
 
+/// 一次 CPU 采样。百分比已在 Rust 侧由累计 tick 差分算出，Swift 侧不做算术。
+struct CpuStat: Decodable {
+    let userPercent: Double
+    let systemPercent: Double
+    let idlePercent: Double
+    let nicePercent: Double
+    let windowMs: UInt64
+    let cores: UInt32
+
+    /// 使用率 = 100 − 空闲；`nice` 并入用户态展示（契约里仍保留独立字段）。
+    var usagePercent: Double {
+        min(100, max(0, userPercent + systemPercent + nicePercent))
+    }
+}
+
 struct DiskStat: Decodable {
     let totalBytes: UInt64
-    let freeBytes: UInt64
+    /// `statfs` 的 `f_bavail`：现在真写得进去的字节数。
+    let availableBytes: UInt64
+    /// 含可清除空间的可用量（CoreFoundation 的 important-usage 口径，与 Finder 一致）。
+    let importantAvailableBytes: UInt64
     let volume: String
 
-    var freePercent: Double {
-        totalBytes == 0 ? 0 : Double(freeBytes) / Double(totalBytes) * 100
+    /// 可清除空间：可清除但尚未清除的字节数。核心侧已保证 `important >= available`，这里再兜底。
+    var purgeableBytes: UInt64 {
+        importantAvailableBytes > availableBytes ? importantAvailableBytes - availableBytes : 0
     }
+
+    /// 已用 = 总量 − 含可清除的可用量，让「可用 / 已用 / 百分比」三个数字自洽。
+    var usedBytes: UInt64 {
+        totalBytes > importantAvailableBytes ? totalBytes - importantAvailableBytes : 0
+    }
+
+    var usedPercent: Double { percent(usedBytes, of: totalBytes) }
+    var availablePercent: Double { percent(importantAvailableBytes, of: totalBytes) }
 }
 
 struct MemoryStat: Decodable {
     let totalBytes: UInt64
-    let freePercent: Double
+    /// App 内存 = 匿名页 − 可清除页。
+    let appBytes: UInt64
+    /// 联动内存（wired）：内核驻留、不可换出。
+    let wiredBytes: UInt64
+    /// 被压缩内存：压缩器占用的物理页。
+    let compressedBytes: UInt64
+    /// 文件缓存：内核可随时回收，**不计入已用**。
+    let fileCacheBytes: UInt64
+    /// macOS 的 swap 是动态增长的，总分配量可以是 0。
     let swapTotalBytes: UInt64
     let swapUsedBytes: UInt64
-    let pressure: String
+    /// 内存压力等级，来自内核；macOS 只给等级、不给百分比。
+    let pressure: PressureLevel
 
-    var swapUsedPercent: Double {
-        swapTotalBytes == 0 ? 0 : Double(swapUsedBytes) / Double(swapTotalBytes) * 100
+    /// 已用 = App + 联动 + 被压缩（活动监视器口径）。
+    var usedBytes: UInt64 { appBytes + wiredBytes + compressedBytes }
+
+    var availableBytes: UInt64 { totalBytes > usedBytes ? totalBytes - usedBytes : 0 }
+
+    var usedPercent: Double { percent(usedBytes, of: totalBytes) }
+    var availablePercent: Double { percent(availableBytes, of: totalBytes) }
+
+    /// swap 总量是动态的，这个百分比只用于展示「已分配里用了多少」，不当压力信号。
+    var swapUsedPercent: Double { percent(swapUsedBytes, of: swapTotalBytes) }
+}
+
+/// 内存压力等级。只做标签映射，不使用任何自算公式。
+enum PressureLevel: String, Decodable {
+    case normal
+    case warning
+    case critical
+    case unknown
+
+    /// 契约里出现尚未枚举的等级时降级为 `unknown`，而不是让整份 status 解码失败。
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = PressureLevel(rawValue: raw) ?? .unknown
     }
+
+    var label: String {
+        switch self {
+        case .normal: return "正常"
+        // warning 用「偏高」而不是「紧张」：它是提示不是故障，也不与 critical 共用措辞。
+        case .warning: return "偏高"
+        case .critical: return "危急"
+        case .unknown: return "未知"
+        }
+    }
+}
+
+/// 百分比换算：分母为 0 时返回 0（不是 NaN），并夹到 0–100，与 Rust 侧口径一致。
+private func percent(_ part: UInt64, of whole: UInt64) -> Double {
+    guard whole > 0 else { return 0 }
+    return min(100, max(0, Double(part) / Double(whole) * 100))
 }
 
 struct ScanPlan: Decodable {

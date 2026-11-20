@@ -22,13 +22,17 @@ cargo build --release -p rinse-ffi
 
 echo "== 2/4 编译 SwiftUI 壳（${TARGET}）=="
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+# 直接链接静态库 .a，不用 `-L ... -lrinse_ffi`：target/release 下同时有 cdylib 产物，
+# `-l` 会优先选 .dylib——它的 install_name 是构建目录绝对路径（不自包含），
+# 而且本机 ld-27106 解析该 dylib 时报 "mis-aligned LINKEDIT string pool"。
+# .app 按设计静态链接，见 apps/macos/README.md。
 # shellcheck disable=SC2086
 swiftc -O -parse-as-library \
     -target "$TARGET" \
     -import-objc-header "$ROOT/apps/macos/Bridging.h" \
     -Xcc -fmodules-cache-path="$BUILD_ROOT/clang-modules" \
-    -L "$ROOT/target/release" -lrinse_ffi \
     "$SOURCES"/*.swift \
+    "$ROOT/target/release/librinse_ffi.a" \
     -o "$APP/Contents/MacOS/Rinse"
 
 echo "== 3/4 组装 bundle =="

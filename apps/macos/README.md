@@ -48,7 +48,9 @@ char    *rinse_status_json(const char *home);        // → StatusReport JSON（
 void     rinse_string_free(char *s);
 ```
 
-- 跨语言只传 UTF-8 JSON，`schema_version = 1`，与 `rinse plan --json` / `rinse status --json` 完全一致；
+- 跨语言只传 UTF-8 JSON，`schema_version = 2`，与 `rinse plan --json` / `rinse status --json` 完全一致；
+- 看板读数按 v2 口径解码：磁盘用「含可清除」的可用量（并单列其中可清除），内存用「已用 = App + 联动 + 被压缩」，
+  swap 只报字节（总量动态增长，百分比没有可比性）；`status.cpu` 为瞬时读数、固定 `null`，界面暂不展示 CPU；
 - 返回值由 Rust 分配，Swift 侧统一用 `rinse_string_free` 释放（`RinseBridge.take`）；
 - 扫描是同步阻塞调用，**放在后台队列**（`DispatchQueue.global(qos: .userInitiated)`），主线程只更新 UI；
 - 启动时校验 `rinse_abi_version()`，不一致说明链接了别的头文件/别的库。

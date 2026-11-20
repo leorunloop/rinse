@@ -142,28 +142,34 @@ struct MetricsRow: View {
             VStack(spacing: Theme.space3) {
                 readout(
                     label: "磁盘可用",
-                    value: model.status.map { Format.bytes($0.disk.freeBytes) } ?? "—",
-                    sub: model.status.map { "\(Format.percent($0.disk.freePercent)) 空闲" } ?? "读取中"
+                    value: model.status.map { Format.bytes($0.disk.importantAvailableBytes) } ?? "—",
+                    sub: model.status.map { diskDetail($0.disk) } ?? "读取中"
                 )
                 rule
                 readout(
-                    label: "内存空闲",
-                    value: model.status.map { Format.percent($0.memory.freePercent) } ?? "—",
-                    sub: model.status.map { "压力：\(pressureLabel($0.memory.pressure))" } ?? "读取中"
+                    label: "内存已用",
+                    value: model.status.map { Format.percent($0.memory.usedPercent) } ?? "—",
+                    sub: model.status.map { "压力：\($0.memory.pressure.label)" } ?? "读取中"
                 )
                 rule
                 readout(
                     label: "Swap",
-                    value: model.status.map { Format.percent($0.memory.swapUsedPercent) } ?? "—",
+                    value: model.status.map { Format.bytes($0.memory.swapUsedBytes) } ?? "—",
                     sub: swapDetail
                 )
             }
         }
     }
 
+    /// 可用量是「含可清除」口径，把其中可清除的部分单列，避免把可清除当成马上能删的字节。
+    private func diskDetail(_ disk: DiskStat) -> String {
+        "可用率 \(Format.percent(disk.availablePercent)) · 其中可清除 \(Format.bytes(disk.purgeableBytes))"
+    }
+
+    /// swap 只报字节：总量是动态增长的，拿它做分母的百分比没有可比性。
     private var swapDetail: String {
         guard let memory = model.status?.memory else { return "读取中" }
-        return "\(Format.bytes(memory.swapUsedBytes)) / \(Format.bytes(memory.swapTotalBytes))"
+        return "已分配 \(Format.bytes(memory.swapTotalBytes))"
     }
 
     private func readout(label: String, value: String, sub: String) -> some View {
@@ -187,16 +193,6 @@ struct MetricsRow: View {
         Rectangle()
             .fill(Theme.border)
             .frame(height: 1)
-    }
-
-    private func pressureLabel(_ raw: String) -> String {
-        switch raw {
-        case "normal": return "正常"
-        case "warning": return "紧张"
-        case "critical": return "紧张"
-        case "unknown": return "未知"
-        default: return raw
-        }
     }
 }
 
