@@ -1,0 +1,32 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+walkdir = "2"
+rayon = "1"
+plist = "1"
+libc = "0.2"
+tempfile = "3"
+
+rinse-core = { path = "crates/rinse-core" }
+rinse-macos = { path = "crates/rinse-macos" }
+rinse-ai = { path = "crates/rinse-ai" }
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+unused_must_use = "warn"
+
+[workspace.lints.clippy]
+all = "deny"

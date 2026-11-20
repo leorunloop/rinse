@@ -1,0 +1,24 @@
+[package]
+name = "rinse-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# staticlib / cdylib 给 M3 的 SwiftUI 壳链接，rlib 让 `cargo test` 与 Rust 侧也能用。
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+rinse-core.workspace = true
+rinse-macos.workspace = true
+rinse-ai.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

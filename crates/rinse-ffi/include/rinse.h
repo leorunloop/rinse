@@ -1,0 +1,80 @@
+/*
+ * rinse.h — Rinse 的 C ABI（M3 的 SwiftUI 壳通过它调用 Rust，不链接 Rust 类型）。
+ *
+ * 三个函数：
+ *   uint32_t rinse_abi_version(void);
+ *   char    *rinse_scan_json(const char *request_json);
+ *   void     rinse_string_free(char *s);
+ *
+ * 设计要点（细节见 docs/architecture.md §8）：
+ *   - 跨语言边界只传 UTF-8 JSON 字符串，不传 #[repr(C)] 结构体；
+ *   - 返回的字符串由 Rust 分配，只能用 rinse_string_free() 释放，**不能 free()**；
+ *   - 没有全局可变状态，每次调用互相独立。
+ *
+ * 版本：rinse_abi_version() 管函数签名与调用约定（当前 = 1），
+ * JSON 里的 schema_version 管内容格式（当前 = 1），两者独立演进。
+ */
+
+#ifndef RINSE_H
+#define RINSE_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * 返回本库的 C ABI 版本，当前为 1。
+ *
+ * 调用方应在启动时检查一次：版本不匹配说明链接的是别的头文件/别的库。
+ * 返回值不会失败。
+ *
+ * 线程安全：是。
+ */
+uint32_t rinse_abi_version(void);
+
+/*
+ * 同步执行一次扫描 + 计划，返回 `Plan` JSON（schema_version = 1）。
+ *
+ * 请求 JSON（除 home 外均可省略）：
+ *   {
+ *     "home": "/Users/xxx",              // 必填，绝对路径；扫描只在这个目录之内
+ *     "panel": "quick",                  // quick|standard|heavy|delicate|auto，默认 auto
+ *     "walker": "fast",                  // fast|portable，默认 fast
+ *     "max_seconds": 30                  // 整次扫描的总预算（秒），省略表示不限制
+ *   }
+ *
+ * max_seconds 是**整次扫描**的总预算：core 的 scanner 按已用时间为每个目标递减
+ * 分配剩余额度，用尽即停止后续目标并置 scan.partial = true。
+ * 省略时的默认值：panel = "auto"（由 rinse-ai 规则选档）、walker = "fast"、
+ * max_seconds = 不限制。
+ *
+ * 响应：UTF-8、以 NUL 结尾的堆字符串，内容与 `rinse plan --json` 完全一致。
+ *   - panel = "auto" 时由 rinse-ai 的规则选档，dispatch.chosen_by = "auto"；
+ *   - 显式面板时 dispatch.chosen_by = "user"。
+ *
+ * 失败（请求不是合法 JSON、home 缺失或不是绝对路径、内部错误）返回 NULL，不做部分输出。
+ * 失败详情只写 stderr，不通过返回值传递（M2 需要结构化错误时再加 rinse_last_error()）。
+ *
+ * 阻塞：一次扫描可能跑数十秒。M3 必须在后台队列调用，不要阻塞主线程。
+ * 线程安全：是（无全局可变状态；不同线程可并发调用）。
+ */
+char *rinse_scan_json(const char *request_json);
+
+/*
+ * 释放 rinse_scan_json() 返回的字符串。
+ *
+ * 所有权：返回值由 Rust 分配，调用方必须在用完（解码/显示）之后调用本函数释放；
+ *   对 NULL 调用是安全的空操作；同一指针只能释放一次，释放后不得再使用。
+ * 不能用 free()/delete 释放：Rust 与 C 的分配器不保证相同。
+ *
+ * 线程安全：是（Rust 分配器线程安全），但同一指针只能释放一次。
+ */
+void rinse_string_free(char *s);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* RINSE_H */

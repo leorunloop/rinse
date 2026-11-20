@@ -1,0 +1,22 @@
+# rinse-macos：macOS 平台层（路径 / 目标表 / 快遍历 / 状态 / 卸载残留）
+
+[package]
+name = "rinse-macos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rinse-core.workspace = true
+libc.workspace = true
+thiserror.workspace = true
+walkdir.workspace = true
+rayon.workspace = true
+plist.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

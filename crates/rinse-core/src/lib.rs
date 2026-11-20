@@ -1,0 +1,26 @@
+//! Rinse 的核心领域模型与纯逻辑。
+//!
+//! 这个 crate 不碰真实磁盘、不依赖 macOS API，因此可以在任何平台上单元测试。
+//! 平台相关能力由 `rinse-macos` 通过 [`Walker`] 等 trait 注入。
+//!
+//! 数据流：`TargetSpec` → [`Walker`] → [`scan`] → [`build`] →
+//! [`operations`]（只读渲染，M1 不执行任何写操作）。
+
+#![forbid(unsafe_code)]
+
+pub mod executor;
+pub mod model;
+pub mod planner;
+pub mod report;
+pub mod scanner;
+pub mod scope;
+pub mod traits;
+
+pub use executor::operations;
+pub use model::*;
+pub use planner::{MIB, PlanConfig, build};
+pub use report::{
+    DiskStat, MemoryReport, MemoryStat, StatusReport, UninstallCandidate, UninstallReport,
+};
+pub use scanner::{MAX_CHILDREN_PER_TARGET, ScanOutcome, scan};
+pub use traits::{ChildSummary, TargetSpec, WalkError, WalkOptions, WalkSummary, Walker};

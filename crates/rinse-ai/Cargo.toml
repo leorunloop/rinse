@@ -1,0 +1,13 @@
+# 占位清单：由对应任务负责人替换为真实实现。
+[package]
+name = "rinse-ai"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rinse-core.workspace = true
+
+[lints]
+workspace = true

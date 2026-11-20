@@ -1,0 +1,10 @@
+/target
+/.cargo-target
+/.build
+.DS_Store
+*.swp
+*.log
+DerivedData/
+.swiftpm/
+xcuserdata/
+*.xcuserstate

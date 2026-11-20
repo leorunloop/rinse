@@ -1,0 +1,25 @@
+[package]
+name = "rinse-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "rinse"
+path = "src/main.rs"
+
+[dependencies]
+rinse-core.workspace = true
+rinse-macos.workspace = true
+rinse-ai.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
