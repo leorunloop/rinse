@@ -4,28 +4,33 @@
 
 use rinse_core::{EntryKind, FdaState, Plan, PressureLevel, Risk, WalkerKind};
 
-/// 自适应单位（B / KiB / MiB / GiB），一位小数。
+/// 自适应单位（B / KB / MB / GB），一位小数，**十进制**（1 GB = 10^9 B）。
+///
+/// 用十进制而不是 GiB，是因为用户核对的对象全是十进制：Finder 的「可用」、
+/// 活动监视器的内存分页、系统设置的「储存」都按 10^9 显示。实测同一块盘：
+/// `926.3 GiB` 与 Finder 的 `994.6 GB` 是同一个数，混着显示会被当成对不上
+/// （见 docs/phase1-stats-verification.md §4）。JSON 里仍然是原始字节，不受此影响。
 #[must_use]
 pub fn bytes_human(bytes: u64) -> String {
-    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
-    const MIB: f64 = 1024.0 * 1024.0;
-    const KIB: f64 = 1024.0;
+    const GB: f64 = 1_000_000_000.0;
+    const MB: f64 = 1_000_000.0;
+    const KB: f64 = 1_000.0;
     let value = bytes as f64;
-    if value >= GIB {
-        format!("{:.1} GiB", value / GIB)
-    } else if value >= MIB {
-        format!("{:.1} MiB", value / MIB)
-    } else if value >= KIB {
-        format!("{:.1} KiB", value / KIB)
+    if value >= GB {
+        format!("{:.1} GB", value / GB)
+    } else if value >= MB {
+        format!("{:.1} MB", value / MB)
+    } else if value >= KB {
+        format!("{:.1} KB", value / KB)
     } else {
         format!("{bytes} B")
     }
 }
 
-/// 固定 MiB（scan 表格按规格用 MiB 展示单项大小）。
+/// 固定 MB（表格里的单项大小，十进制），一位小数。
 #[must_use]
-pub fn mib(bytes: u64) -> String {
-    format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+pub fn megabytes(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_000_000.0)
 }
 
 /// 百分比，一位小数。
@@ -164,7 +169,7 @@ mod tests {
     use super::*;
     use rinse_core::{DispatchTrace, MIB, Panel, Plan, ScanStats, WalkerKind};
 
-    /// 构造一份只关心 scan 口径的 `Plan`；可回收量固定 36 GiB。
+    /// 构造一份只关心 scan 口径的 `Plan`；可回收量固定 36 GiB（= 38.7 GB）。
     fn plan_with(partial: bool, unreadable_dirs: u64) -> Plan {
         Plan {
             schema_version: 2,
@@ -197,14 +202,14 @@ mod tests {
 
     #[test]
     fn reclaimable_is_precise_only_when_scan_is_complete() {
-        assert_eq!(reclaimable(&plan_with(false, 0)), "约 36.0 GiB");
+        assert_eq!(reclaimable(&plan_with(false, 0)), "约 38.7 GB");
     }
 
     #[test]
     fn unreadable_dirs_force_a_lower_bound_without_partial() {
         // 本机实测：无 FDA 时 quick 有 11 个目录不可读，但 partial=false。
         let text = reclaimable(&plan_with(false, 11));
-        assert!(text.starts_with("至少约 36.0 GiB"), "{text}");
+        assert!(text.starts_with("至少约 38.7 GB"), "{text}");
         assert!(text.contains("另有 11 个目录不可读"), "{text}");
         assert!(text.contains("实际可能更多"), "{text}");
     }
@@ -212,7 +217,7 @@ mod tests {
     #[test]
     fn time_budget_forces_a_lower_bound_without_unreadable_dirs() {
         let text = reclaimable(&plan_with(true, 0));
-        assert!(text.starts_with("至少约 36.0 GiB"), "{text}");
+        assert!(text.starts_with("至少约 38.7 GB"), "{text}");
         assert!(text.contains("时间预算"), "{text}");
     }
 

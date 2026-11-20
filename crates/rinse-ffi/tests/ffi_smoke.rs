@@ -73,9 +73,9 @@ fn request(home: &Path, panel: &str, walker: &str) -> String {
 }
 
 #[test]
-fn abi_version_is_one() {
-    // ABI 只描述函数签名与调用约定；v2 改的是 JSON 内容（字段增删），所以 ABI 不动。
-    assert_eq!(rinse_ffi::rinse_abi_version(), 1);
+fn abi_version_is_two() {
+    // ABI 2 是因为新增了 rinse_sample_json；schema v2 是内容变化，两者独立演进。
+    assert_eq!(rinse_ffi::rinse_abi_version(), 2);
     assert_eq!(rinse_core::SCHEMA_VERSION, 2);
 }
 
@@ -233,4 +233,92 @@ fn status_json_has_the_documented_shape() {
         ["granted", "denied", "unknown"].contains(&fda),
         "full_disk_access = {fda}"
     );
+}
+
+/// 通过 C ABI 调一次 `rinse_status_json` / `rinse_sample_json`，返回解析后的 JSON。
+fn call_home(
+    entry: unsafe extern "C" fn(*const std::ffi::c_char) -> *mut std::ffi::c_char,
+    home: Option<&Path>,
+) -> Option<Value> {
+    let c_home = home.map(|path| CString::new(path.to_string_lossy().as_bytes()).unwrap());
+    let raw = match &c_home {
+        Some(text) => {
+            // SAFETY: text 以 NUL 结尾，且在整个调用期间存活。
+            unsafe { entry(text.as_ptr()) }
+        }
+        None => {
+            // SAFETY: 契约允许传空指针，表示用当前用户的 home。
+            unsafe { entry(std::ptr::null()) }
+        }
+    };
+    if raw.is_null() {
+        return None;
+    }
+    // SAFETY: 非空返回值按 rinse.h 契约是 NUL 结尾的 UTF-8 字符串，尚未释放。
+    let text = unsafe { CStr::from_ptr(raw) }
+        .to_str()
+        .expect("响应必须是 UTF-8")
+        .to_owned();
+    // SAFETY: raw 来自上面的 C ABI 调用且尚未释放。
+    unsafe { rinse_ffi::rinse_string_free(raw) };
+    Some(serde_json::from_str(&text).expect("C ABI 返回值必须是可解析的 JSON"))
+}
+
+#[test]
+fn status_json_is_instant_and_has_no_cpu() {
+    let home = fixture_home();
+    let json = call_home(rinse_ffi::rinse_status_json, Some(home.path())).expect("应返回 JSON");
+    assert_eq!(json["schema_version"].as_u64(), Some(2));
+    assert!(
+        json["cpu"].is_null(),
+        "瞬时读数不能编造 CPU：{}",
+        json["cpu"]
+    );
+    // v2 的磁盘/内存字段必须在，旧字段必须不在。
+    assert!(json["disk"]["important_available_bytes"].is_u64());
+    assert!(json["memory"]["compressed_bytes"].is_u64());
+    assert!(json["disk"].get("free_bytes").is_none());
+    assert!(json["memory"].get("free_percent").is_none());
+}
+
+#[test]
+fn sample_json_reports_cpu_only_from_second_call() {
+    let home = fixture_home();
+    // 第一次没有 tick 基准：cpu 必须是 null（不是 0%）。
+    let first =
+        call_home(rinse_ffi::rinse_sample_json, Some(home.path())).expect("第一次应返回 JSON");
+    assert!(
+        first["cpu"].is_null(),
+        "首次采样应为 null：{}",
+        first["cpu"]
+    );
+
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let second =
+        call_home(rinse_ffi::rinse_sample_json, Some(home.path())).expect("第二次应返回 JSON");
+    let cpu = &second["cpu"];
+    assert!(cpu.is_object(), "第二次必须给出 CPU 百分比：{cpu}");
+    let user = cpu["user_percent"].as_f64().expect("user_percent");
+    let system = cpu["system_percent"].as_f64().expect("system_percent");
+    let idle = cpu["idle_percent"].as_f64().expect("idle_percent");
+    let nice = cpu["nice_percent"].as_f64().expect("nice_percent");
+    let sum = user + system + idle + nice;
+    assert!(
+        (sum - 100.0).abs() < 1e-6,
+        "四态之和必须是 100%，实际 {sum}"
+    );
+    let window = cpu["window_ms"].as_u64().expect("window_ms");
+    assert!(window >= 900, "窗口应至少 900 ms，实际 {window}");
+    assert!(cpu["cores"].as_u64().unwrap_or(0) > 0);
+    // 采样不影响其它读数。
+    assert!(second["disk"]["total_bytes"].as_u64().unwrap_or(0) > 0);
+}
+
+#[test]
+fn sample_json_rejects_relative_home() {
+    let json = call_home(
+        rinse_ffi::rinse_sample_json,
+        Some(Path::new("relative/path")),
+    );
+    assert!(json.is_none(), "相对路径必须返回空指针");
 }

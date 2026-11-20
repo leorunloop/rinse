@@ -132,8 +132,8 @@ fn warning_pressure_appends_drain_advice() {
     assert!(hint.contains("内存压力偏高"), "hint = {hint}");
     // 理由里要带上内核等级与 swap 的字节现场，而不是百分比。
     assert!(hint.contains("内核压力等级"), "hint = {hint}");
-    assert!(hint.contains("swap 已用 6.0 GiB"), "hint = {hint}");
-    assert!(hint.contains("已分配 8.0 GiB"), "hint = {hint}");
+    assert!(hint.contains("swap 已用 6.4 GB"), "hint = {hint}");
+    assert!(hint.contains("已分配 8.6 GB"), "hint = {hint}");
     assert!(!hint.contains('%'), "排水建议里不应再出现百分比：{hint}");
 }
 

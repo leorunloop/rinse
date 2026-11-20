@@ -151,18 +151,19 @@ const fn pressure_zh(pressure: PressureLevel) -> &'static str {
     }
 }
 
-/// 把字节数写成人类可读的 GiB/MiB（1024 进制，与 CLI 展示口径一致）。
+/// 把字节数写成人类可读的 GB/MB（**十进制**，与 CLI、Finder、活动监视器一致）。
 ///
 /// 理由文案里要出现 swap 的「已用 / 已分配」，直接写原始字节数没人读得懂；
 /// 而 `rinse-ai` 不能反向依赖 `rinse-cli` 的格式化模块，所以保留这份最小的换算。
+/// 用 10^9 而不是 GiB：展示层统一十进制，否则同一份理由里会出现两种量纲。
 fn bytes_human(bytes: u64) -> String {
-    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
-    const MIB: f64 = 1024.0 * 1024.0;
+    const GB: f64 = 1_000_000_000.0;
+    const MB: f64 = 1_000_000.0;
     let value = bytes as f64;
-    if value >= GIB {
-        format!("{:.1} GiB", value / GIB)
-    } else if value >= MIB {
-        format!("{:.1} MiB", value / MIB)
+    if value >= GB {
+        format!("{:.1} GB", value / GB)
+    } else if value >= MB {
+        format!("{:.1} MB", value / MB)
     } else {
         format!("{bytes} B")
     }

@@ -152,10 +152,16 @@ fn main() {
         "disk.important_available_bytes={}",
         disk.important_available_bytes
     );
+    println!("disk.purgeable_bytes={}", disk.purgeable_bytes());
+    println!("disk.used_bytes={}", disk.used_bytes());
+    println!("memory.used_bytes={}", memory.used_bytes());
+    println!("memory.pressure={:?}", memory.pressure);
     if let Some(cpu) = report.cpu {
+        println!("cpu.usage_percent={:.4}", cpu.usage_percent());
         println!("cpu.user_percent={:.4}", cpu.user_percent);
         println!("cpu.system_percent={:.4}", cpu.system_percent);
         println!("cpu.idle_percent={:.4}", cpu.idle_percent);
         println!("cpu.window_ms={}", cpu.window_ms);
+        println!("cpu.cores={}", cpu.cores);
     }
 }

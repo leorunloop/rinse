@@ -1,18 +1,20 @@
 /*
  * rinse.h — Rinse 的 C ABI（M3 的 SwiftUI 壳通过它调用 Rust，不链接 Rust 类型）。
  *
- * 四个函数：
+ * 五个函数：
  *   uint32_t rinse_abi_version(void);
  *   char    *rinse_scan_json(const char *request_json);
-char    *rinse_status_json(const char *home);
+ *   char    *rinse_status_json(const char *home);
+ *   char    *rinse_sample_json(const char *home);
  *   void     rinse_string_free(char *s);
  *
  * 设计要点（细节见 docs/architecture.md §8）：
  *   - 跨语言边界只传 UTF-8 JSON 字符串，不传 #[repr(C)] 结构体；
  *   - 返回的字符串由 Rust 分配，只能用 rinse_string_free() 释放，**不能 free()**；
- *   - 没有全局可变状态，每次调用互相独立。
+ *   - 唯一的全局可变状态是 CPU 采样器（rinse_sample_json 用），它只影响该函数的
+ *     cpu 字段，不影响 rinse_status_json / rinse_scan_json。
  *
- * 版本：rinse_abi_version() 管函数签名与调用约定（当前 = 1），
+ * 版本：rinse_abi_version() 管函数签名与调用约定（当前 = 2），
  * JSON 里的 schema_version 管内容格式（当前 = 2），两者独立演进。
  */
 
@@ -26,7 +28,7 @@ extern "C" {
 #endif
 
 /*
- * 返回本库的 C ABI 版本，当前为 1。
+ * 返回本库的 C ABI 版本，当前为 2。
  *
  * 调用方应在启动时检查一次：版本不匹配说明链接的是别的头文件/别的库。
  * 返回值不会失败。
@@ -84,7 +86,25 @@ char *rinse_scan_json(const char *request_json);
 char *rinse_status_json(const char *home);
 
 /*
- * 释放 rinse_scan_json() 返回的字符串。
+ * 读取一次系统状态，并带上 CPU 使用率（桌面端 1 Hz 轮询用）。
+ *
+ * 与 rinse_status_json 的唯一差别是 cpu 字段：
+ *   - 第一次调用返回 "cpu": null（没有上一份 tick 基准，不能编造 0%）；
+ *   - 之后每次返回「距上次调用」窗口内的使用率：
+ *     { user_percent, system_percent, idle_percent, nice_percent, window_ms, cores }；
+ *   - 两次调用间隔超过 3 倍窗口（默认 3 秒）视为睡眠/挂起，该次样本丢弃、cpu 为 null。
+ *
+ * 建议调用间隔 1 秒：macOS 的 tick 是 100 Hz/核，窗口过短量化误差会变大；
+ * 窗口下限 500 ms 由平台层保证（不足时 sample 报错，cpu 保持 null）。
+ *
+ * 本函数不阻塞（只读 tick，不 sleep），调用方自己控制节奏。
+ * 失败（home 非法、系统调用失败、内部错误）返回 NULL；返回值同样用 rinse_string_free() 释放。
+ * 线程安全：是（采样器由 Mutex 保护），但并发调用会按调用顺序配对，不建议并发调用。
+ */
+char *rinse_sample_json(const char *home);
+
+/*
+ * 释放 rinse_scan_json() / rinse_status_json() / rinse_sample_json() 返回的字符串。
  *
  * 所有权：返回值由 Rust 分配，调用方必须在用完（解码/显示）之后调用本函数释放；
  *   对 NULL 调用是安全的空操作；同一指针只能释放一次，释放后不得再使用。

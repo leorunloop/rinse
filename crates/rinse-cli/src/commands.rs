@@ -314,7 +314,7 @@ fn print_scan_human(plan: &Plan) {
     for finding in findings {
         println!(
             "  {:>10}  {:<4}  {:<7}  {}  （{} · {}）",
-            human::mib(finding.bytes),
+            human::megabytes(finding.bytes),
             human::risk_zh(finding.risk),
             human::age_zh(finding.age_days),
             finding.path.display(),
@@ -354,7 +354,7 @@ fn print_plan_human(plan: &Plan) {
         println!("  - {reason}");
     }
     println!(
-        "阈值：最小 {} MiB ｜ 未变动 ≥ {} 天",
+        "阈值：最小 {} ｜ 未变动 ≥ {} 天",
         plan.dispatch.min_bytes / MIB,
         plan.dispatch.min_age_days
     );
