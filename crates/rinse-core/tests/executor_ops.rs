@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use rinse_core::{
-    Action, DispatchTrace, EntryKind, Finding, MIB, Panel, PlanConfig, Risk, ScanStats, WalkerKind,
-    build, operations,
+    Action, ChosenBy, DispatchTrace, EntryKind, Finding, MIB, Panel, PlanConfig, Risk, ScanStats,
+    WalkerKind, build, operations,
 };
 
 fn finding(id: &str, path: &str, bytes: u64) -> Finding {
@@ -37,7 +37,7 @@ fn plan() -> rinse_core::Plan {
         warnings: Vec::new(),
     };
     let dispatch = DispatchTrace {
-        chosen_by: "user".to_owned(),
+        chosen_by: ChosenBy::User,
         panel: Panel::Quick,
         min_bytes: MIB,
         min_age_days: 0,

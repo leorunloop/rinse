@@ -29,12 +29,21 @@ pub const FORBIDDEN_ROOTS: &[&str] = &[
 /// 允许域校验的失败原因。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ScopeError {
+    /// 路径不是绝对路径，无法判断它落在哪里。
     #[error("路径必须是绝对路径：{0}")]
     RelativePath(PathBuf),
+    /// 路径归一化后不在 home 之内。
     #[error("路径越出允许域：{path}（home={home}）")]
-    OutsideHome { path: PathBuf, home: PathBuf },
+    OutsideHome {
+        /// 归一化后的路径。
+        path: PathBuf,
+        /// 归一化后的 home。
+        home: PathBuf,
+    },
+    /// home 本身就是危险的根（`/`、`/System` 等），整个允许域不成立。
     #[error("路径位于禁止区域：{0}")]
     Forbidden(PathBuf),
+    /// 路径就是 home 自身：不允许把整个 home 当作清理目标。
     #[error("不允许把允许域根目录本身作为目标：{0}")]
     RootItself(PathBuf),
 }

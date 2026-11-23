@@ -1,21 +1,8 @@
 /*
- * rinse.h — Rinse 的 C ABI（M3 的 SwiftUI 壳通过它调用 Rust，不链接 Rust 类型）。
+ * rinse.h — Rinse 的 C ABI。
  *
- * 五个函数：
- *   uint32_t rinse_abi_version(void);
- *   char    *rinse_scan_json(const char *request_json);
- *   char    *rinse_status_json(const char *home);
- *   char    *rinse_sample_json(const char *home);
- *   void     rinse_string_free(char *s);
- *
- * 设计要点（细节见 docs/architecture.md §8）：
- *   - 跨语言边界只传 UTF-8 JSON 字符串，不传 #[repr(C)] 结构体；
- *   - 返回的字符串由 Rust 分配，只能用 rinse_string_free() 释放，**不能 free()**；
- *   - 唯一的全局可变状态是 CPU 采样器（rinse_sample_json 用），它只影响该函数的
- *     cpu 字段，不影响 rinse_status_json / rinse_scan_json。
- *
- * 版本：rinse_abi_version() 管函数签名与调用约定（当前 = 2），
- * JSON 里的 schema_version 管内容格式（当前 = 2），两者独立演进。
+ * 本文件由 cbindgen 从 crates/rinse-ffi/src/lib.rs 生成，不要手改：
+ * 改 Rust 源码里的文档注释，再跑 scripts/gen-ffi-header.sh。
  */
 
 #ifndef RINSE_H
@@ -23,99 +10,106 @@
 
 #include <stdint.h>
 
+// 本库的 C ABI 版本。
+//
+// 只描述导出函数的集合、签名与调用约定，与 JSON 里的 `schema_version` **独立演进**：
+// 增删导出函数或改参数/返回值才递增它，JSON 内容的变化只动 `schema_version`。
+//
+// - `2`：新增 `rinse_sample_json`。
+#define RINSE_ABI_VERSION 2
+
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif // __cplusplus
 
-/*
- * 返回本库的 C ABI 版本，当前为 2。
- *
- * 调用方应在启动时检查一次：版本不匹配说明链接的是别的头文件/别的库。
- * 返回值不会失败。
- *
- * 线程安全：是。
- */
+// 返回本库的 C ABI 版本（当前为 2）。
+//
+// 调用方应在启动时检查一次：与编译时假定的版本不一致，说明链接到了别的库或别的头文件。
+//
+// 不会失败。线程安全。
 uint32_t rinse_abi_version(void);
 
-/*
- * 同步执行一次扫描 + 计划，返回 `Plan` JSON（schema_version = 2）。
- *
- * 请求 JSON（除 home 外均可省略）：
- *   {
- *     "home": "/Users/xxx",              // 必填，绝对路径；扫描只在这个目录之内
- *     "panel": "quick",                  // quick|standard|heavy|delicate|auto，默认 auto
- *     "walker": "fast",                  // fast|portable，默认 fast
- *     "max_seconds": 30                  // 整次扫描的总预算（秒），省略表示不限制
- *   }
- *
- * max_seconds 是**整次扫描**的总预算：core 的 scanner 按已用时间为每个目标递减
- * 分配剩余额度，用尽即停止后续目标并置 scan.partial = true。
- * 省略时的默认值：panel = "auto"（由 rinse-ai 规则选档）、walker = "fast"、
- * max_seconds = 不限制。
- *
- * 响应：UTF-8、以 NUL 结尾的堆字符串，内容与 `rinse plan --json` 完全一致。
- *   - panel = "auto" 时由 rinse-ai 的规则选档，dispatch.chosen_by = "auto"；
- *   - 显式面板时 dispatch.chosen_by = "user"。
- *
- * 失败（请求不是合法 JSON、home 缺失或不是绝对路径、内部错误）返回 NULL，不做部分输出。
- * 失败详情只写 stderr，不通过返回值传递（M2 需要结构化错误时再加 rinse_last_error()）。
- *
- * 阻塞：一次扫描可能跑数十秒。M3 必须在后台队列调用，不要阻塞主线程。
- * 线程安全：是（无全局可变状态；不同线程可并发调用）。
- */
+// 同步执行一次扫描 + 裁定，返回 `Plan` JSON（与 `rinse plan --json` 完全一致）。
+//
+// 请求是一个 JSON 对象，除 `home` 外均可省略：
+//
+// ```json
+// {
+//   "home": "/Users/alice",
+//   "panel": "auto",
+//   "walker": "fast",
+//   "max_seconds": 30
+// }
+// ```
+//
+// - `home`：必填，绝对路径；扫描只在这个目录之内；
+// - `panel`：`quick` / `standard` / `heavy` / `delicate` / `auto`，默认 `auto`
+//   （由规则按磁盘与内存状态选档，响应里 `dispatch.chosen_by` 为 `"auto"`，否则为 `"user"`）；
+// - `walker`：`fast` / `portable`，默认 `fast`；
+// - `max_seconds`：**整次扫描**的总时间预算（秒），省略表示不限制；用尽即停止后续目标，
+//   响应里 `scan.partial` 为 `true`。
+//
+// 失败（请求不是合法 JSON、缺 `home` 或不是绝对路径、内部错误）返回空指针。
+//
+// 阻塞：一次扫描可能跑数十秒，必须在后台队列调用。线程安全，可并发调用。
+//
+// # Safety
+//
+// `request_json` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被
+// 修改的内存。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
 char *rinse_scan_json(const char *request_json);
 
-/*
- * 读取一次系统状态，返回 StatusReport JSON（schema_version = 2）。
- *
- * 参数 home：空指针表示用当前用户的 home（RINSE_HOME 优先，其次 $HOME），
- *            否则必须是绝对路径的 UTF-8 C 字符串。
- *
- * 响应字段（v2 口径，详见 docs/report-schema.md）：
- *   - disk：total_bytes / available_bytes（statfs 现在真写得进去的量）/
- *           important_available_bytes（含可清除空间，与 Finder 一致）/ volume；
- *   - memory：total_bytes / app_bytes / wired_bytes / compressed_bytes /
- *             file_cache_bytes / swap_total_bytes / swap_used_bytes / pressure；
- *   - full_disk_access：granted | denied | unknown；
- *   - cpu：恒为 null——本函数是**瞬时**读数，不做 tick 差分采样；未采样不等于 0%。
- *
- * 失败（home 非法、系统调用失败、内部错误）返回 NULL。
- * 返回值同样必须用 rinse_string_free() 释放。
- * 阻塞：读一次 statfs / host_statistics64 / sysctl，通常亚毫秒级，仍建议后台调用。
- */
+// 读取一次系统状态（磁盘 / 内存 / swap / 完全磁盘访问），返回 `StatusReport` JSON
+// （与 `rinse status --json` 同一份契约）。
+//
+// 这是**瞬时**读数：`cpu` 恒为 `null`，表示没有采样，不是 0%。需要 CPU 用
+// [`rinse_sample_json`]。
+//
+// `home`：空指针或空字符串表示当前用户的 home（`RINSE_HOME` 优先，其次 `$HOME`），
+// 否则必须是绝对路径。
+//
+// 失败（`home` 非法、系统调用失败、内部错误）返回空指针。
+//
+// 不睡眠，通常亚毫秒返回。线程安全。
+//
+// # Safety
+//
+// `home` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被修改的内存。
+// 返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
 char *rinse_status_json(const char *home);
 
-/*
- * 读取一次系统状态，并带上 CPU 使用率（桌面端 1 Hz 轮询用）。
- *
- * 与 rinse_status_json 的唯一差别是 cpu 字段：
- *   - 第一次调用返回 "cpu": null（没有上一份 tick 基准，不能编造 0%）；
- *   - 之后每次返回「距上次调用」窗口内的使用率：
- *     { user_percent, system_percent, idle_percent, nice_percent, window_ms, cores }；
- *   - 两次调用间隔超过 3 倍窗口（默认 3 秒）视为睡眠/挂起，该次样本丢弃、cpu 为 null。
- *
- * 建议调用间隔 1 秒：macOS 的 tick 是 100 Hz/核，窗口过短量化误差会变大；
- * 窗口下限 500 ms 由平台层保证（不足时 sample 报错，cpu 保持 null）。
- *
- * 本函数不阻塞（只读 tick，不 sleep），调用方自己控制节奏。
- * 失败（home 非法、系统调用失败、内部错误）返回 NULL；返回值同样用 rinse_string_free() 释放。
- * 线程安全：是（采样器由 Mutex 保护），但并发调用会按调用顺序配对，不建议并发调用。
- */
+// 读取一次系统状态，**并带上 CPU 使用率**；给按固定节奏轮询的界面用。
+//
+// 与 [`rinse_status_json`] 的差别只有 `cpu` 字段：
+//
+// - 第一次调用为 `null`：没有上一份读数可以求差，不能编造 0%；
+// - 之后每次是「距上次调用」这段窗口内的使用率；
+// - 距上次调用不足 500 ms：`null`，但保留基准，下一次的窗口会相应变长；
+// - 距上次调用超过 3 秒：视为睡眠或挂起，`null`，并从这一次重新开始计。
+//
+// 建议每 1 秒调用一次。`home` 的含义与失败时的行为同 [`rinse_status_json`]。
+//
+// 不睡眠，节奏由调用方控制。线程安全，但采样状态是进程内共享的：并发调用会让各自的
+// 窗口互相错位，应由调用方串行化。
+//
+// # Safety
+//
+// `home` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被修改的内存。
+// 返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
 char *rinse_sample_json(const char *home);
 
-/*
- * 释放 rinse_scan_json() / rinse_status_json() / rinse_sample_json() 返回的字符串。
- *
- * 所有权：返回值由 Rust 分配，调用方必须在用完（解码/显示）之后调用本函数释放；
- *   对 NULL 调用是安全的空操作；同一指针只能释放一次，释放后不得再使用。
- * 不能用 free()/delete 释放：Rust 与 C 的分配器不保证相同。
- *
- * 线程安全：是（Rust 分配器线程安全），但同一指针只能释放一次。
- */
-void rinse_string_free(char *s);
+// 释放 [`rinse_scan_json`] / [`rinse_status_json`] / [`rinse_sample_json`] 返回的字符串。
+//
+// 对空指针是安全的空操作。线程安全：可以在任意线程释放。
+//
+// # Safety
+//
+// `string` 必须是空指针，或上述三个函数之一返回且尚未释放的指针。同一指针只能释放一次，
+// 释放后不得再使用。不能改用 `free()`：Rust 与 C 的分配器不保证相同。
+void rinse_string_free(char *string);
 
 #ifdef __cplusplus
-} /* extern "C" */
-#endif
+}  // extern "C"
+#endif  // __cplusplus
 
-#endif /* RINSE_H */
+#endif  /* RINSE_H */

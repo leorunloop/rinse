@@ -1,0 +1,11 @@
+# clippy 阈值，对应 docs/engineering-standards.md 的规模规则。
+
+# 函数参数上限（`too_many_arguments`）。
+too-many-arguments-threshold = 5
+# 单个函数的代码行上限（`too_many_lines`，不计注释与空行）。
+too-many-lines-threshold = 100
+
+# 测试代码可以 unwrap / expect / 打印。
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true

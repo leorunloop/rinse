@@ -14,14 +14,19 @@ pub mod planner;
 pub mod report;
 pub mod scanner;
 pub mod scope;
+pub mod text;
 pub mod traits;
 
 pub use executor::operations;
-pub use model::*;
+pub use model::{
+    Action, ChosenBy, DispatchTrace, EntryKind, FdaState, Finding, Operation, Panel, Plan,
+    PressureLevel, Risk, SCHEMA_VERSION, ScanStats, SelectedItem, SkipNote, TargetId, WalkerKind,
+    unix_now,
+};
 pub use planner::{MIB, PlanConfig, build};
 pub use report::{
-    CpuStat, CpuTicks, DiskStat, MemoryReport, MemoryStat, StatusReport, UninstallCandidate,
-    UninstallReport,
+    CpuStat, CpuTicks, DiskStat, MemoryReport, MemoryStat, ResidueCategory, StatusReport,
+    UninstallCandidate, UninstallReport,
 };
 pub use scanner::{MAX_CHILDREN_PER_TARGET, ScanOutcome, scan};
 pub use traits::{ChildSummary, TargetSpec, WalkError, WalkOptions, WalkSummary, Walker};

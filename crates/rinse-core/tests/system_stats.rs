@@ -86,16 +86,17 @@ fn cpu_returns_none_when_ticks_did_not_move() {
 /// 已用 = App + 联动 + 被压缩；可用 = 总量 − 已用；文件缓存不计入已用。
 #[test]
 fn memory_used_is_app_plus_wired_plus_compressed() {
-    let stat = MemoryStat::new(
-        32 * GIB,
-        20 * GIB, // App
-        3 * GIB,  // 联动
-        4 * GIB,  // 被压缩
-        5 * GIB,  // 文件缓存（不计入已用）
-        10 * GIB,
-        2 * GIB,
-    )
-    .with_pressure(PressureLevel::Normal);
+    let stat = MemoryStat {
+        total_bytes: 32 * GIB,
+        app_bytes: 20 * GIB,
+        wired_bytes: 3 * GIB,
+        compressed_bytes: 4 * GIB,
+        // 文件缓存不计入已用。
+        file_cache_bytes: 5 * GIB,
+        swap_total_bytes: 10 * GIB,
+        swap_used_bytes: 2 * GIB,
+        pressure: PressureLevel::Normal,
+    };
 
     assert_eq!(stat.used_bytes(), 27 * GIB);
     assert_eq!(stat.available_bytes(), 5 * GIB);
@@ -109,7 +110,13 @@ fn memory_used_is_app_plus_wired_plus_compressed() {
 /// 极端输入：组件之和超过总量时，可用为 0、百分比夹到 100，不 panic、不出负数。
 #[test]
 fn memory_clamps_when_components_exceed_total() {
-    let stat = MemoryStat::new(8 * GIB, 9 * GIB, 2 * GIB, 3 * GIB, 0, 0, 0);
+    let stat = MemoryStat {
+        total_bytes: 8 * GIB,
+        app_bytes: 9 * GIB,
+        wired_bytes: 2 * GIB,
+        compressed_bytes: 3 * GIB,
+        ..MemoryStat::default()
+    };
     assert_eq!(stat.used_bytes(), 14 * GIB);
     assert_eq!(stat.available_bytes(), 0);
     assert!((stat.used_percent() - 100.0).abs() < 1e-9);
@@ -123,15 +130,30 @@ fn memory_clamps_when_components_exceed_total() {
 // 磁盘
 // ---------------------------------------------------------------------------
 
-/// 两个可用量 + 可清除空间 + 已用百分比的自洽性（本机实测数字）。
+/// 一份已归一化的磁盘读数，三个参数依次是总量、真实可写、含可清除的可用量。
+fn disk_stat(total_bytes: u64, available_bytes: u64, important_available_bytes: u64) -> DiskStat {
+    DiskStat {
+        total_bytes,
+        available_bytes,
+        important_available_bytes,
+        volume: "/".to_owned(),
+    }
+    .normalized()
+}
+
+/// 两个可用量 + 可清除空间 + 已用百分比的自洽性（数字取自一台真机的读数）。
 #[test]
 fn disk_dual_capacity_is_self_consistent() {
-    let disk = DiskStat::new(
-        994_610_155_520, // total：APFS 容器总量
-        601_307_144_192, // statfs f_bavail：现在就写得进去
-        607_853_511_388, // important-usage：含可清除
-        "/".to_owned(),
-    );
+    let disk = DiskStat {
+        // APFS 容器总量。
+        total_bytes: 994_610_155_520,
+        // statfs f_bavail：现在就写得进去。
+        available_bytes: 601_307_144_192,
+        // important-usage：含可清除。
+        important_available_bytes: 607_853_511_388,
+        volume: "/".to_owned(),
+    }
+    .normalized();
     assert_eq!(disk.purgeable_bytes(), 6_546_367_196);
     assert_eq!(
         disk.used_bytes() + disk.important_available_bytes,
@@ -144,7 +166,7 @@ fn disk_dual_capacity_is_self_consistent() {
 /// 读不到 important-usage 时平台层会退回 `available`：此时可清除为 0，换算仍然自洽。
 #[test]
 fn disk_without_important_usage_degrades_to_available() {
-    let disk = DiskStat::new(100, 40, 40, "/".to_owned());
+    let disk = disk_stat(100, 40, 40);
     assert_eq!(disk.purgeable_bytes(), 0);
     assert_eq!(disk.used_bytes(), 60);
     assert!((disk.available_percent() - 40.0).abs() < 1e-9);
@@ -154,16 +176,20 @@ fn disk_without_important_usage_degrades_to_available() {
 /// 超过 total 时夹到 total。
 #[test]
 fn disk_normalizes_weird_capacity_values() {
-    let disk = DiskStat::new(100, 40, 30, "/".to_owned());
-    assert_eq!(disk.important_available_bytes, 40);
-    assert_eq!(disk.purgeable_bytes(), 0);
+    let below_available = disk_stat(100, 40, 30);
+    assert_eq!(below_available.important_available_bytes, 40);
+    assert_eq!(below_available.purgeable_bytes(), 0);
 
-    let over = DiskStat::new(100, 40, 400, "/".to_owned());
-    assert_eq!(over.important_available_bytes, 100);
-    assert_eq!(over.used_bytes(), 0);
-    assert!((over.available_percent() - 100.0).abs() < 1e-9);
+    let over_total = disk_stat(100, 40, 400);
+    assert_eq!(over_total.important_available_bytes, 100);
+    assert_eq!(over_total.used_bytes(), 0);
+    assert!((over_total.available_percent() - 100.0).abs() < 1e-9);
 
-    let zero = DiskStat::new(0, 0, 0, "/".to_owned());
+    let available_over_total = disk_stat(100, 400, 400);
+    assert_eq!(available_over_total.available_bytes, 100);
+    assert_eq!(available_over_total.important_available_bytes, 100);
+
+    let zero = disk_stat(0, 0, 0);
     assert_eq!(zero.used_percent(), 0.0);
     assert_eq!(zero.available_percent(), 0.0);
 }
@@ -178,8 +204,14 @@ fn status_without_cpu_serializes_null() {
     let report = StatusReport::new(
         PathBuf::from("/Users/alice"),
         None,
-        DiskStat::new(100, 40, 45, "/".to_owned()),
-        MemoryStat::new(8 * GIB, 2 * GIB, GIB, GIB, 0, 0, 0).with_pressure(PressureLevel::Unknown),
+        disk_stat(100, 40, 45),
+        MemoryStat {
+            total_bytes: 8 * GIB,
+            app_bytes: 2 * GIB,
+            wired_bytes: GIB,
+            compressed_bytes: GIB,
+            ..MemoryStat::default()
+        },
         FdaState::Unknown,
     );
     let value = serde_json::to_value(&report).expect("可序列化");

@@ -16,7 +16,7 @@ rayon.workspace = true
 plist.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+rinse-testkit.workspace = true
 
 [lints]
 workspace = true

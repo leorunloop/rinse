@@ -1,0 +1,14 @@
+# 从 src/lib.rs 生成 include/rinse.h：scripts/gen-ffi-header.sh。
+language = "C"
+include_guard = "RINSE_H"
+cpp_compat = true
+documentation_style = "c99"
+usize_is_size_t = true
+no_includes = true
+sys_includes = ["stdint.h"]
+header = """/*
+ * rinse.h — Rinse 的 C ABI。
+ *
+ * 本文件由 cbindgen 从 crates/rinse-ffi/src/lib.rs 生成，不要手改：
+ * 改 Rust 源码里的文档注释，再跑 scripts/gen-ffi-header.sh。
+ */"""

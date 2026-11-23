@@ -19,14 +19,40 @@ rayon = "1"
 plist = "1"
 libc = "0.2"
 tempfile = "3"
+unicode-width = "0.2"
 
 rinse-core = { path = "crates/rinse-core" }
 rinse-macos = { path = "crates/rinse-macos" }
 rinse-ai = { path = "crates/rinse-ai" }
+rinse-engine = { path = "crates/rinse-engine" }
+rinse-testkit = { path = "crates/rinse-testkit" }
 
+# lint 基线，对应 docs/engineering-standards.md；阈值在 clippy.toml。
+# 每条都按 deny 写：本地与 CI 结果一致，不依赖 `-D warnings`。
 [workspace.lints.rust]
-unsafe_code = "warn"
-unused_must_use = "warn"
+# 只有 rinse-macos 与 rinse-ffi 在 crate 根显式放开。
+unsafe_code = "deny"
+unused_must_use = "deny"
+# 公开项（含契约结构体的每个字段）必须有文档。
+missing_docs = "deny"
 
 [workspace.lints.clippy]
-all = "deny"
+all = { level = "deny", priority = -1 }
+# unsafe 块前必须有 `// SAFETY:`。
+undocumented_unsafe_blocks = "deny"
+# 库代码不 panic；测试里放开（clippy.toml）。
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+# 库代码不打印；需要打印的地方逐处声明理由。
+print_stdout = "deny"
+print_stderr = "deny"
+wildcard_imports = "deny"
+# 豁免必须写 `reason`。
+allow_attributes_without_reason = "deny"
+# 会悄悄丢数据的 `as` 转换：改用 try_from / from，确实要截断时逐处声明。
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+too_many_lines = "deny"

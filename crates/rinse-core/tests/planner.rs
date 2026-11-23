@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use rinse_core::{
-    DispatchTrace, EntryKind, Finding, MIB, Panel, Plan, PlanConfig, Risk, ScanStats, WalkerKind,
-    build,
+    ChosenBy, DispatchTrace, EntryKind, Finding, MIB, Panel, Plan, PlanConfig, Risk, ScanStats,
+    WalkerKind, build,
 };
 
 const HOME: &str = "/Users/alice";
@@ -13,29 +13,25 @@ fn home() -> PathBuf {
     PathBuf::from(HOME)
 }
 
-fn finding(
-    target: &str,
-    path: &str,
-    bytes: u64,
-    risk: Risk,
-    kind: EntryKind,
-    age_days: Option<u64>,
-) -> Finding {
+/// 候选项模板：10 MiB、Safe、缓存、3 天前变动。
+///
+/// 各测试用结构体更新语法只改自己关心的字段，其余保持「一定能入选」的默认值。
+fn finding(target: &str, path: &str) -> Finding {
     Finding {
         id: format!("{target}-{}", path.rsplit('/').next().unwrap_or("root")),
         target: target.into(),
         path: PathBuf::from(path),
-        kind,
-        bytes,
-        risk,
-        age_days,
+        kind: EntryKind::Cache,
+        bytes: 10 * MIB,
+        risk: Risk::Safe,
+        age_days: Some(3),
         note: String::new(),
     }
 }
 
 fn trace(panel: Panel) -> DispatchTrace {
     DispatchTrace {
-        chosen_by: "user".to_owned(),
+        chosen_by: ChosenBy::User,
         panel,
         min_bytes: MIB,
         min_age_days: 0,
@@ -80,30 +76,18 @@ fn selected_paths(plan: &Plan) -> Vec<String> {
 #[test]
 fn quick_selects_only_cache_and_log() {
     let findings = vec![
-        finding(
-            "user-caches",
-            "/Users/alice/Library/Caches",
-            10 * MIB,
-            Risk::Safe,
-            EntryKind::Cache,
-            Some(3),
-        ),
-        finding(
-            "user-logs",
-            "/Users/alice/Library/Logs",
-            10 * MIB,
-            Risk::Safe,
-            EntryKind::Log,
-            Some(3),
-        ),
-        finding(
-            "xcode-derived",
-            "/Users/alice/Library/Developer/Xcode/DerivedData",
-            10 * MIB,
-            Risk::Safe,
-            EntryKind::DerivedData,
-            Some(3),
-        ),
+        finding("user-caches", "/Users/alice/Library/Caches"),
+        Finding {
+            kind: EntryKind::Log,
+            ..finding("user-logs", "/Users/alice/Library/Logs")
+        },
+        Finding {
+            kind: EntryKind::DerivedData,
+            ..finding(
+                "xcode-derived",
+                "/Users/alice/Library/Developer/Xcode/DerivedData",
+            )
+        },
     ];
     let plan = plan_for(Panel::Quick, findings);
     assert_eq!(
@@ -124,22 +108,19 @@ fn quick_selects_only_cache_and_log() {
 #[test]
 fn standard_rejects_caution_risk() {
     let findings = vec![
-        finding(
-            "saved-state",
-            "/Users/alice/Library/Saved Application State",
-            20 * MIB,
-            Risk::Caution,
-            EntryKind::SavedState,
-            Some(3),
-        ),
-        finding(
-            "user-caches",
-            "/Users/alice/Library/Caches",
-            20 * MIB,
-            Risk::Safe,
-            EntryKind::Cache,
-            Some(3),
-        ),
+        Finding {
+            bytes: 20 * MIB,
+            risk: Risk::Caution,
+            kind: EntryKind::SavedState,
+            ..finding(
+                "saved-state",
+                "/Users/alice/Library/Saved Application State",
+            )
+        },
+        Finding {
+            bytes: 20 * MIB,
+            ..finding("user-caches", "/Users/alice/Library/Caches")
+        },
     ];
     let plan = plan_for(Panel::Standard, findings);
     assert_eq!(
@@ -154,22 +135,26 @@ fn standard_rejects_caution_risk() {
 
 #[test]
 fn heavy_allows_caution_but_requires_age() {
-    let old = finding(
-        "xcode-archives",
-        "/Users/alice/Library/Developer/Xcode/Archives",
-        40 * MIB,
-        Risk::Caution,
-        EntryKind::Archive,
-        Some(40),
-    );
-    let fresh = finding(
-        "ios-device-support",
-        "/Users/alice/Library/Developer/Xcode/iOS DeviceSupport",
-        40 * MIB,
-        Risk::Caution,
-        EntryKind::DeviceSupport,
-        Some(5),
-    );
+    let old = Finding {
+        bytes: 40 * MIB,
+        risk: Risk::Caution,
+        kind: EntryKind::Archive,
+        age_days: Some(40),
+        ..finding(
+            "xcode-archives",
+            "/Users/alice/Library/Developer/Xcode/Archives",
+        )
+    };
+    let fresh = Finding {
+        bytes: 40 * MIB,
+        risk: Risk::Caution,
+        kind: EntryKind::DeviceSupport,
+        age_days: Some(5),
+        ..finding(
+            "ios-device-support",
+            "/Users/alice/Library/Developer/Xcode/iOS DeviceSupport",
+        )
+    };
     let plan = plan_for(Panel::Heavy, vec![old, fresh]);
     assert_eq!(
         selected_paths(&plan),
@@ -183,14 +168,11 @@ fn heavy_allows_caution_but_requires_age() {
 
 #[test]
 fn min_bytes_filters_noise() {
-    let tiny = finding(
-        "user-caches",
-        "/Users/alice/Library/Caches/tiny",
-        1024,
-        Risk::Safe,
-        EntryKind::Cache,
-        Some(1),
-    );
+    let tiny = Finding {
+        bytes: 1024,
+        age_days: Some(1),
+        ..finding("user-caches", "/Users/alice/Library/Caches/tiny")
+    };
     let plan = plan_for(Panel::Quick, vec![tiny]);
     assert!(plan.selected.is_empty());
     assert!(plan.skipped.iter().any(|s| s.reason.contains("阈值")));
@@ -199,22 +181,15 @@ fn min_bytes_filters_noise() {
 
 #[test]
 fn nested_findings_are_deduplicated_by_parent() {
-    let parent = finding(
-        "user-caches",
-        "/Users/alice/Library/Caches",
-        30 * MIB,
-        Risk::Safe,
-        EntryKind::Cache,
-        Some(2),
-    );
-    let child = finding(
-        "user-caches",
-        "/Users/alice/Library/Caches/Chromium",
-        10 * MIB,
-        Risk::Safe,
-        EntryKind::Cache,
-        Some(2),
-    );
+    let parent = Finding {
+        bytes: 30 * MIB,
+        age_days: Some(2),
+        ..finding("user-caches", "/Users/alice/Library/Caches")
+    };
+    let child = Finding {
+        age_days: Some(2),
+        ..finding("user-caches", "/Users/alice/Library/Caches/Chromium")
+    };
     let plan = plan_for(Panel::Quick, vec![child, parent]);
     assert_eq!(
         selected_paths(&plan),
@@ -231,14 +206,11 @@ fn nested_findings_are_deduplicated_by_parent() {
 
 #[test]
 fn findings_outside_home_are_never_selected() {
-    let escaped = finding(
-        "user-caches",
-        "/etc/passwd",
-        50 * MIB,
-        Risk::Safe,
-        EntryKind::Cache,
-        Some(1),
-    );
+    let escaped = Finding {
+        bytes: 50 * MIB,
+        age_days: Some(1),
+        ..finding("user-caches", "/etc/passwd")
+    };
     let plan = plan_for(Panel::Quick, vec![escaped]);
     assert!(plan.selected.is_empty(), "越界路径绝不能入选");
     assert_eq!(plan.reclaimable_bytes, 0);
@@ -270,46 +242,46 @@ fn heavy_config_allows_high_risk_and_standard_does_not() {
 #[test]
 fn panels_are_monotonic_supersets() {
     let findings = vec![
-        finding(
-            "user-caches",
-            "/Users/alice/Library/Caches/recent",
-            30 * MIB,
-            Risk::Safe,
-            EntryKind::Cache,
-            Some(1), // 刚变动过，快洗照样清
-        ),
-        finding(
-            "user-logs",
-            "/Users/alice/Library/Logs",
-            10 * MIB,
-            Risk::Safe,
-            EntryKind::Log,
-            Some(2),
-        ),
-        finding(
-            "xcode-derived",
-            "/Users/alice/Library/Developer/Xcode/DerivedData",
-            20 * MIB,
-            Risk::Safe,
-            EntryKind::DerivedData,
-            Some(3),
-        ),
-        finding(
-            "saved-state",
-            "/Users/alice/Library/Saved Application State",
-            15 * MIB,
-            Risk::Caution,
-            EntryKind::SavedState,
-            Some(60), // 满 60 天，强力洗应当纳入
-        ),
-        finding(
-            "xcode-archives",
-            "/Users/alice/Library/Developer/Xcode/Archives",
-            40 * MIB,
-            Risk::Caution,
-            EntryKind::Archive,
-            Some(3), // 未满 30 天，强力洗仍应跳过
-        ),
+        // 刚变动过，快洗照样清。
+        Finding {
+            bytes: 30 * MIB,
+            age_days: Some(1),
+            ..finding("user-caches", "/Users/alice/Library/Caches/recent")
+        },
+        Finding {
+            kind: EntryKind::Log,
+            age_days: Some(2),
+            ..finding("user-logs", "/Users/alice/Library/Logs")
+        },
+        Finding {
+            bytes: 20 * MIB,
+            kind: EntryKind::DerivedData,
+            ..finding(
+                "xcode-derived",
+                "/Users/alice/Library/Developer/Xcode/DerivedData",
+            )
+        },
+        // 满 60 天，强力洗应当纳入。
+        Finding {
+            bytes: 15 * MIB,
+            risk: Risk::Caution,
+            kind: EntryKind::SavedState,
+            age_days: Some(60),
+            ..finding(
+                "saved-state",
+                "/Users/alice/Library/Saved Application State",
+            )
+        },
+        // 未满 30 天（模板默认 3 天），强力洗仍应跳过。
+        Finding {
+            bytes: 40 * MIB,
+            risk: Risk::Caution,
+            kind: EntryKind::Archive,
+            ..finding(
+                "xcode-archives",
+                "/Users/alice/Library/Developer/Xcode/Archives",
+            )
+        },
     ];
 
     let quick = plan_for(Panel::Quick, findings.clone());

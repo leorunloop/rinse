@@ -22,36 +22,34 @@ use crate::model::{FdaState, PressureLevel, SCHEMA_VERSION, unix_now};
 /// - `available_bytes`（`statfs` 的 `f_bavail`）：**现在真能写进去**多少；
 /// - `important_available_bytes`（CoreFoundation 的
 ///   `volumeAvailableCapacityForImportantUsage`）：把可清除空间也算进来，
-///   与 Finder、参考对象的显示一致。
+///   与 Finder 的显示一致。
 ///
 /// 两者之差就是 [`DiskStat::purgeable_bytes`]（可清除空间，不删文件也可能回收）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiskStat {
+    /// 卷的总容量。
     pub total_bytes: u64,
     /// `statfs` 的 `f_bavail`：普通用户现在就写得进去的字节数。
     pub available_bytes: u64,
     /// 含可清除空间在内的可用字节数；读不到时由平台层填成 `available_bytes`。
     pub important_available_bytes: u64,
+    /// 挂载点。
     pub volume: String,
 }
 
 impl DiskStat {
-    /// 构造并把两个可用量夹到 `[0, total]`，同时保证 `important >= available`。
+    /// 把两个可用量夹到合法范围：`available <= important <= total`。
+    ///
+    /// 采集层用字段字面量填好原始读数后调用一次，之后可清除空间不会为负、
+    /// 已用不会超过总量。
     #[must_use]
-    pub fn new(
-        total_bytes: u64,
-        available_bytes: u64,
-        important_available_bytes: u64,
-        volume: String,
-    ) -> Self {
-        let available = available_bytes.min(total_bytes);
-        let important = important_available_bytes.max(available).min(total_bytes);
-        Self {
-            total_bytes,
-            available_bytes: available,
-            important_available_bytes: important,
-            volume,
-        }
+    pub fn normalized(mut self) -> Self {
+        self.available_bytes = self.available_bytes.min(self.total_bytes);
+        self.important_available_bytes = self
+            .important_available_bytes
+            .max(self.available_bytes)
+            .min(self.total_bytes);
+        self
     }
 
     /// 可清除空间：可清除但尚未清除的字节数（0 表示系统没给更多空间）。
@@ -63,8 +61,8 @@ impl DiskStat {
 
     /// 已用字节 = 总量 − 含可清除的可用量。
     ///
-    /// 用 `important` 而不是 `available`，是为了让卡片里的「可用 / 已用 / 百分比」
-    /// 三个数字自洽（见分析稿 §D3）。
+    /// 用 `important` 而不是 `available`，是为了让界面上的「可用 / 已用 / 百分比」
+    /// 三个数字自洽。
     #[must_use]
     pub fn used_bytes(&self) -> u64 {
         self.total_bytes
@@ -74,7 +72,7 @@ impl DiskStat {
     /// 已用百分比（0–100）。
     #[must_use]
     pub fn used_percent(&self) -> f64 {
-        percent(self.used_bytes(), self.total_bytes)
+        ratio_percent(self.used_bytes(), self.total_bytes)
     }
 
     /// 可用百分比（0–100），口径同 [`Self::important_available_bytes`]。
@@ -82,7 +80,7 @@ impl DiskStat {
     /// 这是 `rinse-ai` 选档用的口径：用户感知的「还剩多少空间」与 Finder 一致。
     #[must_use]
     pub fn available_percent(&self) -> f64 {
-        percent(self.important_available_bytes, self.total_bytes)
+        ratio_percent(self.important_available_bytes, self.total_bytes)
     }
 }
 
@@ -92,9 +90,13 @@ impl DiskStat {
 /// 四个字段与 `host_cpu_load_info` 的 `cpu_ticks` 顺序一致。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CpuTicks {
+    /// 用户态（不含 nice）。
     pub user: u32,
+    /// 内核态。
     pub system: u32,
+    /// 空闲。
     pub idle: u32,
+    /// 低优先级（nice）用户态。
     pub nice: u32,
 }
 
@@ -147,12 +149,12 @@ impl CpuStat {
         if total == 0 {
             return None;
         }
-        let pct = |ticks: u64| ticks as f64 * 100.0 / total as f64;
+        let share = |ticks: u64| ticks as f64 * 100.0 / total as f64;
         Some(Self {
-            user_percent: pct(user),
-            system_percent: pct(system),
-            idle_percent: pct(idle),
-            nice_percent: pct(nice),
+            user_percent: share(user),
+            system_percent: share(system),
+            idle_percent: share(idle),
+            nice_percent: share(nice),
             window_ms,
             cores,
         })
@@ -173,11 +175,15 @@ impl CpuStat {
 
 /// 内存与 swap 状态。
 ///
-/// 已用口径 = App + 联动（wired）+ 被压缩，与活动监视器的「已用内存」一致（分析稿 §2.2）。
+/// 已用口径 = App + 联动（wired）+ 被压缩，与活动监视器的「已用内存」一致。
 /// `file_cache_bytes`（file-backed 页）**不计入已用**：它可被内核随时回收，
 /// 也是「已用 80% 但机器不卡」的解释项。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// 字段都是采集层给的**原始字节数**，用结构体字面量按名字构造；这里不做任何夹取，
+/// 异常值留到换算时再夹（这样不会被悄悄吞掉，测试也看得见）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MemoryStat {
+    /// 物理内存总量。
     pub total_bytes: u64,
     /// App 内存 = 匿名页 − 可清除页。
     pub app_bytes: u64,
@@ -189,45 +195,13 @@ pub struct MemoryStat {
     pub file_cache_bytes: u64,
     /// swap 总量。注意 macOS 的 swap 是**动态增长**的，可以是 0。
     pub swap_total_bytes: u64,
+    /// swap 已用量。
     pub swap_used_bytes: u64,
     /// 内存压力等级（来自内核，不在这里推导）。
     pub pressure: PressureLevel,
 }
 
 impl MemoryStat {
-    /// 由字节数构造；`pressure` 用 [`Self::with_pressure`] 补上。
-    ///
-    /// 不做任何夹取——采集层给的是原始字节数，换算时再夹
-    /// （这样异常值不会被悄悄吞掉，测试也看得见）。
-    #[must_use]
-    pub fn new(
-        total_bytes: u64,
-        app_bytes: u64,
-        wired_bytes: u64,
-        compressed_bytes: u64,
-        file_cache_bytes: u64,
-        swap_total_bytes: u64,
-        swap_used_bytes: u64,
-    ) -> Self {
-        Self {
-            total_bytes,
-            app_bytes,
-            wired_bytes,
-            compressed_bytes,
-            file_cache_bytes,
-            swap_total_bytes,
-            swap_used_bytes,
-            pressure: PressureLevel::Unknown,
-        }
-    }
-
-    /// 附上内核给出的压力等级。
-    #[must_use]
-    pub fn with_pressure(mut self, pressure: PressureLevel) -> Self {
-        self.pressure = pressure;
-        self
-    }
-
     /// 已用 = App + 联动 + 被压缩（活动监视器口径）。
     #[must_use]
     pub fn used_bytes(&self) -> u64 {
@@ -245,39 +219,46 @@ impl MemoryStat {
     /// 已用百分比（0–100，超过 100 会夹到 100）。
     #[must_use]
     pub fn used_percent(&self) -> f64 {
-        percent(self.used_bytes(), self.total_bytes)
+        ratio_percent(self.used_bytes(), self.total_bytes)
     }
 
     /// 可用百分比（0–100）。
     #[must_use]
     pub fn available_percent(&self) -> f64 {
-        percent(self.available_bytes(), self.total_bytes)
+        ratio_percent(self.available_bytes(), self.total_bytes)
     }
 
     /// swap 使用百分比（0–100）。
     ///
-    /// swap 总量是动态的，因此这个百分比**不适合作为压力信号**（分析稿 §D2）：
+    /// swap 总量是动态的，因此这个百分比**不适合作为压力信号**：
     /// 它只用于展示「已分配里用了多少」，压力判断请用 [`Self::pressure`]。
     #[must_use]
     pub fn swap_used_percent(&self) -> f64 {
-        percent(self.swap_used_bytes, self.swap_total_bytes)
+        ratio_percent(self.swap_used_bytes, self.swap_total_bytes)
     }
 }
 
 /// `rinse status` 的载荷。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatusReport {
+    /// 恒为 [`SCHEMA_VERSION`]。
     pub schema_version: u32,
+    /// 报告生成时间（Unix 秒）。
     pub generated_at_unix: u64,
+    /// 实际生效的 home。
     pub home: PathBuf,
     /// CPU 使用率；`null` 表示这次没有采样（例如 `--no-cpu`），**不是 0%**。
     pub cpu: Option<CpuStat>,
+    /// 磁盘容量。
     pub disk: DiskStat,
+    /// 内存与 swap。
     pub memory: MemoryStat,
+    /// 完全磁盘访问状态。
     pub full_disk_access: FdaState,
 }
 
 impl StatusReport {
+    /// 填上格式版本与生成时间。
     #[must_use]
     pub fn new(
         home: PathBuf,
@@ -303,25 +284,31 @@ impl StatusReport {
 /// 必须诚实：macOS 没有公开的系统级内存释放 API，清理工具无法真“释放”系统内存。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MemoryReport {
+    /// 恒为 [`SCHEMA_VERSION`]。
     pub schema_version: u32,
+    /// 报告生成时间（Unix 秒）。
     pub generated_at_unix: u64,
+    /// 内存与 swap。
     pub memory: MemoryStat,
+    /// 给人看的说明：本报告的诚实边界，消费方必须原样展示。
     pub notes: Vec<String>,
 }
 
 impl MemoryReport {
+    /// 填上格式版本、生成时间与固定的说明。
     #[must_use]
     pub fn new(memory: MemoryStat) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             generated_at_unix: unix_now(),
             memory,
-            notes: default_notes(),
+            notes: memory_report_notes(),
         }
     }
 }
 
-fn default_notes() -> Vec<String> {
+/// `drain` 报告固定附带的三条说明。
+fn memory_report_notes() -> Vec<String> {
     vec![
         "macOS 没有公开的系统级内存释放 API；第三方清理工具无法真正“释放”系统内存。".to_owned(),
         "本报告只读取内存构成与 swap 使用情况，不执行任何释放动作。".to_owned(),
@@ -330,43 +317,91 @@ fn default_notes() -> Vec<String> {
     ]
 }
 
-/// 百分比换算：分母为 0 时返回 0.0（而不是 NaN），并夹到 0–100。
-fn percent(part: u64, whole: u64) -> f64 {
+/// `part` 占 `whole` 的百分比：分母为 0 时返回 0.0（而不是 NaN），并夹到 0–100。
+fn ratio_percent(part: u64, whole: u64) -> f64 {
     if whole == 0 {
         return 0.0;
     }
     (part as f64 * 100.0 / whole as f64).clamp(0.0, 100.0)
 }
 
+/// 卸载残留所在的位置类别，对应 `~/Library` 下的一个目录。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResidueCategory {
+    /// `~/Library/LaunchAgents`。
+    LaunchAgent,
+    /// `~/Library/Application Support`。
+    ApplicationSupport,
+    /// `~/Library/Preferences`。
+    Preferences,
+    /// `~/Library/Caches`。
+    Caches,
+    /// `~/Library/Containers`。
+    Containers,
+    /// `~/Library/Group Containers`。
+    GroupContainers,
+    /// `~/Library/Saved Application State`。
+    SavedState,
+    /// `~/Library/Logs`。
+    Logs,
+}
+
+impl ResidueCategory {
+    /// 全部类别。
+    pub const ALL: [Self; 8] = [
+        Self::LaunchAgent,
+        Self::ApplicationSupport,
+        Self::Preferences,
+        Self::Caches,
+        Self::Containers,
+        Self::GroupContainers,
+        Self::SavedState,
+        Self::Logs,
+    ];
+}
+
 /// 卸载残留的一条候选（只读发现，不代表已删除）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UninstallCandidate {
+    /// 残留的绝对路径。
     pub path: PathBuf,
-    /// 残留类别，例如 `launch_agent`、`application_support`、`preferences`。
-    pub category: String,
+    /// 它位于哪一类位置。
+    pub category: ResidueCategory,
+    /// 大小。读不到内容时为 0——这不等于「空」。
     pub bytes: u64,
 }
 
 /// `rinse spin` 的载荷：应用本体信息 + 残留候选清单。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UninstallReport {
+    /// 恒为 [`SCHEMA_VERSION`]。
     pub schema_version: u32,
+    /// 报告生成时间（Unix 秒）。
     pub generated_at_unix: u64,
+    /// 用来匹配残留的 bundle id。
     pub bundle_id: String,
+    /// 应用展示名；只给了 bundle id 时为 `None`。
     pub bundle_name: Option<String>,
+    /// 应用版本；只给了 bundle id、或应用没有声明版本时为 `None`。
     pub bundle_version: Option<String>,
+    /// `.app` 的路径；只给了 bundle id 时为 `None`。
     pub bundle_path: Option<PathBuf>,
+    /// 实际存在的残留位置。
     pub candidates: Vec<UninstallCandidate>,
+    /// `candidates` 的字节之和。
     pub total_bytes: u64,
+    /// 给人看的说明。
     pub notes: Vec<String>,
 }
 
 impl UninstallReport {
+    /// 只带 bundle id 与候选清单的报告；应用本体信息留空，由调用方按需补上。
     #[must_use]
     pub fn new(bundle_id: impl Into<String>, candidates: Vec<UninstallCandidate>) -> Self {
         let total_bytes = candidates
             .iter()
-            .fold(0_u64, |acc, item| acc.saturating_add(item.bytes));
+            .fold(0_u64, |sum, candidate| sum.saturating_add(candidate.bytes));
         Self {
             schema_version: SCHEMA_VERSION,
             generated_at_unix: unix_now(),

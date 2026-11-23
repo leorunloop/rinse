@@ -1,6 +1,6 @@
 //! `HeuristicPolicy` 的规则测试：纯数字输入，不碰磁盘。
 
-use rinse_ai::{DispatchPolicy, HEAVY_MIN_AGE_DAYS, HeuristicPolicy, MIN_BYTES};
+use rinse_ai::{DispatchPolicy, HeuristicPolicy};
 use rinse_core::{DiskStat, MIB, MemoryStat, Panel, PressureLevel};
 
 /// 以 GiB 为单位造磁盘状态；`available_gib` 是 important-usage 口径的可用量
@@ -12,12 +12,13 @@ fn disk(total_gib: u64, available_gib: u64) -> DiskStat {
 /// 两个「可用」量分开给：`writable_gib` 是 `f_bavail` 的真实可写空间，
 /// `important_gib` 是含可清除空间的 important-usage 可用量。
 fn disk_with_purgeable(total_gib: u64, writable_gib: u64, important_gib: u64) -> DiskStat {
-    DiskStat::new(
-        total_gib * 1024 * MIB,
-        writable_gib * 1024 * MIB,
-        important_gib * 1024 * MIB,
-        "/".to_owned(),
-    )
+    DiskStat {
+        total_bytes: total_gib * 1024 * MIB,
+        available_bytes: writable_gib * 1024 * MIB,
+        important_available_bytes: important_gib * 1024 * MIB,
+        volume: "/".to_owned(),
+    }
+    .normalized()
 }
 
 /// 造内存状态：总 32 GiB，已用 22 GiB（App 16 + 联动 4 + 被压缩 2），
@@ -26,25 +27,22 @@ fn disk_with_purgeable(total_gib: u64, writable_gib: u64, important_gib: u64) ->
 /// swap 占比故意给高：旧规则会因此追加排水建议，新规则只看内核压力等级，
 /// 这组数据正好用来守住「swap 百分比不再参与判定」。
 fn memory(pressure: PressureLevel) -> MemoryStat {
-    MemoryStat::new(
-        32 * 1024 * MIB,
-        16 * 1024 * MIB,
-        4 * 1024 * MIB,
-        2 * 1024 * MIB,
-        6 * 1024 * MIB,
-        8 * 1024 * MIB,
-        6 * 1024 * MIB,
-    )
-    .with_pressure(pressure)
+    MemoryStat {
+        total_bytes: 32 * 1024 * MIB,
+        app_bytes: 16 * 1024 * MIB,
+        wired_bytes: 4 * 1024 * MIB,
+        compressed_bytes: 2 * 1024 * MIB,
+        file_cache_bytes: 6 * 1024 * MIB,
+        swap_total_bytes: 8 * 1024 * MIB,
+        swap_used_bytes: 6 * 1024 * MIB,
+        pressure,
+    }
 }
 
 #[test]
 fn idle_disk_chooses_quick() {
     let decision = HeuristicPolicy.decide(&disk(100, 70), &memory(PressureLevel::Normal));
     assert_eq!(decision.panel, Panel::Quick);
-    assert_eq!(decision.min_bytes, MIN_BYTES);
-    assert_eq!(decision.min_bytes, MIB);
-    assert_eq!(decision.min_age_days, 0);
     // 理由必须是人话，带上实测百分比，并说清用的是哪个口径。
     assert!(
         decision.reasons[0].contains("磁盘可用率"),
@@ -72,8 +70,6 @@ fn idle_disk_chooses_quick() {
 fn tight_disk_chooses_heavy() {
     let decision = HeuristicPolicy.decide(&disk(100, 10), &memory(PressureLevel::Normal));
     assert_eq!(decision.panel, Panel::Heavy);
-    assert_eq!(decision.min_age_days, HEAVY_MIN_AGE_DAYS);
-    assert_eq!(decision.min_age_days, 30);
     assert!(
         decision.reasons[0].contains("10.0%"),
         "{:?}",
@@ -90,7 +86,6 @@ fn tight_disk_chooses_heavy() {
 fn middling_disk_chooses_standard() {
     let decision = HeuristicPolicy.decide(&disk(100, 32), &memory(PressureLevel::Normal));
     assert_eq!(decision.panel, Panel::Standard);
-    assert_eq!(decision.min_age_days, 0);
     assert!(
         decision.reasons[0].contains("32.0%"),
         "{:?}",

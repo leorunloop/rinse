@@ -21,21 +21,25 @@
 
 use std::path::Path;
 
-use rinse_core::{FdaState, UninstallCandidate, UninstallReport, WalkOptions, Walker};
+use rinse_core::{
+    FdaState, ResidueCategory, UninstallCandidate, UninstallReport, WalkOptions, Walker,
+};
 
 use crate::{FastWalker, PlatformError, bundle_info, stats};
 
-/// `$HOME` 下的 8 类残留目录（目录内按名字匹配条目）。
-const HOME_RESIDUE_DIRS: [(&str, &str); 8] = [
-    ("launch_agent", "Library/LaunchAgents"),
-    ("application_support", "Library/Application Support"),
-    ("preferences", "Library/Preferences"),
-    ("caches", "Library/Caches"),
-    ("containers", "Library/Containers"),
-    ("group_containers", "Library/Group Containers"),
-    ("saved_state", "Library/Saved Application State"),
-    ("logs", "Library/Logs"),
-];
+/// 每一类残留相对 `$HOME` 的目录（目录内按名字匹配条目）。
+const fn home_relative_dir(category: ResidueCategory) -> &'static str {
+    match category {
+        ResidueCategory::LaunchAgent => "Library/LaunchAgents",
+        ResidueCategory::ApplicationSupport => "Library/Application Support",
+        ResidueCategory::Preferences => "Library/Preferences",
+        ResidueCategory::Caches => "Library/Caches",
+        ResidueCategory::Containers => "Library/Containers",
+        ResidueCategory::GroupContainers => "Library/Group Containers",
+        ResidueCategory::SavedState => "Library/Saved Application State",
+        ResidueCategory::Logs => "Library/Logs",
+    }
+}
 
 /// 「0 B 可能只是读不到」的提示文案。
 const PERMISSION_NOTE: &str = "未开启完全磁盘访问：标注 0 B 的候选项可能只是读不到大小，不代表为空（系统设置 → 隐私与安全性 → 完全磁盘访问）。";
@@ -46,13 +50,13 @@ const PERMISSION_NOTE: &str = "未开启完全磁盘访问：标注 0 B 的候�
 /// 不该因为一个目录不可读让整份报告失败。
 #[must_use]
 pub fn residue_candidates(bundle_id: &str, home: &Path) -> Vec<UninstallCandidate> {
-    residue_scan(bundle_id, home).candidates
+    ResidueScan::run(bundle_id, home).candidates
 }
 
 /// 只给 bundle id 的残留报告（应用本体信息留空，`None`）。
 #[must_use]
 pub fn uninstall_report_for_id(bundle_id: &str, home: &Path) -> UninstallReport {
-    let scan = residue_scan(bundle_id, home);
+    let scan = ResidueScan::run(bundle_id, home);
     let mut report = UninstallReport::new(bundle_id.trim(), scan.candidates);
     add_permission_note(&mut report, home, scan.saw_unreadable);
     report
@@ -61,7 +65,7 @@ pub fn uninstall_report_for_id(bundle_id: &str, home: &Path) -> UninstallReport 
 /// 给 `.app` 路径的残留报告：读 `Info.plist` 拿 id / 名字 / 版本，再查残留。
 pub fn uninstall_report_for_app(app: &Path, home: &Path) -> Result<UninstallReport, PlatformError> {
     let info = bundle_info(app)?;
-    let scan = residue_scan(&info.id, home);
+    let scan = ResidueScan::run(&info.id, home);
     let mut report = UninstallReport::new(info.id, scan.candidates);
     report.bundle_name = Some(info.name);
     if !info.version.is_empty() {
@@ -76,75 +80,86 @@ pub fn uninstall_report_for_app(app: &Path, home: &Path) -> Result<UninstallRepo
     Ok(report)
 }
 
-/// 一次残留扫描的结果（`saw_unreadable` 用于决定是否加权限说明）。
-struct ResidueScan {
-    candidates: Vec<UninstallCandidate>,
-    saw_unreadable: bool,
-}
-
-fn residue_scan(bundle_id: &str, home: &Path) -> ResidueScan {
-    let bundle_id = bundle_id.trim();
-    if bundle_id.is_empty() {
-        return ResidueScan {
-            candidates: Vec::new(),
-            saw_unreadable: false,
-        };
-    }
-
-    let mut candidates = Vec::new();
-    let mut saw_unreadable = false;
-    for (category, relative) in HOME_RESIDUE_DIRS {
-        scan_directory(
-            category,
-            &home.join(relative),
-            bundle_id,
-            &mut candidates,
-            &mut saw_unreadable,
-        );
-    }
-    candidates.sort_by(|left, right| left.path.cmp(&right.path));
-    ResidueScan {
-        candidates,
-        saw_unreadable,
-    }
-}
-
 /// 没有候选就别提示；否则「目录读不到」或「FDA 不是 Granted」时补一条说明。
 fn add_permission_note(report: &mut UninstallReport, home: &Path, saw_unreadable: bool) {
     if report.candidates.is_empty() {
         return;
     }
-    let fda = stats::full_disk_access(home);
-    if saw_unreadable || fda != FdaState::Granted {
+    if saw_unreadable || stats::full_disk_access(home) != FdaState::Granted {
         report.notes.push(PERMISSION_NOTE.to_owned());
     }
 }
 
-/// 扫描一个目录的一级条目，按名字精确匹配。
-fn scan_directory(
-    category: &str,
-    directory: &Path,
-    bundle_id: &str,
-    candidates: &mut Vec<UninstallCandidate>,
-    saw_unreadable: &mut bool,
-) {
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let file_name = entry.file_name();
-        let Some(name) = file_name.to_str() else {
-            continue;
-        };
-        if !matches_bundle_id(name, bundle_id) {
-            continue;
+/// 一次残留扫描的累积结果。
+#[derive(Default)]
+struct ResidueScan {
+    candidates: Vec<UninstallCandidate>,
+    /// 有没有遇到读不到大小的候选；用于决定是否加权限说明。
+    saw_unreadable: bool,
+}
+
+impl ResidueScan {
+    /// 在全部残留位置里查找 `bundle_id`，候选按路径排序。
+    fn run(bundle_id: &str, home: &Path) -> Self {
+        let mut scan = Self::default();
+        let bundle_id = bundle_id.trim();
+        if bundle_id.is_empty() {
+            return scan;
         }
-        let path = entry.path();
-        candidates.push(UninstallCandidate {
-            path: path.clone(),
-            category: category.to_owned(),
-            bytes: path_bytes(&path, saw_unreadable),
-        });
+        for category in ResidueCategory::ALL {
+            scan.scan_directory(category, &home.join(home_relative_dir(category)), bundle_id);
+        }
+        scan.candidates
+            .sort_by(|left, right| left.path.cmp(&right.path));
+        scan
+    }
+
+    /// 扫描一个目录的一级条目，按名字精确匹配。
+    fn scan_directory(&mut self, category: ResidueCategory, directory: &Path, bundle_id: &str) {
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let is_match = entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| matches_bundle_id(name, bundle_id));
+            if !is_match {
+                continue;
+            }
+            let path = entry.path();
+            let bytes = self.path_bytes(&path);
+            self.candidates.push(UninstallCandidate {
+                path,
+                category,
+                bytes,
+            });
+        }
+    }
+
+    /// 一个路径的字节数：目录用快遍历统计；文件用 metadata；失败按 0 计并标记「读不到」。
+    fn path_bytes(&mut self, path: &Path) -> u64 {
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_dir() => self.directory_bytes(path),
+            Ok(meta) => meta.len(),
+            Err(_) => {
+                self.saw_unreadable = true;
+                0
+            }
+        }
+    }
+
+    fn directory_bytes(&mut self, path: &Path) -> u64 {
+        match FastWalker.walk(path, &WalkOptions::default()) {
+            Ok(summary) => {
+                self.saw_unreadable |= summary.unreadable_dirs > 0;
+                summary.bytes
+            }
+            Err(_) => {
+                self.saw_unreadable = true;
+                0
+            }
+        }
     }
 }
 
@@ -154,33 +169,6 @@ fn matches_bundle_id(name: &str, bundle_id: &str) -> bool {
         || name == format!("{bundle_id}.plist")
         || name == format!("{bundle_id}.savedState")
         || name == format!("group.{bundle_id}")
-}
-
-/// 一个路径的字节数：目录用快遍历统计；文件用 metadata；失败按 0 计并标记「读不到」。
-fn path_bytes(path: &Path, saw_unreadable: &mut bool) -> u64 {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => directory_bytes(path, saw_unreadable),
-        Ok(meta) => meta.len(),
-        Err(_) => {
-            *saw_unreadable = true;
-            0
-        }
-    }
-}
-
-fn directory_bytes(path: &Path, saw_unreadable: &mut bool) -> u64 {
-    match FastWalker::default().walk(path, &WalkOptions::default()) {
-        Ok(summary) => {
-            if summary.unreadable_dirs > 0 {
-                *saw_unreadable = true;
-            }
-            summary.bytes
-        }
-        Err(_) => {
-            *saw_unreadable = true;
-            0
-        }
-    }
 }
 
 #[cfg(test)]

@@ -2,14 +2,16 @@
 //!
 //! 为什么需要它：`statfs` 的 `f_bavail` 只回答「现在真能写进去多少」，
 //! 而 Finder 显示的是把可清除空间也算进来的数字。macOS 的 `volumeAvailableCapacityForImportantUsage`
-//! 就是后者，本机实测两者相差 6.5 GB（见 `docs/phase1-system-scan-analysis.md` §2.4）。
+//! 就是后者；两者之差是可清除空间（口径与对账见 `docs/phase1-system-scan-analysis.md` §2.4）。
 //!
-//! 这里直接调 CoreFoundation 的 C API，不引入 objc 绑定 crate：
-//! `CFURL` 的 create/copy 规则是显式的「谁创建谁释放」，比 ObjC 消息更可控。
+//! 这里直接声明用到的几个 CoreFoundation C 函数，没有用绑定 crate：`core-foundation-sys`
+//! 没有导出这个资源键和 `CFURLCopyResourcePropertyForKey`，`objc2-core-foundation` 导出了，
+//! 但为这一处查询要多带五个依赖（评估记录见 `docs/dependencies.md`）。
 //! 唯一需要 ObjC runtime 的地方是 autorelease pool——`CFURLCopyResourcePropertyForKey`
 //! 内部会创建临时对象，1 Hz 轮询必须给它们一个池子，否则会缓慢泄漏。
 
 use std::ffi::c_void;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 /// `CFAllocatorRef` / `CFTypeRef` / `CFURLRef` / `CFStringRef` 在 ABI 上都是指针。
@@ -56,8 +58,6 @@ unsafe extern "C" {
 /// 任何一步失败都返回 `None`，由调用方退回 `statfs` 的 `f_bavail`：
 /// 宁可少报可清除空间，也不能让整份状态报告失败。
 pub fn important_available_bytes(path: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-
     let bytes = path.as_os_str().as_bytes();
     let length = isize::try_from(bytes.len()).ok()?;
     // SAFETY: 以下全是 CoreFoundation 的只读查询：
@@ -67,12 +67,9 @@ pub fn important_available_bytes(path: &Path) -> Option<u64> {
     // - autorelease pool 在本线程内 push/pop 成对出现。
     unsafe {
         let pool = objc_autoreleasePoolPush();
-        let url = CFURLCreateFromFileSystemRepresentation(
-            std::ptr::null(),
-            bytes.as_ptr(),
-            length,
-            0, // 卷路径本身不是目录（指 statfs("/") 这类挂载点，按文件路径处理即可）
-        );
+        // 这个路径只用来定位它所在的卷；按「非目录」创建 URL 只是不在末尾补斜杠。
+        let url =
+            CFURLCreateFromFileSystemRepresentation(std::ptr::null(), bytes.as_ptr(), length, 0);
         let mut result = None;
         if !url.is_null() {
             let key = kCFURLVolumeAvailableCapacityForImportantUsageKey;
@@ -88,8 +85,9 @@ pub fn important_available_bytes(path: &Path) -> Option<u64> {
                     (&raw mut capacity).cast::<c_void>(),
                 );
                 CFRelease(value);
-                if ok != 0 && capacity >= 0 {
-                    result = Some(capacity as u64);
+                if ok != 0 {
+                    // 负数不是合法容量，按「读不到」处理。
+                    result = u64::try_from(capacity).ok();
                 }
             }
         }

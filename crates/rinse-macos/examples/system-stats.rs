@@ -12,8 +12,15 @@
 //!
 //! 输出里的 GiB 是 1024 进制；交叉验证时注意 `df -h`/Finder 用的是十进制 GB。
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "诊断程序的产出就是打印到终端的读数"
+)]
+
 use std::time::Duration;
 
+use rinse_core::{CpuStat, CpuTicks, DiskStat, MemoryStat, StatusReport};
 use rinse_macos::{cpu, paths, stats};
 
 fn gib(bytes: u64) -> f64 {
@@ -45,8 +52,22 @@ fn main() {
         }
     };
 
+    print_cpu(report.cpu);
+    if per_core {
+        print_per_core(window);
+    }
+    print_memory(&report.memory);
+    print_disk(&report.disk);
+    println!("\n== 其它 ==");
+    println!("FDA         : {:?}", report.full_disk_access);
+    println!("schema      : v{}", report.schema_version);
+
+    print_machine_readable(&report);
+}
+
+fn print_cpu(cpu: Option<CpuStat>) {
     println!("\n== CPU ==");
-    match report.cpu {
+    match cpu {
         Some(cpu) => {
             println!(
                 "使用率      : {:.1}%（user {:.1} / system {:.1} / nice {:.1} / idle {:.1}）",
@@ -65,7 +86,13 @@ fn main() {
         }
         None => println!("未采样（cpu = null）"),
     }
-    let ticks = cpu::cpu_ticks().expect("原始 tick 读取应成功");
+    match cpu::cpu_ticks() {
+        Ok(ticks) => print_raw_ticks(ticks),
+        Err(err) => println!("累计 tick   : 读取失败：{err}"),
+    }
+}
+
+fn print_raw_ticks(ticks: CpuTicks) {
     println!(
         "累计 tick   : user {} / system {} / idle {} / nice {}（合计 {}，10 核约 49.7 天回绕）",
         ticks.user,
@@ -74,27 +101,29 @@ fn main() {
         ticks.nice,
         ticks.total()
     );
+}
 
-    if per_core {
-        match cpu::per_core_usage(window) {
-            Ok(cores) => {
-                let busy: Vec<String> = cores
-                    .iter()
-                    .map(|core| format!("core{} {:.0}%", core.index, core.busy_percent()))
-                    .collect();
-                let mean =
-                    cores.iter().map(|core| core.busy_percent()).sum::<f64>() / cores.len() as f64;
-                println!("按核        : {}", busy.join("  "));
-                // 聚合接口给的就是各核 tick 之和，所以「同一窗口的按核平均」= 聚合值；
-                // 上面那行「使用率」是另一个 1 秒窗口，逐位不必相等。
-                println!("本次窗口聚合: {mean:.1}%（= 按核平均，与上面的使用率是两个不同窗口）");
-            }
-            Err(err) => println!("按核读数失败: {err}"),
+/// 逐核读数要再花一个采样窗口，所以只在显式要求时才跑。
+fn print_per_core(window: Duration) {
+    match cpu::per_core_usage(window) {
+        Ok(cores) => {
+            let busy: Vec<String> = cores
+                .iter()
+                .map(|core| format!("core{} {:.0}%", core.index, core.busy_percent()))
+                .collect();
+            let mean =
+                cores.iter().map(|core| core.busy_percent()).sum::<f64>() / cores.len() as f64;
+            println!("按核        : {}", busy.join("  "));
+            // 聚合接口给的就是各核 tick 之和，所以「同一窗口的按核平均」= 聚合值；
+            // 上面那行「使用率」是另一个 1 秒窗口，逐位不必相等。
+            println!("本次窗口聚合: {mean:.1}%（= 按核平均，与上面的使用率是两个不同窗口）");
         }
+        Err(err) => println!("按核读数失败: {err}"),
     }
+}
 
+fn print_memory(memory: &MemoryStat) {
     println!("\n== 内存 ==");
-    let memory = &report.memory;
     println!(
         "已用        : {}（{:.2} GiB） / 总 {:.2} GiB = {:.1}%",
         memory.used_bytes(),
@@ -130,9 +159,10 @@ fn main() {
         "压力        : {:?}（kern.memorystatus_vm_pressure_level）",
         memory.pressure
     );
+}
 
+fn print_disk(disk: &DiskStat) {
     println!("\n== 磁盘 ==");
-    let disk = &report.disk;
     println!("卷          : {}", disk.volume);
     println!(
         "总容量      : {}（{:.2} GiB）",
@@ -160,11 +190,12 @@ fn main() {
         gib(disk.used_bytes()),
         disk.used_percent()
     );
+}
 
-    println!("\n== 其它 ==");
-    println!("FDA         : {:?}", report.full_disk_access);
-    println!("schema      : v{}", report.schema_version);
-
+/// 供脚本逐项对账：键值对，一行一个，方便 `grep`。
+fn print_machine_readable(report: &StatusReport) {
+    let memory = &report.memory;
+    let disk = &report.disk;
     // 供脚本逐项对账：键值对，一行一个，方便 `grep`。
     println!("\n== 机器可读 ==");
     println!("memory.total_bytes={}", memory.total_bytes);

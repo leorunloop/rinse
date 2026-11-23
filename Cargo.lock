@@ -347,12 +347,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "rinse-ai",
  "rinse-core",
- "rinse-macos",
+ "rinse-engine",
+ "rinse-testkit",
  "serde",
  "serde_json",
- "tempfile",
+ "unicode-width",
 ]
 
 [[package]]
@@ -366,15 +366,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "rinse-ffi"
+name = "rinse-engine"
 version = "0.1.0"
 dependencies = [
  "rinse-ai",
  "rinse-core",
  "rinse-macos",
+ "rinse-testkit",
  "serde",
  "serde_json",
- "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "rinse-ffi"
+version = "0.1.0"
+dependencies = [
+ "rinse-core",
+ "rinse-engine",
+ "rinse-testkit",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -386,9 +398,16 @@ dependencies = [
  "plist",
  "rayon",
  "rinse-core",
- "tempfile",
+ "rinse-testkit",
  "thiserror",
  "walkdir",
+]
+
+[[package]]
+name = "rinse-testkit"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]
@@ -541,6 +560,12 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "utf8parse"

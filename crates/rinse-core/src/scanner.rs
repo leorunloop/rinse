@@ -1,17 +1,23 @@
 //! 扫描：目标表 + 遍历器 → 候选项列表。
 
 use std::path::Path;
+use std::time::Instant;
 
 use crate::model::{Finding, Panel, ScanStats, TargetId, unix_now};
-use crate::traits::{TargetSpec, WalkOptions, WalkSummary, Walker};
+use crate::traits::{ChildSummary, TargetSpec, WalkOptions, WalkSummary, Walker};
 
 /// 单个目标最多保留多少条子项候选，避免输出爆炸。
 pub const MAX_CHILDREN_PER_TARGET: usize = 500;
 
+/// `age_days` 的换算基数。
+const SECONDS_PER_DAY: u64 = 86_400;
+
 /// 扫描结果：候选项 + 总体统计。
 #[derive(Debug, Clone)]
 pub struct ScanOutcome {
+    /// 全部候选项，按目标表顺序分组，组内按字节数降序。
     pub findings: Vec<Finding>,
+    /// 各目标累加的统计与告警。
     pub stats: ScanStats,
 }
 
@@ -26,28 +32,29 @@ pub fn scan(
     opts: &WalkOptions,
 ) -> ScanOutcome {
     let now = unix_now();
-    let started = std::time::Instant::now();
-    let budget = opts.max_seconds;
+    let started = Instant::now();
     let mut findings = Vec::new();
-    let mut warnings = Vec::new();
-    let mut targets_scanned = 0_u64;
-    let mut files = 0_u64;
-    let mut dirs = 0_u64;
-    let mut bytes = 0_u64;
-    let mut elapsed_ms = 0_u64;
-    let mut unreadable_dirs = 0_u64;
-    let mut partial = false;
-    let mut walker_kind = walker.kind();
+    let mut stats = ScanStats {
+        targets_scanned: 0,
+        files: 0,
+        dirs: 0,
+        bytes: 0,
+        elapsed_ms: 0,
+        walker: walker.kind(),
+        partial: false,
+        unreadable_dirs: 0,
+        warnings: Vec::new(),
+    };
 
-    for target in targets.iter().filter(|t| t.participates(panel)) {
+    for target in targets.iter().filter(|target| target.participates(panel)) {
         // `max_seconds` 是**整次扫描**的总预算，不是每个目标各给一份：
         // 这里按已用时间递减分配，用尽即收尾并把结果标记为不完整。
         let mut target_opts = opts.clone();
-        if let Some(budget) = budget {
+        if let Some(budget) = opts.max_seconds {
             let used = started.elapsed().as_secs();
             if used >= budget {
-                partial = true;
-                warnings.push(format!(
+                stats.partial = true;
+                stats.warnings.push(format!(
                     "时间预算 {budget}s 已用尽：剩余目标未扫描，结果按「至少」口径展示"
                 ));
                 break;
@@ -57,37 +64,37 @@ pub fn scan(
 
         match walker.walk(&target.path, &target_opts) {
             Ok(summary) => {
-                targets_scanned += 1;
-                walker_kind = summary.walker;
-                files += summary.files;
-                dirs += summary.dirs;
-                bytes += summary.bytes;
-                elapsed_ms += summary.elapsed_ms;
-                unreadable_dirs += summary.unreadable_dirs;
-                partial |= summary.partial;
-                for warning in &summary.warnings {
-                    warnings.push(format!("{}：{warning}", target.id));
-                }
-                push_findings(&mut findings, target, &summary, now, &mut warnings);
+                add_walk_totals(&mut stats, target, &summary);
+                push_findings(&mut findings, target, &summary, now, &mut stats.warnings);
             }
-            Err(err) => warnings.push(format!("{}：{err}", target.id)),
+            Err(err) => stats.warnings.push(format!("{}：{err}", target.id)),
         }
     }
 
-    let stats = ScanStats {
-        targets_scanned,
-        files,
-        dirs,
-        bytes,
-        elapsed_ms,
-        walker: walker_kind,
-        partial,
-        unreadable_dirs,
-        warnings,
-    };
     ScanOutcome { findings, stats }
 }
 
+/// 把一个目标的遍历结果累加进总体统计；告警加上目标 id 前缀。
+fn add_walk_totals(stats: &mut ScanStats, target: &TargetSpec, summary: &WalkSummary) {
+    stats.targets_scanned = stats.targets_scanned.saturating_add(1);
+    stats.walker = summary.walker;
+    stats.files = stats.files.saturating_add(summary.files);
+    stats.dirs = stats.dirs.saturating_add(summary.dirs);
+    stats.bytes = stats.bytes.saturating_add(summary.bytes);
+    stats.elapsed_ms = stats.elapsed_ms.saturating_add(summary.elapsed_ms);
+    stats.unreadable_dirs = stats
+        .unreadable_dirs
+        .saturating_add(summary.unreadable_dirs);
+    stats.partial |= summary.partial;
+    stats.warnings.extend(
+        summary
+            .warnings
+            .iter()
+            .map(|warning| format!("{}：{warning}", target.id)),
+    );
+}
+
+/// 把一个目标的遍历结果变成候选项：有一级子项时每个子项一条，否则目标根自身一条。
 fn push_findings(
     findings: &mut Vec<Finding>,
     target: &TargetSpec,
@@ -98,14 +105,7 @@ fn push_findings(
     if summary.children.is_empty() {
         // 目标本身就是一个可清理项（例如只有一个 Homebrew 缓存目录）。
         if summary.bytes > 0 {
-            findings.push(make_finding(
-                target,
-                &summary.root,
-                summary.bytes,
-                summary.newest_unix,
-                summary.files,
-                now,
-            ));
+            findings.push(make_finding(target, &root_as_item(summary), now));
         }
         return;
     }
@@ -126,37 +126,36 @@ fn push_findings(
         if child.bytes == 0 {
             continue;
         }
-        findings.push(make_finding(
-            target,
-            &child.path,
-            child.bytes,
-            child.newest_unix,
-            child.files,
-            now,
-        ));
+        findings.push(make_finding(target, &child, now));
     }
 }
 
-fn make_finding(
-    target: &TargetSpec,
-    path: &Path,
-    bytes: u64,
-    newest_unix: Option<u64>,
-    files: u64,
-    now: u64,
-) -> Finding {
-    let age_days = newest_unix.map(|t| now.saturating_sub(t) / 86_400);
-    let note = if path == target.path.as_path() {
+/// 把整个目标折成一条子项：目标下没有可单列的子项时，根自身就是候选。
+fn root_as_item(summary: &WalkSummary) -> ChildSummary {
+    ChildSummary {
+        path: summary.root.clone(),
+        files: summary.files,
+        bytes: summary.bytes,
+        oldest_unix: summary.oldest_unix,
+        newest_unix: summary.newest_unix,
+    }
+}
+
+fn make_finding(target: &TargetSpec, item: &ChildSummary, now: u64) -> Finding {
+    let age_days = item
+        .newest_unix
+        .map(|modified| now.saturating_sub(modified) / SECONDS_PER_DAY);
+    let note = if item.path == target.path {
         target.note.clone()
     } else {
-        format!("{files} 个文件")
+        format!("{} 个文件", item.files)
     };
     Finding {
-        id: stable_id(&target.id, path),
+        id: stable_id(&target.id, &item.path),
         target: target.id.clone(),
-        path: path.to_path_buf(),
+        path: item.path.clone(),
         kind: target.kind,
-        bytes,
+        bytes: item.bytes,
         risk: target.risk,
         age_days,
         note,

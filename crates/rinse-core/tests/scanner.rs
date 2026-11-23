@@ -37,15 +37,15 @@ impl Walker for FailingWalker {
 }
 
 fn target(id: &str, path: &str, kind: EntryKind, panels: Vec<Panel>) -> TargetSpec {
-    TargetSpec::new(
-        id,
-        "测试目标",
+    TargetSpec {
+        id: id.into(),
+        title: "测试目标".to_owned(),
         kind,
-        Risk::Safe,
-        PathBuf::from(path),
+        risk: Risk::Safe,
+        path: PathBuf::from(path),
         panels,
-        "说明",
-    )
+        note: "说明".to_owned(),
+    }
 }
 
 fn summary_with_children(root: &str, children: Vec<ChildSummary>) -> WalkSummary {

@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use rinse_core::{
-    Action, CpuStat, CpuTicks, DiskStat, DispatchTrace, EntryKind, FdaState, Finding, MIB,
-    MemoryReport, MemoryStat, Panel, Plan, PlanConfig, PressureLevel, Risk, ScanStats,
+    Action, ChosenBy, CpuStat, CpuTicks, DiskStat, DispatchTrace, EntryKind, FdaState, Finding,
+    MIB, MemoryReport, MemoryStat, Panel, Plan, PlanConfig, PressureLevel, Risk, ScanStats,
     StatusReport, WalkerKind, build,
 };
 
@@ -33,7 +33,7 @@ fn plan() -> Plan {
         warnings: Vec::new(),
     };
     let dispatch = DispatchTrace {
-        chosen_by: "user".to_owned(),
+        chosen_by: ChosenBy::User,
         panel: Panel::Quick,
         min_bytes: MIB,
         min_age_days: 0,
@@ -75,6 +75,7 @@ fn plan_json_field_set_is_stable() {
     );
     assert_eq!(value["schema_version"], 2);
     assert_eq!(value["panel"], "quick");
+    assert_eq!(value["dispatch"]["chosen_by"], "user");
 }
 
 #[test]
@@ -136,7 +137,7 @@ fn pressure_levels_come_from_kernel_values() {
     assert!(!PressureLevel::Unknown.is_pressured());
 
     // 零值不能 panic。
-    let empty = MemoryStat::new(0, 0, 0, 0, 0, 0, 0);
+    let empty = MemoryStat::default();
     assert_eq!(empty.swap_used_percent(), 0.0);
     assert_eq!(empty.used_percent(), 0.0);
     assert_eq!(empty.available_bytes(), 0);
@@ -166,22 +167,22 @@ fn status_report_shape() {
     let report = StatusReport::new(
         PathBuf::from(HOME),
         Some(cpu),
-        DiskStat::new(
-            994_610_155_520,
-            601_307_144_192,
-            607_853_511_388,
-            "/".to_owned(),
-        ),
-        MemoryStat::new(
-            34_359_738_368,
-            20_580_000_000,
-            3_650_000_000,
-            3_780_000_000,
-            5_320_000_000,
-            5_120_000_000,
-            3_640_000_000,
-        )
-        .with_pressure(PressureLevel::Normal),
+        DiskStat {
+            total_bytes: 994_610_155_520,
+            available_bytes: 601_307_144_192,
+            important_available_bytes: 607_853_511_388,
+            volume: "/".to_owned(),
+        },
+        MemoryStat {
+            total_bytes: 34_359_738_368,
+            app_bytes: 20_580_000_000,
+            wired_bytes: 3_650_000_000,
+            compressed_bytes: 3_780_000_000,
+            file_cache_bytes: 5_320_000_000,
+            swap_total_bytes: 5_120_000_000,
+            swap_used_bytes: 3_640_000_000,
+            pressure: PressureLevel::Normal,
+        },
         FdaState::Denied,
     );
     let value = serde_json::to_value(&report).expect("StatusReport 必须可序列化");
@@ -245,18 +246,15 @@ fn status_report_shape() {
 
 #[test]
 fn memory_report_carries_honest_notes() {
-    let report = MemoryReport::new(
-        MemoryStat::new(
-            34_359_738_368,
-            20_580_000_000,
-            3_650_000_000,
-            3_780_000_000,
-            5_320_000_000,
-            0,
-            0,
-        )
-        .with_pressure(PressureLevel::Normal),
-    );
+    let report = MemoryReport::new(MemoryStat {
+        total_bytes: 34_359_738_368,
+        app_bytes: 20_580_000_000,
+        wired_bytes: 3_650_000_000,
+        compressed_bytes: 3_780_000_000,
+        file_cache_bytes: 5_320_000_000,
+        pressure: PressureLevel::Normal,
+        ..MemoryStat::default()
+    });
     assert_eq!(report.schema_version, 2);
     assert_eq!(report.notes.len(), 3);
     assert!(

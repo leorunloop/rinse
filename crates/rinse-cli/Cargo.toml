@@ -1,5 +1,6 @@
 [package]
 name = "rinse-cli"
+description = "rinse 命令行：五个只读子命令"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,15 +12,15 @@ path = "src/main.rs"
 
 [dependencies]
 rinse-core.workspace = true
-rinse-macos.workspace = true
-rinse-ai.workspace = true
+rinse-engine.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+unicode-width.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+rinse-testkit.workspace = true
 
 [lints]
 workspace = true

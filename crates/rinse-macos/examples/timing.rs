@@ -16,6 +16,12 @@
 //! 注意：`PortableWalker` 每个条目一次 `lstat`，在几十万文件的目录上会明显慢于快实现，
 //! 这正是它只作为 oracle / `--walker portable` 的原因。
 
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "诊断程序的产出就是打印到终端的对照表"
+)]
+
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -45,7 +51,7 @@ fn main() {
     );
 
     let started = Instant::now();
-    let fast = run("fast", &FastWalker::default(), &root, &opts);
+    let fast = run("fast", &FastWalker, &root, &opts);
     let fast_wall = started.elapsed();
 
     if fast_only {
