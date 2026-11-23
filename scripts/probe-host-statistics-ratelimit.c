@@ -1,12 +1,19 @@
 // 探针：host_statistics(HOST_CPU_LOAD_INFO) 在同一秒内被多次调用时，内核是否返回缓存数据。
 //
-// 构建与运行：
+// 构建：
 //   clang -O1 -Wno-deprecated-declarations -o /tmp/ratelimit scripts/probe-host-statistics-ratelimit.c
-//   /tmp/ratelimit 12 300    # 先连续调用 12 次，睡 300 ms，再读一次
-//   /tmp/ratelimit 1 300     # 对照：只调用 1 次
 //
-// 若「睡过之后的增量」为 0，说明最后那次拿到的是缓存。结论记在
-// crates/rinse-macos/src/cpu.rs 的模块文档里。
+// 用法：ratelimit <burst> <gap_ms>
+//   先连续调用 burst 次，睡 gap_ms，再读一次，打印「睡过之后的 tick 增量」。
+//   正常应约等于 核数 × gap_ms / 10；为 0 说明最后那次拿到的是缓存。
+//
+// 三组对照：
+//   /tmp/ratelimit 1 300      # 单次调用：增量通常接近预期
+//   /tmp/ratelimit 12 300     # 自己先打满配额：增量多为 0
+//   # 另一个进程不停调用时，本进程的单次调用也会读到缓存（配额全系统共用）：
+//   (for i in $(seq 400); do /tmp/ratelimit 20 5 >/dev/null; done) & /tmp/ratelimit 1 300
+//
+// 结论记在 crates/rinse-macos/src/cpu.rs 的模块文档里。
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <stdint.h>

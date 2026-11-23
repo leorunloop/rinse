@@ -31,12 +31,12 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # sandbox-exec 会直接失败（"sandbox_apply: Operation not permitted"），
 # 表现为 "SwiftUIMacros.StateMacro could not be found / malformed response"。
 # 关掉编译器自己的插件沙箱即可；构建输入都是仓库内源码，风险可控。
-# shellcheck disable=SC2086
+# shellcheck disable=SC2046
 swiftc -O -parse-as-library -disable-sandbox \
     -target "$TARGET" \
     -import-objc-header "$ROOT/apps/macos/Bridging.h" \
     -Xcc -fmodules-cache-path="$BUILD_ROOT/clang-modules" \
-    "$SOURCES"/*.swift \
+    $(find "$SOURCES" -name '*.swift' | sort) \
     "$ROOT/target/release/librinse_ffi.a" \
     -o "$APP/Contents/MacOS/Rinse"
 

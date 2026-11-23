@@ -5,12 +5,14 @@ import SwiftUI
 struct RinseApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
-    /// 默认窗口高度：右侧多了一行 CPU 读数，比原来的 780 高约 80pt，候选表才能完整显示
-    /// 5 行以上。小屏上不超过可见高度（visibleFrame 已排除菜单栏与 Dock，再留标题栏余量）。
+    /// 默认窗口高度：让候选表在默认尺寸下至少露出 5 行。
+    ///
+    /// 小屏上不超过可见高度（`visibleFrame` 已排除菜单栏与 Dock，再留出标题栏的余量）。
     private static var defaultWindowHeight: CGFloat {
         let preferred: CGFloat = 860
+        let titleBarAllowance: CGFloat = 60
         guard let screen = NSScreen.main else { return preferred }
-        return min(preferred, screen.visibleFrame.height - 60)
+        return min(preferred, screen.visibleFrame.height - titleBarAllowance)
     }
 
     var body: some Scene {
