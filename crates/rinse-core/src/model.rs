@@ -1,6 +1,6 @@
 //! 领域模型：`Plan` 这份 JSON 契约及其共用枚举的唯一定义处。
 //!
-//! JSON 键一律英文 + snake_case；字段的增删改规则见 `docs/report-schema.md` §7。
+//! JSON 键一律英文 + snake_case；字段的增删改规则见 `docs/架构设计/004-数据契约.md` §7。
 
 use std::fmt;
 use std::path::PathBuf;

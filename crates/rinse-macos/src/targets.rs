@@ -1,6 +1,6 @@
 //! M1 的硬编码扫描目标表：11 个 id，按真实存在的路径展开为若干 `TargetSpec`。
 //!
-//! 规则（见 `docs/scan-targets.md`）：
+//! 规则（见 `docs/架构设计/003-扫描目标.md`）：
 //! - 不读配置、不接受用户自定义路径、不做通配符匹配；
 //! - 路径不存在是正常情况（walker 返回空 `WalkSummary`），不报错、不影响其他目标；
 //! - 同一个 id 可以展开成多条 spec（`pkg-manager-caches` 3 条、`app-support-caches` N 条）。

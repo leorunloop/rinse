@@ -2,11 +2,11 @@
 //!
 //! 为什么需要它：`statfs` 的 `f_bavail` 只回答「现在真能写进去多少」，
 //! 而 Finder 显示的是把可清除空间也算进来的数字。macOS 的 `volumeAvailableCapacityForImportantUsage`
-//! 就是后者；两者之差是可清除空间（口径与对账见 `docs/phase1-system-scan-analysis.md` §2.4）。
+//! 就是后者；两者之差是可清除空间（口径与对账见 `docs/调研分析/001-系统读数口径分析.md` §2.4）。
 //!
 //! 这里直接声明用到的几个 CoreFoundation C 函数，没有用绑定 crate：`core-foundation-sys`
 //! 没有导出这个资源键和 `CFURLCopyResourcePropertyForKey`，`objc2-core-foundation` 导出了，
-//! 但为这一处查询要多带五个依赖（评估记录见 `docs/dependencies.md`）。
+//! 但为这一处查询要多带五个依赖（评估记录见 `docs/工程规范/002-依赖与自研记录.md`）。
 //! 唯一需要 ObjC runtime 的地方是 autorelease pool——`CFURLCopyResourcePropertyForKey`
 //! 内部会创建临时对象，1 Hz 轮询必须给它们一个池子，否则会缓慢泄漏。
 

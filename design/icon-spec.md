@@ -1,7 +1,7 @@
 # 图标规格（A 纸 / B 墨）
 
 > 状态：**规格定稿，图像未产出**。M3 才交付图标文件；`design/` 目录目前只有本文件。
-> 两版描述直接来自命名会话原文（[docs/session-naming-transcript.md](../docs/session-naming-transcript.md) §五）。
+> 两版描述直接来自命名会话原文（[docs/归档/001-产品命名会话记录.md](../docs/归档/001-产品命名会话记录.md) §五）。
 
 ## 1. 方向（来自命名会话原文）
 

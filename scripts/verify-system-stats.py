@@ -15,7 +15,7 @@
 两侧采样必然错开 1–2 秒。所以先拍一份系统快照，再跑 Rust，再拍一份；只要我们的数字落在
 「前后快照区间 ± 容差」内就算一致——这比拿两个不同瞬间硬减更诚实。
 
-口径依据见 docs/phase1-system-scan-analysis.md，对账记录见 docs/phase1-stats-verification.md。
+口径依据见 docs/调研分析/001-系统读数口径分析.md，对账记录见 docs/调研分析/002-系统读数对账记录.md。
 """
 
 from __future__ import annotations

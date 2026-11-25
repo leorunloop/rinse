@@ -3,7 +3,7 @@
 //! 数据由 `rinse-macos` 采集（页计数、tick 计数、`statfs` 字段），结构定义与百分比换算
 //! 全部在这里完成，因此 CLI、FFI、SwiftUI 共用同一份契约，并且可以在任何平台上单测。
 //!
-//! 口径见 [`docs/phase1-system-scan-analysis.md`](../../../docs/phase1-system-scan-analysis.md)：
+//! 口径见 [`docs/调研分析/001-系统读数口径分析.md`](../../../docs/调研分析/001-系统读数口径分析.md)：
 //!
 //! - **CPU**：`host_statistics(HOST_CPU_LOAD_INFO)` 的累计 tick 差分；
 //! - **内存**：活动监视器口径 `已用 = App + 联动 + 被压缩`，压力取内核等级；

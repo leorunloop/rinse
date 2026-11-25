@@ -54,7 +54,7 @@ cargo run -q -p rinse-macos --example system-stats   # 人读版：每个数字 
 python3 scripts/verify-system-stats.py               # 自动对账 vm_stat / df / diskutil（超差退出码非 0）
 ```
 
-口径、实测差值与容差见 `docs/phase1-stats-verification.md`。
+口径、实测差值与容差见 `docs/调研分析/002-系统读数对账记录.md`。
 
 ## 目录结构
 
@@ -92,8 +92,8 @@ python3 scripts/verify-system-stats.py               # 自动对账 vm_stat / df
 
 ## 状态采集口径
 
-字段含义与换算公式以 `docs/report-schema.md` §3 为准，依据与对账记录见
-`docs/phase1-system-scan-analysis.md`、`docs/phase1-stats-verification.md`。这里只列数据从哪来：
+字段含义与换算公式以 `docs/架构设计/004-数据契约.md` §3 为准，依据与对账记录见
+`docs/调研分析/001-系统读数口径分析.md`、`docs/调研分析/002-系统读数对账记录.md`。这里只列数据从哪来：
 
 - **磁盘**：`statfs("/")` 给总量与真实可写量，CoreFoundation 的 important-usage 给含可清除空间的可用量；
 - **内存**：`host_statistics64(HOST_VM_INFO64)` 的页计数 × 页大小，分成 App / 联动 / 被压缩 / 文件缓存；

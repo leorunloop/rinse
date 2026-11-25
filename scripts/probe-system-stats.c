@@ -1,7 +1,7 @@
 /*
  * scripts/probe-system-stats.c — 系统读数口径对账探针（只读）。
  *
- * 用途：为 docs/phase1-system-scan-analysis.md 提供可复现证据——
+ * 用途：为 docs/调研分析/001-系统读数口径分析.md 提供可复现证据——
  *   - CPU 用 host_statistics(HOST_CPU_LOAD_INFO) 的 tick 差分（kern.cp_time 在 macOS 27 已不存在）
  *   - 内存用 host_statistics64(HOST_VM_INFO64) 的页计数，对照活动监视器的 App/联动/被压缩
  *   - 存储用 statfs 的 f_bfree / f_bavail，并打印四种「可用」口径

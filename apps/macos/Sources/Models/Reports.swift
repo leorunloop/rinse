@@ -2,7 +2,7 @@ import Foundation
 
 // 与 `rinse-core` 的 JSON 契约（schema_version = 2）一一对应。
 // 解码时用 `.convertFromSnakeCase`，所以这里只写驼峰字段名。字段含义以
-// docs/report-schema.md 为准，这里只注明 Swift 侧需要知道的口径。
+// docs/架构设计/004-数据契约.md 为准，这里只注明 Swift 侧需要知道的口径。
 
 // MARK: - 系统状态
 

@@ -8,7 +8,7 @@ Rinse 是一个用 Rust 写的 macOS 清理工具。**M1 做的一件事：把�
 （见 [apps/macos/](apps/macos/README.md)）。
 
 M1 已完成。产品名、面板语义、11 个扫描目标、JSON schema 与实现一致，契约文档见 [docs/](docs/)；
-写代码前先读 [docs/engineering-standards.md](docs/engineering-standards.md)。
+写代码前先读 [docs/工程规范/001-工程规范.md](docs/工程规范/001-工程规范.md)。
 
 ## 为什么叫 Rinse
 
@@ -51,7 +51,7 @@ M1 **明确没有**：`apply` 子命令、`Trash` 写入、配置持久化、`ri
 M1 不需要 Xcode 工程，也不需要 Swift 编译器。
 
 ```bash
-# 一眼状态：磁盘 / 内存 / FDA（数值口径见 docs/report-schema.md §3）
+# 一眼状态：磁盘 / 内存 / FDA（数值口径见 docs/架构设计/004-数据契约.md §3）
 cargo run -p rinse-cli -- status
 cargo run -p rinse-cli -- status --json
 
@@ -114,7 +114,7 @@ scripts/dev.sh   # 格式、clippy、测试、依赖准入、规范检查；CI �
 根 `Cargo.toml` 是 workspace 清单，`members = ["crates/*"]`，所有 crate 继承 `publish = false`：
 crates.io 上的 `rinse` 已被占用，且本项目是闭源应用，不走 crate 发布。
 
-## 安全性摘要（完整版见 [docs/safety-model.md](docs/safety-model.md)）
+## 安全性摘要（完整版见 [docs/架构设计/002-安全模型.md](docs/架构设计/002-安全模型.md)）
 
 - **只在 `$HOME` 内动作**：运行时判定只有一条——路径必须落在 `$HOME` 下；`$HOME` 自身还要通过
   `is_sane_home`（拒绝 `/`、`/System`、`/Library` 等危险根）。13 项禁止根清单只用于拒绝危险 home 与
@@ -158,14 +158,14 @@ name/type/size/linkcount/mtime，配合 rayon 按子目录并行下探。工程�
 
 | 文档 | 内容 |
 |---|---|
-| [docs/engineering-standards.md](docs/engineering-standards.md) | 工程规范：分层、规模、复用、三方库、命名、注释，以及每条由谁把关 |
-| [docs/dependencies.md](docs/dependencies.md) | 在用的三方库，以及每处自研的评估记录 |
-| [docs/architecture.md](docs/architecture.md) | crate 依赖图、Scan→Plan→Execute 数据流、walker 抽象、`getattrlistbulk` 实测属性布局、性能预算与实测、FFI 边界 |
-| [docs/safety-model.md](docs/safety-model.md) | 允许域、符号链接/硬链接/跨设备规则、风险分级、FDA 降级、禁止路径 |
-| [docs/scan-targets.md](docs/scan-targets.md) | 11 个扫描目标的 id/路径/kind/risk/面板，以及明确不碰的路径 |
-| [docs/report-schema.md](docs/report-schema.md) | status / plan / uninstall / memory 四份 JSON 契约与 `schema_version=2` 兼容承诺 |
-| [docs/roadmap.md](docs/roadmap.md) | M1→M4 范围、退出条件、已定决策（分发、签名、架构、发布） |
-| [docs/session-naming-transcript.md](docs/session-naming-transcript.md) | 命名阶段完整会话存档（Rinse 定案原始记录，只读） |
+| [docs/工程规范/001-工程规范.md](docs/工程规范/001-工程规范.md) | 工程规范：分层、规模、复用、三方库、命名、注释，以及每条由谁把关 |
+| [docs/工程规范/002-依赖与自研记录.md](docs/工程规范/002-依赖与自研记录.md) | 在用的三方库，以及每处自研的评估记录 |
+| [docs/架构设计/001-总体架构.md](docs/架构设计/001-总体架构.md) | crate 依赖图、Scan→Plan→Execute 数据流、walker 抽象、`getattrlistbulk` 实测属性布局、性能预算与实测、FFI 边界 |
+| [docs/架构设计/002-安全模型.md](docs/架构设计/002-安全模型.md) | 允许域、符号链接/硬链接/跨设备规则、风险分级、FDA 降级、禁止路径 |
+| [docs/架构设计/003-扫描目标.md](docs/架构设计/003-扫描目标.md) | 11 个扫描目标的 id/路径/kind/risk/面板，以及明确不碰的路径 |
+| [docs/架构设计/004-数据契约.md](docs/架构设计/004-数据契约.md) | status / plan / uninstall / memory 四份 JSON 契约与 `schema_version=2` 兼容承诺 |
+| [docs/规划/001-路线图.md](docs/规划/001-路线图.md) | M1→M4 范围、退出条件、已定决策（分发、签名、架构、发布） |
+| [docs/归档/001-产品命名会话记录.md](docs/归档/001-产品命名会话记录.md) | 命名阶段完整会话存档（Rinse 定案原始记录，只读） |
 
 ## 路线图
 
@@ -178,7 +178,7 @@ name/type/size/linkcount/mtime，配合 rayon 按子目录并行下探。工程�
 
 已定决策：不进入 Mac App Store（App Sandbox 与「扫描其他应用缓存」直接冲突）；当前机器**无代码签名证书**
 （`security find-identity -v -p codesigning` 返回 0 个有效身份）；M1 只构建 aarch64；全部 crate `publish = false`。
-细节与理由见 [docs/roadmap.md](docs/roadmap.md)。
+细节与理由见 [docs/规划/001-路线图.md](docs/规划/001-路线图.md)。
 
 ## 事实基线
 

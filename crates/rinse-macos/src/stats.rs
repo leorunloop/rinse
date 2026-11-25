@@ -1,7 +1,7 @@
 //! 系统读数采集：内存（`host_statistics64` 页计数 + 内核压力等级）、磁盘（`statfs` +
 //! CoreFoundation 的 important-usage 可用量）、swap（`sysctl`）、FDA 探测。CPU 在 [`crate::cpu`]。
 //!
-//! 口径见 `docs/phase1-system-scan-analysis.md`；所有百分比换算都在
+//! 口径见 `docs/调研分析/001-系统读数口径分析.md`；所有百分比换算都在
 //! `rinse-core` 的纯函数里，这里只负责把系统给的**原始计数**变成字节数。
 //!
 //! 全部只读：这里没有任何写盘、杀进程或改配置的动作。

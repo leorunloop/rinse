@@ -51,7 +51,7 @@ pub trait DispatchPolicy {
 ///
 /// 另：内核压力等级为 `warning` / `critical` 时追加「排水建议」。
 /// 压力只看内核等级，不用内存空闲率或 swap 占比推导
-/// （见 `docs/phase1-system-scan-analysis.md` §D2）。
+/// （见 `docs/调研分析/001-系统读数口径分析.md` §D2）。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct HeuristicPolicy;
 

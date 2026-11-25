@@ -84,7 +84,7 @@ pub const fn chosen_by_label(chosen_by: ChosenBy) -> &'static str {
 /// 可回收空间的表述。
 ///
 /// 只要扫描不完整——时间预算用尽（`partial`）**或**有目录读不到（`unreadable_dirs > 0`）——
-/// 这个数字就只是下界，必须写成「至少」并说明原因（规则见 `docs/safety-model.md` §5）。
+/// 这个数字就只是下界，必须写成「至少」并说明原因（规则见 `docs/架构设计/002-安全模型.md` §5）。
 /// 没有完全磁盘访问时这条最常触发。
 pub fn reclaimable_summary(plan: &Plan) -> String {
     let unreadable = plan.scan.unreadable_dirs;
