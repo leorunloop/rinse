@@ -1,0 +1,31 @@
+# 依赖准入：许可证、已知漏洞、来源、重复版本。
+# 运行：cargo deny check（scripts/dev.sh 与 CI 都会跑）；规则见 docs/engineering-standards.md。
+
+[graph]
+# 只发布 macOS 版本，其他平台的可选依赖不参与检查。
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+
+[advisories]
+# 默认：有已知漏洞或已撤回（yanked）的版本即失败；无人维护的 crate 也算。
+unmaintained = "all"
+
+[licenses]
+# 闭源分发可以接受的宽松许可证。出现清单之外的许可证时，先评估再加，不要顺手放行。
+allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
+confidence-threshold = 0.9
+
+[licenses.private]
+# 本 workspace 的 crate 不发布（publish = false），不需要声明许可证。
+ignore = true
+
+[bans]
+# 同一个 crate 出现多个版本：先警告，不阻断（传递依赖升级不同步时很常见）。
+multiple-versions = "warn"
+wildcards = "deny"
+# workspace 内部的 path 依赖不带版本号，属于正常写法。
+allow-wildcard-paths = true
+
+[sources]
+# 只允许 crates.io：不接受 git 依赖与其他 registry。
+unknown-registry = "deny"
+unknown-git = "deny"

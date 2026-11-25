@@ -26,18 +26,19 @@ open apps/macos/build/Rinse.app
 
 ```
 apps/macos/
-├── Bridging.h            # 只 include ../../crates/rinse-ffi/include/rinse.h
-├── Resources/Info.plist  # bundle id io.rinse.app，LSMinimumSystemVersion 14.0
-├── Sources/
-│   ├── RinseApp.swift    # @main App + AppDelegate（激活为前台普通应用）
-│   ├── Theme.swift       # 设计系统：调色板 / 字号阶梯 / 间距 / 圆角 / 复用组件
-│   ├── Models.swift      # 与 JSON 契约一一对应的 Decodable 模型 + RinsePanel
-│   ├── RinseBridge.swift # 唯一接触裸指针的地方（sample/status/scan + 所有权释放）
-│   ├── AppModel.swift    # 状态机 + 1 Hz 读数采样（串行队列 / 可见性 / 睡眠暂停）
-│   ├── DashboardView.swift # 顶栏、指标区、控制条、面板选择器、按钮样式
-│   └── ResultsView.swift # 结果表 + 空/加载/错误三态
-└── build/Rinse.app       # 构建产物（gitignore）
+├── Bridging.h               # 只 include ../../crates/rinse-ffi/include/rinse.h
+├── Resources/Info.plist
+└── Sources/
+    ├── App/                 # RinseApp（入口）、AppModel（界面状态 + 1 Hz 采样）
+    ├── Bridge/              # RinseBridge：唯一接触裸指针的地方
+    ├── Models/              # 与 JSON 契约对应的类型与枚举
+    ├── DesignSystem/        # Theme（设计令牌）、通用组件、按钮样式、DisplayFormat
+    └── Features/
+        ├── Dashboard/       # RootView、HeaderBar、ReclaimableCard、ReadoutsPanel、ControlBar
+        └── Results/         # ResultsPanel、FindingRow
 ```
+
+格式由仓库根的 `.swift-format` 约束（`swift format lint --strict`，`scripts/check-standards.sh` 会跑）。
 
 ## 调用的 FFI
 
@@ -54,9 +55,9 @@ void     rinse_string_free(char *s);
   swap 只报字节（总量动态增长，百分比没有可比性）；
 - CPU 只从 `rinse_sample_json` 取：第一次调用 `cpu` 是 `null`（没有 tick 基准，不能编造 0%），之后每次返回
   「距上次调用」窗口内的使用率；`rinse_status_json` 是瞬时读数、`cpu` 恒为 `null`，不拿它做 CPU；
-- 返回值由 Rust 分配，Swift 侧统一用 `rinse_string_free` 释放（`RinseBridge.take`）；
+- 返回值由 Rust 分配，Swift 侧统一用 `rinse_string_free` 释放（`RinseBridge` 内部统一处理）；
 - 扫描是同步阻塞调用，**放在后台队列**（`DispatchQueue.global(qos: .userInitiated)`），主线程只更新 UI；
-- 启动时校验 `rinse_abi_version() == 2`，不一致说明链接了旧库/旧头文件（界面直接报错，不假装能读）。
+- 启动时校验 `rinse_abi_version()` 等于头文件里的 `RINSE_ABI_VERSION`，不一致说明链接了旧库/旧头文件（界面直接报错，不假装能读）。
 
 ## 设计系统
 

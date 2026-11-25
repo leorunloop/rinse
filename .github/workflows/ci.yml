@@ -17,7 +17,7 @@ env:
 
 jobs:
   check:
-    name: fmt / clippy / test
+    name: fmt / clippy / test / standards / app
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -36,3 +36,17 @@ jobs:
 
       - name: cargo test --workspace
         run: cargo test --workspace
+
+      # 头文件一致性检查需要 cbindgen；没有它 check-standards.sh 会跳过那一项。
+      - name: Install cbindgen and cargo-deny
+        run: cargo install cbindgen cargo-deny --locked
+
+      - name: cargo deny check
+        run: cargo deny check
+
+      - name: scripts/check-standards.sh
+        run: scripts/check-standards.sh
+
+      # 桌面端没有单元测试，至少保证它能和当前的 Rust 库一起编译、链接。
+      - name: scripts/build-macos-app.sh
+        run: scripts/build-macos-app.sh

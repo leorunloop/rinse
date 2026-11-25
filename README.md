@@ -4,11 +4,11 @@
 > Uninstalling isn't cleaning. Rinse is.
 
 Rinse 是一个用 Rust 写的 macOS 清理工具。**M1 做的一件事：把「哪里占了空间、能回收多少」看清楚。**
-只读扫描、计划可预览、全程不写盘——没有 `apply`，没有守护进程，没有 UI。
+只读扫描、计划可预览、全程不写盘——没有 `apply`，没有守护进程。命令行之外有一个只读的桌面端
+（见 [apps/macos/](apps/macos/README.md)）。
 
-**M1 已于 2026-11-20 集成完成**：`cargo test --workspace` **93 通过**（core 40 / macos 19 / ai 10 /
-ffi 9 / cli 15），`cargo fmt --all -- --check` 与 `cargo clippy --workspace --all-targets -- -D warnings`
-干净，端到端 27 项验收通过。产品名、面板语义、11 个扫描目标、JSON schema 与实现一致，契约文档见 [docs/](docs/)。
+M1 已完成。产品名、面板语义、11 个扫描目标、JSON schema 与实现一致，契约文档见 [docs/](docs/)；
+写代码前先读 [docs/engineering-standards.md](docs/engineering-standards.md)。
 
 ## 为什么叫 Rinse
 
@@ -42,7 +42,7 @@ M1 的子命令，全部零写盘：
 | `rinse spin` | 读取 `.app` 的 `Info.plist`，列出 **8 类**残留位置（全部在 `$HOME` 内）的存在性与大小 | 否 |
 | `rinse drain` | 内存与 swap 报告 | 否（不执行释放） |
 
-M1 **明确没有**：`apply` 子命令、`Trash` 写入、配置持久化、`rinsed` 守护进程、SwiftUI 界面、任何 AI 模型调用
+M1 **明确没有**：`apply` 子命令、`Trash` 写入、配置持久化、`rinsed` 守护进程、任何 AI 模型调用
 （`rinse-ai` 是规则，不是模型）。
 
 ## 快速开始
@@ -79,15 +79,13 @@ scripts/build-macos-app.sh          # Rust 静态库 + SwiftUI + Rinse.app + ad-
 open apps/macos/build/Rinse.app     # 见 apps/macos/README.md
 ```
 
-构建与本地检查（与 CI 同一组命令，见 [scripts/dev.sh](scripts/dev.sh)）：
+构建与本地检查：
 
 ```bash
 cargo build --release -p rinse-cli
 ./target/release/rinse status
 
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace   # 95 通过：core 40 / macos 21 / ai 10 / ffi 9 / cli 15
+scripts/dev.sh   # 格式、clippy、测试、依赖准入、规范检查；CI 跑的是同一组命令
 ```
 
 退出码：`0` 成功；`2` 参数非法（clap，例如 `--panel urgent`）；其余错误 `1`（stderr 一行 `rinse: ...`）。
@@ -100,14 +98,18 @@ cargo test --workspace   # 95 通过：core 40 / macos 21 / ai 10 / ffi 9 / cli 
 | [crates/rinse-core/](crates/rinse-core/) | 纯逻辑：数据模型、walker trait、允许域校验、扫描器、计划器、operations 映射、JSON 报告类型。`#![forbid(unsafe_code)]` |
 | [crates/rinse-macos/](crates/rinse-macos/) | 平台层：`getattrlistbulk` 快遍历、walkdir 便携遍历、11 个扫描目标表、`statfs`/`host_statistics64` 状态、`.app` 解析、8 类残留候选（crate 内的 [README](crates/rinse-macos/README.md) 有属性区布局与实测表） |
 | [crates/rinse-ai/](crates/rinse-ai/) | 面板裁定：`DispatchPolicy` 规则（磁盘可用率、内核内存压力 → 面板/阈值/理由），不执行动作 |
-| [crates/rinse-ffi/](crates/rinse-ffi/) | C ABI（ABI 2）：`rinse_abi_version` / `rinse_scan_json` / `rinse_status_json` / `rinse_sample_json` / `rinse_string_free`，给 M3 SwiftUI 壳用 |
+| [crates/rinse-engine/](crates/rinse-engine/) | 用例层：把平台采集、选档规则与核心逻辑串成完整用例；命令行与 C ABI 共用，行为只有一份实现 |
+| [crates/rinse-ffi/](crates/rinse-ffi/) | C ABI（ABI 2）：`rinse_abi_version` / `rinse_scan_json` / `rinse_status_json` / `rinse_sample_json` / `rinse_string_free`，给桌面端用；头文件由 cbindgen 生成 |
 | [crates/rinse-cli/](crates/rinse-cli/) | 二进制 `rinse`：五个子命令、中文人类输出、英文键 JSON |
+| [crates/rinse-testkit/](crates/rinse-testkit/) | 测试夹具：在临时目录里搭一个假的 `$HOME` |
 | [apps/macos/](apps/macos/README.md) | **已可运行**的 SwiftUI 桌面端（看板 + 面板选档 + 只读结果表），`scripts/build-macos-app.sh` 直接出 `.app` |
 | [docs/](docs/) | 架构、安全模型、扫描目标、JSON 契约、路线图、命名会话存档 |
 | [design/icon-spec.md](design/icon-spec.md) | 图标规格（A 纸 / B 墨），M3 交付 |
-| [scripts/dev.sh](scripts/dev.sh) | 本地检查：fmt --check、clippy -D warnings、全量测试 |
+| [scripts/dev.sh](scripts/dev.sh) | 本地检查：格式、clippy、测试、依赖准入、规范检查 |
+| [scripts/check-standards.sh](scripts/check-standards.sh) | 编译器管不到的规范项：文件规模、只读、分层、头文件一致性、Swift 格式 |
+| [scripts/gen-ffi-header.sh](scripts/gen-ffi-header.sh) | 从 Rust 源码生成 `rinse.h` |
 | [scripts/measure-scan.sh](scripts/measure-scan.sh) | 计时跑 `scan`，打印耗时与字节数（性能回归用） |
-| [.github/workflows/ci.yml](.github/workflows/ci.yml) | macOS CI：fmt / clippy / test |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | macOS CI：`scripts/dev.sh` 的各项 + 构建桌面端 |
 
 根 `Cargo.toml` 是 workspace 清单，`members = ["crates/*"]`，所有 crate 继承 `publish = false`：
 crates.io 上的 `rinse` 已被占用，且本项目是闭源应用，不走 crate 发布。
@@ -127,8 +129,7 @@ crates.io 上的 `rinse` 已被占用，且本项目是闭源应用，不走 cra
   ≥30 天未变动才纳入；**年龄闸门只作用于 Caution 及以上**，保证 quick ⊆ standard ⊆ heavy。
 - **读不到就说读不到**：无完全磁盘访问时 `~/Library/Mail` 不可读，`status.full_disk_access` 记 `denied`，
   扫描记入 `unreadable_dirs` 并写 `warnings`（本机 quick 实测 11 个目录不可读）；`--max-seconds` 用完置
-  `partial = true`，人类输出标注「至少」。已知偏差：`unreadable_dirs > 0` 但 `partial = false` 时 CLI 仍写
-  「约」（见 [docs/safety-model.md](docs/safety-model.md) §12）。
+  `partial = true`。只要有目录读不到或扫描提前收尾，人类输出与界面都把可回收空间写成「至少约」。
 
 ## 性能
 
@@ -157,6 +158,8 @@ name/type/size/linkcount/mtime，配合 rayon 按子目录并行下探。工程�
 
 | 文档 | 内容 |
 |---|---|
+| [docs/engineering-standards.md](docs/engineering-standards.md) | 工程规范：分层、规模、复用、三方库、命名、注释，以及每条由谁把关 |
+| [docs/dependencies.md](docs/dependencies.md) | 在用的三方库，以及每处自研的评估记录 |
 | [docs/architecture.md](docs/architecture.md) | crate 依赖图、Scan→Plan→Execute 数据流、walker 抽象、`getattrlistbulk` 实测属性布局、性能预算与实测、FFI 边界 |
 | [docs/safety-model.md](docs/safety-model.md) | 允许域、符号链接/硬链接/跨设备规则、风险分级、FDA 降级、禁止路径 |
 | [docs/scan-targets.md](docs/scan-targets.md) | 11 个扫描目标的 id/路径/kind/risk/面板，以及明确不碰的路径 |
@@ -168,7 +171,7 @@ name/type/size/linkcount/mtime，配合 rayon 按子目录并行下探。工程�
 
 | 里程碑 | 范围 |
 |---|---|
-| **M1（2026-11-20 完成）** | 只读扫描闭环：`status` / `scan` / `plan` / `spin` / `drain`，JSON 契约 v2（系统读数改口径），零写盘；95 测试通过 |
+| **M1（2026-11-20 完成）** | 只读扫描闭环：`status` / `scan` / `plan` / `spin` / `drain`，JSON 契约 v2（系统读数改口径），零写盘 |
 | M2 | `rinsed` 守护进程、写路径（`Trash` 移动）、journal 与回滚、`apply`、配置持久化、AI 复核 |
 | M3（已部分交付） | SwiftUI 桌面端已可运行（看板 / 选档 / 扫描结果 / 三态），待办：图标、「叮」完成音、FDA 引导页 |
 | M4 | Developer ID 签名与公证、Sparkle 更新、通用二进制（arm64 + x86_64） |
@@ -209,5 +212,5 @@ Swift 6.4.2 / Xcode 27.2；无代码签名证书（`security find-identity -v -p
 - **压力**：直接取内核等级 `kern.memorystatus_vm_pressure_level`（`1` 正常 / `2` 偏高 / `4` 危急，
   读不到 → `unknown`），**不再**由空闲率或 swap 使用率推导；macOS 不提供压力百分比。
 - `/usr/sbin/purge` **存在**，但非 root 调用返回 `Unable to purge disk buffers: Operation not permitted`，
-  因此 `drain` 不做系统级强制释放（原任务卡写「purge 不存在」，实测修正为「存在但不可用」）。
-- **测试**：`cargo test --workspace` 93 通过。代码字段以 `crates/` 内实际源码为准。
+  因此 `drain` 不做系统级强制释放。
+- 代码字段以 `crates/` 内实际源码为准。
