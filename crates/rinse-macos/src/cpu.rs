@@ -3,7 +3,7 @@
 //! 为什么不用 `sysctl kern.cp_time`：**macOS 27 上这个 OID 已经不存在**
 //! （`sysctl: unknown oid 'kern.cp_time'`），只有 Mach 接口还能拿到 tick。
 //!
-//! 口径（见 `docs/调研分析/001-系统读数口径分析.md` §D1）：
+//! 口径：
 //! - tick 是累计值、`u32`、100 Hz/核，10 核满载约 1000 ticks/s，即 **约 49.7 天回绕一次**，
 //!   差分一律在 [`rinse_core::CpuStat::between`] 里用 `wrapping_sub` 做；
 //! - 窗口至少 [`MIN_WINDOW`]（250 ms 只有 250 ticks，量化误差 0.4%，不能用来报百分比）。

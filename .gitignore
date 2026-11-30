@@ -1,7 +1,6 @@
 /target
-/.cargo-target
 /apps/macos/build
-/.build
+.build/
 .DS_Store
 *.swp
 *.log
@@ -9,3 +8,5 @@ DerivedData/
 .swiftpm/
 xcuserdata/
 *.xcuserstate
+
+/docs

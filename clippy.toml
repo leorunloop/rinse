@@ -1,4 +1,4 @@
-# clippy 阈值，对应 docs/工程规范/001-工程规范.md 的规模规则。
+# clippy 阈值：函数的参数、语句、行数上限。
 
 # 函数参数上限（`too_many_arguments`）。
 too-many-arguments-threshold = 5

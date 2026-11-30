@@ -1,5 +1,5 @@
 # 依赖准入：许可证、已知漏洞、来源、重复版本。
-# 运行：cargo deny check（scripts/dev.sh 与 CI 都会跑）；规则见 docs/工程规范/001-工程规范.md。
+# 运行：cargo deny check（scripts/dev.sh 与 CI 都会跑）。
 
 [graph]
 # 只发布 macOS 版本，其他平台的可选依赖不参与检查。

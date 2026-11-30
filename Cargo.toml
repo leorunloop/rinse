@@ -27,7 +27,7 @@ rinse-ai = { path = "crates/rinse-ai" }
 rinse-engine = { path = "crates/rinse-engine" }
 rinse-testkit = { path = "crates/rinse-testkit" }
 
-# lint 基线，对应 docs/工程规范/001-工程规范.md；阈值在 clippy.toml。
+# lint 基线；阈值在 clippy.toml。
 # 每条都按 deny 写：本地与 CI 结果一致，不依赖 `-D warnings`。
 [workspace.lints.rust]
 # 只有 rinse-macos 与 rinse-ffi 在 crate 根显式放开。

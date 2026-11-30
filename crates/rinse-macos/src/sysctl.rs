@@ -1,6 +1,6 @@
 //! `sysctlbyname(3)` 的类型化只读封装：按名字读一个定长值。
 //!
-//! 手写而不用 `sysctl` crate 的理由见 `docs/工程规范/002-依赖与自研记录.md`：这里只读三个定长 key，
+//! 手写而不用 `sysctl` crate：这里只读三个定长 key，
 //! 而那个 crate 在长度不符时直接 `assert!`，放进 FFI 调用链等于把错误变成崩溃。
 
 use std::ffi::CStr;

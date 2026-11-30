@@ -50,8 +50,8 @@ pub trait DispatchPolicy {
 /// | 其余（15%–50%，含边界） | 标准洗 `Standard` |
 ///
 /// 另：内核压力等级为 `warning` / `critical` 时追加「排水建议」。
-/// 压力只看内核等级，不用内存空闲率或 swap 占比推导
-/// （见 `docs/调研分析/001-系统读数口径分析.md` §D2）。
+/// 压力只看内核等级，不用内存空闲率或 swap 占比推导——内核已经给出判断，
+/// 自算的百分比与它对不上，而 swap 总量是动态增长的，做分母没有可比性。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct HeuristicPolicy;
 
