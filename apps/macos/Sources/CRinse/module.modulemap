@@ -1,0 +1,5 @@
+// rinse.h 由 cbindgen 从 Rust 源码生成（scripts/gen-ffi-header.sh），这里直接引用那一份，不另存副本。
+module CRinse {
+    header "../../../../crates/rinse-ffi/include/rinse.h"
+    export *
+}

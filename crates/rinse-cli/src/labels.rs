@@ -84,7 +84,7 @@ pub const fn chosen_by_label(chosen_by: ChosenBy) -> &'static str {
 /// 可回收空间的表述。
 ///
 /// 只要扫描不完整——时间预算用尽（`partial`）**或**有目录读不到（`unreadable_dirs > 0`）——
-/// 这个数字就只是下界，必须写成「至少」并说明原因（规则见 `docs/架构设计/002-安全模型.md` §5）。
+/// 这个数字就只是下界，必须写成「至少」并说明原因；两者都为假时才写「约」。
 /// 没有完全磁盘访问时这条最常触发。
 pub fn reclaimable_summary(plan: &Plan) -> String {
     let unreadable = plan.scan.unreadable_dirs;
@@ -187,5 +187,58 @@ mod tests {
         assert_eq!(age_label(Some(1)), "1 天前");
         assert_eq!(age_label(Some(45)), "45 天前");
         assert_eq!(age_label(None), "时间未知");
+    }
+
+    /// 与桌面端共用的用例里，由本文件负责的那部分（其余见 `rinse-core` 的 `tests/wording.rs`）。
+    #[derive(serde::Deserialize)]
+    struct SharedLabels {
+        risk_labels: std::collections::HashMap<Risk, String>,
+        kind_labels: std::collections::HashMap<EntryKind, String>,
+        age: Vec<SharedAge>,
+    }
+
+    /// 一个 `age_days` 取值在三处的写法：契约里的原值、命令行、界面。
+    ///
+    /// `days` 为 `null` 时三处并不一致，这是有意的：「时间未知」是表格式一列的措辞
+    /// （`render/plan.rs` 按它定列宽），「—」是界面占位符，对应数据契约里「`null` 不是 0」
+    /// 的展示约定。两侧各断言自己那一列，任何一侧单方面改动都会让这份用例失败。
+    #[derive(serde::Deserialize)]
+    struct SharedAge {
+        days: Option<u64>,
+        cli: String,
+    }
+
+    #[test]
+    fn risk_and_kind_are_named_as_the_shared_cases_say() {
+        let shared: SharedLabels =
+            serde_json::from_str(include_str!("../../rinse-core/tests/fixtures/wording.json"))
+                .expect("共用用例必须是合法 JSON");
+
+        assert_eq!(shared.risk_labels.len(), 3, "共用用例要覆盖全部风险等级");
+        for (risk, label) in shared.risk_labels {
+            assert_eq!(risk_label(risk), label, "{risk}");
+        }
+        assert_eq!(shared.kind_labels.len(), 10, "共用用例要覆盖全部类型");
+        for (kind, label) in shared.kind_labels {
+            assert_eq!(kind_label(kind), label, "{}", kind.id());
+        }
+    }
+
+    #[test]
+    fn age_is_named_as_the_shared_cases_say() {
+        let shared: SharedLabels =
+            serde_json::from_str(include_str!("../../rinse-core/tests/fixtures/wording.json"))
+                .expect("共用用例必须是合法 JSON");
+
+        for case in &shared.age {
+            assert_eq!(age_label(case.days), case.cli, "{:?}", case.days);
+        }
+
+        // 未知年龄是唯一一处命令行与界面写法不同的取值，用例里必须有它，
+        // 否则这条差异不会被任何测试守住。
+        assert!(
+            shared.age.iter().any(|case| case.days.is_none()),
+            "共用用例要覆盖 age_days = null"
+        );
     }
 }

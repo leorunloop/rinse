@@ -12,7 +12,7 @@
 #   RINSE_MAX_SECONDS  整次扫描的总时间预算，传给 --max-seconds（默认 60）
 #   RINSE_BUDGET_S     目标耗时，用于判定（默认 25）
 #
-# 性能预算（docs/架构设计/001-总体架构.md §7）：目标 ≤25 s，硬上限 60 s。
+# 性能预算：目标 ≤25 s，硬上限 60 s。
 # 超过硬上限时脚本以退出码 1 结束；只是超过目标则退出码 0 但仍给出提示。
 # 若本次扫描因时间预算提前收尾（partial=true 且 warning 含「时间预算」），
 # 耗时会停在预算附近，脚本不把它当作全量扫描耗时参与预算判定。
@@ -88,17 +88,12 @@ if not isinstance(data, dict):
     print("JSON 顶层不是对象，无法解析扫描统计", file=sys.stderr)
     sys.exit(1)
 
-# `scan --json` 与 `plan --json` 输出同一份 Plan：统计在 data.scan；
-# 旧形状（data.stats）与顶层统计也一并兼容，方便脚本跨版本使用。
+# `scan --json` 与 `plan --json` 输出同一份 Plan，统计在 data.scan。
 stats = None
 if isinstance(data.get("scan"), dict):
     stats = data["scan"]
-elif isinstance(data.get("stats"), dict):
-    stats = data["stats"]
-elif "files" in data:
-    stats = data
 if not isinstance(stats, dict):
-    print("JSON 里找不到扫描统计（既没有 scan 也没有 stats）", file=sys.stderr)
+    print("JSON 里找不到扫描统计（顶层没有 scan 对象）", file=sys.stderr)
     sys.exit(1)
 
 
@@ -115,13 +110,23 @@ def plan_num(key):
 total_bytes = num("bytes")
 
 
+# 十进制单位：1 KB = 10^3 B，与 README、apps/macos/README.md 的口径一致。
+# 界面与人类输出不许混用 GiB。
+# 进位点与 crates/rinse-core/src/text.rs 的 `format_bytes` 一致：按一位小数会写成
+# `1000.0 KB` 时改用下一个单位，否则同一份数据在这里与 `rinse status` 的写法对不上。
+BYTES_PER_UNIT = (1, 1_000, 1_000_000, 1_000_000_000)
+UNITS = ("B", "KB", "MB", "GB")
+
+
 def human(n):
     value = float(n)
-    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
-        if value < 1024 or unit == "TiB":
-            return f"{value:.1f} {unit}"
-        value /= 1024
-    return f"{value:.1f} TiB"
+    if value < BYTES_PER_UNIT[1]:
+        return f"{int(value)} B"
+    for index in range(1, len(UNITS)):
+        unit_end = BYTES_PER_UNIT[index] * 999.95
+        if value < unit_end or index == len(UNITS) - 1:
+            return f"{value / BYTES_PER_UNIT[index]:.1f} {UNITS[index]}"
+    return f"{value / BYTES_PER_UNIT[-1]:.1f} {UNITS[-1]}"
 
 
 print(f"墙钟耗时   : {wall_s:.2f} s")

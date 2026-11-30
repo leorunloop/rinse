@@ -1,0 +1,62 @@
+{
+  "bytes": [
+    { "bytes": 0, "text": "0 B" },
+    { "bytes": 999, "text": "999 B" },
+    { "bytes": 1000, "text": "1.0 KB" },
+    { "bytes": 500000, "text": "500.0 KB" },
+    { "bytes": 999949, "text": "999.9 KB" },
+    { "bytes": 999950, "text": "1.0 MB" },
+    { "bytes": 999999, "text": "1.0 MB" },
+    { "bytes": 1000000, "text": "1.0 MB" },
+    { "bytes": 1048576, "text": "1.0 MB" },
+    { "bytes": 512000000, "text": "512.0 MB" },
+    { "bytes": 999949999, "text": "999.9 MB" },
+    { "bytes": 999950000, "text": "1.0 GB" },
+    { "bytes": 999999999, "text": "1.0 GB" },
+    { "bytes": 1000000000, "text": "1.0 GB" },
+    { "bytes": 38654705664, "text": "38.7 GB" },
+    { "bytes": 994610155520, "text": "994.6 GB" },
+    { "bytes": 2500000000000, "text": "2500.0 GB" }
+  ],
+  "percent": [
+    { "percent": 0.0, "text": "0.0%" },
+    { "percent": 61.06, "text": "61.1%" },
+    { "percent": 99.94, "text": "99.9%" },
+    { "percent": 100.0, "text": "100.0%" }
+  ],
+  "panel_labels": {
+    "quick": "快洗",
+    "standard": "标准洗",
+    "heavy": "强力洗",
+    "delicate": "轻柔洗"
+  },
+  "pressure_labels": {
+    "normal": "正常",
+    "warning": "偏高",
+    "critical": "危急",
+    "unknown": "未知"
+  },
+  "risk_labels": {
+    "safe": "安全",
+    "caution": "谨慎",
+    "high": "高风险"
+  },
+  "kind_labels": {
+    "cache": "缓存",
+    "log": "日志",
+    "saved_state": "窗口恢复状态",
+    "derived_data": "Xcode 派生数据",
+    "archive": "Xcode 归档",
+    "device_support": "真机符号缓存",
+    "trash": "废纸篓",
+    "large_file": "大文件",
+    "uninstall_residue": "卸载残留",
+    "other": "其他"
+  },
+  "age": [
+    { "days": 0, "cli": "今天", "ui": "今天" },
+    { "days": 1, "cli": "1 天前", "ui": "1 天前" },
+    { "days": 45, "cli": "45 天前", "ui": "45 天前" },
+    { "days": null, "cli": "时间未知", "ui": "—" }
+  ]
+}

@@ -8,37 +8,66 @@
 ## 怎么跑
 
 ```bash
-# 构建 Rust 静态库 + 编译 SwiftUI + 组装 Rinse.app + ad-hoc 签名
+# 构建 Rust 静态库 + SwiftPM 包 + 组装 Rinse.app + ad-hoc 签名
 scripts/build-macos-app.sh
 
 # 启动
 open apps/macos/build/Rinse.app
+
+# 跑测试（先构建 debug 的 Rust 静态库，再 swift test）
+scripts/test-macos-app.sh
 ```
 
 产物是自包含的 `.app`（`apps/macos/build/Rinse.app`，未进 git），
 二进制里静态链接了 `librinse_ffi.a`，不依赖 `target/` 或开发环境。
 
-需要：macOS 14+（当前开发机 27.2.1 / arm64）、Xcode 命令行工具（`swiftc`）。
-**不需要 `.xcodeproj`**——工程用 `scripts/build-macos-app.sh` + `swiftc` 直接构建，
-这是刻意的选择：M3 不引入 Xcode 工程文件，避免 `.pbxproj` 的合并冲突。
+需要：macOS 14+、Swift 6 工具链（Xcode 16 及以上）。
+
+这是一个 SwiftPM 包（`Package.swift`），没有 `.xcodeproj`：要用 Xcode 就直接打开 `apps/macos/` 目录。
+包链接的是 Cargo 产出的静态库（debug 配置对 `target/debug`，release 对 `target/release`），
+所以脱离脚本单独执行 `swift build` / `swift test` 之前，要先跑一次对应的 `cargo build -p rinse-ffi`。
+`scripts/build-macos-app.sh` 会对着链接器的记录核对：App 里的内核确实来自 release 那一份。
 
 ## 结构
 
+按依赖方向分成四个模块，边界由编译器把守：
+
 ```
-apps/macos/
-├── Bridging.h               # 只 include ../../crates/rinse-ffi/include/rinse.h
-├── Resources/Info.plist
-└── Sources/
-    ├── App/                 # RinseApp（入口）、AppModel（界面状态 + 1 Hz 采样）
-    ├── Bridge/              # RinseBridge：唯一接触裸指针的地方
-    ├── Models/              # 与 JSON 契约对应的类型与枚举
-    ├── DesignSystem/        # Theme（设计令牌）、通用组件、按钮样式、DisplayFormat
-    └── Features/
-        ├── Dashboard/       # RootView、HeaderBar、ReclaimableCard、ReadoutsPanel、ControlBar
-        └── Results/         # ResultsPanel、FindingRow
+RinseContract   ←  RinseBridge  ←┐
+      ↑                          Rinse（入口）
+      └────────────  RinseUI   ←─┘
 ```
 
-格式由仓库根的 `.swift-format` 约束（`swift format lint --strict`，`scripts/check-standards.sh` 会跑）。
+```
+apps/macos/
+├── Package.swift
+├── Resources/Info.plist
+├── Sources/
+│   ├── RinseContract/       # 界面与内核之间的约定：JSON 契约里的类型、解码、RinseEngine 协议。只依赖 Foundation
+│   ├── CRinse/              # rinse.h 的 Clang 模块（只有一个 modulemap，指向 cbindgen 生成的那份头文件）
+│   ├── RinseBridge/         # RustEngine：经由 C ABI 调用内核。唯一 import CRinse、唯一接触裸指针的模块
+│   ├── RinseUI/
+│   │   ├── State/           # AppModel（界面状态）、CPU 读数的滑动平均
+│   │   ├── Wording/         # 给人看的写法：数字格式、契约枚举的中文说法、由数据拼出来的说明
+│   │   ├── DesignSystem/    # Theme（设计令牌）与通用组件，一个组件一个文件
+│   │   └── Features/
+│   │       ├── Dashboard/   # RootView、HeaderBar、ReclaimableCard、ReadoutsPanel、ControlBar
+│   │       └── Results/     # ResultsPanel、FindingRow
+│   └── Rinse/               # 入口：把 RustEngine 接到 RootView 上
+└── Tests/
+    ├── RinseContractTests/  # 对着 `ContractSamples` 里的载荷示例解码；格式版本的核对；派生量的公式
+    ├── RinseBridgeTests/    # 经由真实的 C ABI 调用链接进来的 Rust 库（扫描只对着临时目录）
+    └── RinseUITests/        # 用假内核驱动 AppModel；数字与文案的写法
+```
+
+- `RinseUI` 不依赖 `RinseBridge`：界面拿不到 C 函数，只认识 `RinseEngine` 协议，测试里换成假内核；
+- 契约载荷的 `schema_version` 不是本 App 认识的那个时，整份载荷拒绝解码并说明原因
+  （`ContractCodec`）；
+- 字节、百分比与各枚举的中文说法，和命令行对着同一份用例核对：
+  `crates/rinse-core/tests/fixtures/wording.json`。
+
+格式由仓库根的 `.swift-format` 约束（`swift format lint --strict`），「只有 `RinseBridge` 可以
+`import CRinse`」也是机检项，两者都在 `scripts/check-standards.sh` 里。
 
 ## 调用的 FFI
 
@@ -55,9 +84,11 @@ void     rinse_string_free(char *s);
   swap 只报字节（总量动态增长，百分比没有可比性）；
 - CPU 只从 `rinse_sample_json` 取：第一次调用 `cpu` 是 `null`（没有 tick 基准，不能编造 0%），之后每次返回
   「距上次调用」窗口内的使用率；`rinse_status_json` 是瞬时读数、`cpu` 恒为 `null`，不拿它做 CPU；
-- 返回值由 Rust 分配，Swift 侧统一用 `rinse_string_free` 释放（`RinseBridge` 内部统一处理）；
-- 扫描是同步阻塞调用，**放在后台队列**（`DispatchQueue.global(qos: .userInitiated)`），主线程只更新 UI；
-- 启动时校验 `rinse_abi_version()` 等于头文件里的 `RINSE_ABI_VERSION`，不一致说明链接了旧库/旧头文件（界面直接报错，不假装能读）。
+- 返回值由 Rust 分配，Swift 侧统一用 `rinse_string_free` 释放（`RustEngine` 内部统一处理）；
+- 这些 C 函数会阻塞线程，`RustEngine` 把它们放到 GCD 队列上、以 `async` 函数的形式交给界面：
+  扫描在全局队列，带 CPU 的采样在一条串行队列（原因见下一节），主线程只更新界面；
+- 启动时校验 `rinse_abi_version()` 等于头文件里的 `RINSE_ABI_VERSION`，不一致说明链接了旧库/旧头文件
+  （界面直接写明原因，并且不再调用内核的任何入口）。
 
 ## 设计系统
 
@@ -68,34 +99,40 @@ void     rinse_string_free(char *s);
 |---|---|
 | 中性色阶 | `#0E1113` → `#161A1D` → `#1D2226` → `#272E33`，文字 `#E8EDF0` / `#9AA6AD` / `#667177` |
 | 强调色 | `#6FD3C7`（只用于主操作按钮、hero 数字、已入选标记） |
-| 语义色 | 谨慎 `#E0A54A`、高危/错误 `#E06A5F`（`安全` 用中性色，避免稀释强调色） |
-| 字号 | 12 / 15 / 19 / 24 / 44（前四档 1.25 比例；44 是唯一的展示级数字） |
-| 间距 | 4 / 8 / 12 / 16 / 24 / 32 / 48 |
+| 语义色 | 谨慎 `#E0A54A`、高风险/错误 `#E06A5F`（`安全` 用中性色，避免稀释强调色） |
+| 字号 | 12 / 15 / 19，外加唯一的展示级数字 44 |
+| 间距 | 2 / 4 / 8 / 12 / 16 / 24 / 32 |
 | 圆角 | 面 10、药丸 6 |
+
+取值都定义在 `Sources/RinseUI/DesignSystem/Theme.swift`，以那里为准；视图里不直接写颜色、字号、
+间距的数值。只属于某一个视图的版面尺寸（列宽、面板宽度）由那个视图自己命名成常量。
 
 层级：**可回收空间** 是唯一的大数字（一眼看到），右侧四行读数（CPU/磁盘/内存/swap）降一级，
 结果表再降一级。空态、扫描中、失败三态都单独设计过。
 
 单位：界面全部用**十进制** GB / MB / KB（1 GB = 10^9 B，一位小数），与 Finder、活动监视器、
-`rinse status` 的人类输出一致；JSON 里的字节数口径不变。总容量 `994.6 GB` 与 `926.4 GiB` 是同一个数。
+`rinse status` 的人类输出一致；JSON 里的字节数口径不变。总容量 `994.6 GB` 与 `926.3 GiB` 是同一个数。
 
 ## 实时读数（1 Hz）
 
-- 后台串行队列每 1 秒调一次 `rinse_sample_json`（解码也在后台，主线程只 `@Published` 更新）；
-  「重新读取」按钮补的那一帧也排在同一条队列上——Rust 的采样器按调用顺序配对 tick，并发调用会互相偷窗口；
+- 每 1 秒调一次 `rinse_sample_json`，调用排在一条串行队列上（解码也在后台，主线程只更新界面）——
+  Rust 的采样器按调用顺序配对 tick，并发调用会互相偷窗口；
+- 「重新读取」按钮走的是瞬时入口 `rinse_status_json`：立刻补读磁盘、内存与完全磁盘访问，
+  不碰 CPU 的采样窗口，所以连点也不会让 CPU 读数变成噪声或被清空；
 - CPU 首帧是 `null`，界面显示「—」；第二帧起才有百分比。明细行是「系统 / 用户 / 空闲」，
   `nice` 并入用户态；
-- **显示层平滑**：CPU 面板取最近 3 次采样（≈3 秒）的平均，副行标注「近 N 秒」。
-  1 秒窗口本身就会抖（实测同一负载连读 5 次可差 3 个点），活动监视器默认 5 秒更新，
-  不平滑会显得「不准」；口径没变，只是别让数字一秒跳一次。窗口不足 3 帧时按实际帧数标注；
-- 采样器在 Rust 侧丢弃 <500 ms 的窗口但保留基准，所以连点「重新读取」不会产生噪声值；
+- **显示层平滑**：CPU 面板取最近 3 次采样的平均，副行标注「近 N 秒」（N 是这几次采样实际窗口之和）。
+  1 秒窗口本身就会抖，活动监视器默认 5 秒更新，不平滑会显得「不准」；口径没变，只是别让数字一秒跳一次；
 - 窗口**完全不可见**（`NSWindow.didChangeOcclusionStateNotification`）或系统睡眠
-  （`NSWorkspace.willSleepNotification`）时停表，窗口失焦不算；恢复（可见 / `didWakeNotification`）后
+  （`NSWorkspace.willSleepNotification`）时停止采样，窗口失焦不算；恢复（可见 / `didWakeNotification`）后
   先丢弃首帧 CPU，再回到 1 Hz——避免把「暂停了多久都不确定」的窗口当成 1 秒读数。
+  「该不该刷新」由 `AppModel.isLive` 一处决定，视图只在它为真期间驱动采样任务。
 
 ## 诚实性约定
 
-- 无 FDA 或时限内没扫完时，hero 数字写成 **「至少约」** 并注明不可读目录数，不把下界当全量；
+- 无 FDA 或时限内没扫完时，hero 数字写成 **「至少约」** 并注明原因（不可读目录数、按时限提前收尾），
+  不把下界当全量；
+- 系统状态读取失败时，读数面板底部写明原因，明细行显示「读取失败」，不停在「读取中」；
 - **M1 只读**：界面明确写「只扫描与预览，不会删除任何文件」，没有任何删除按钮；
 - 内存/swap 只报告，不做「释放」承诺（macOS 没有公开的系统级释放 API）；
 - Swap 行有 ⓘ：点开说明「swap 是磁盘上的备用内存、总量按需增长、清理工具无法直接释放」，

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 构建 macOS 桌面端：Rust 静态库 + SwiftUI 壳 → Rinse.app（ad-hoc 签名，可直接跑）。
+# 构建 macOS 桌面端：Rust 静态库 + SwiftPM 包 → Rinse.app（ad-hoc 签名，可直接跑）。
 #
 # 用法：scripts/build-macos-app.sh [--run]
 #   --run  构建完立刻用 open 启动
@@ -7,45 +7,48 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-APP="$ROOT/apps/macos/build/Rinse.app"
-SOURCES="$ROOT/apps/macos/Sources"
-ARCH="$(uname -m)"
-TARGET="${ARCH}-apple-macos14.0"
+PACKAGE="$ROOT/apps/macos"
+APP="$PACKAGE/build/Rinse.app"
 
-# 所有构建中间产物都留在仓库内（.gitignore 已覆盖），不写 ~/Library/Caches。
-BUILD_ROOT="$ROOT/.build"
-mkdir -p "$BUILD_ROOT/clang-modules" "$BUILD_ROOT/tmp"
-export TMPDIR="$BUILD_ROOT/tmp"
+# 确认 App 里的 Rust 代码来自 release 的静态库，依据是链接器写出的 link map。
+#
+# debug 与 release 两份静态库可以同时存在于 target/ 下；链接命令引用了哪一份都不会报错，
+# 引用错了只会得到一个内核没有优化的 App。所以这一项不能只看「构建成功」。
+ensure_release_rust_library() {
+    local link_map="$1" rust_objects
+    # link map 里夹着符号名，不保证是合法的 UTF-8：按字节、当文本处理。
+    rust_objects="$(LC_ALL=C grep -a -F 'librinse_ffi.a(' "$link_map" || true)"
+    if [[ -z "$rust_objects" ]]; then
+        echo "link map 里没有来自 librinse_ffi.a 的目标文件：$link_map" >&2
+        return 1
+    fi
+    if LC_ALL=C grep -q -v -F '/release/librinse_ffi.a(' <<<"$rust_objects"; then
+        echo "App 链接到了不是 release 的 Rust 静态库，见 $link_map" >&2
+        return 1
+    fi
+}
 
 echo "== 1/4 构建 Rust FFI 静态库（release）=="
+# Package.swift 的 release 配置链接的就是这份产物，所以必须先于 swift build。
 cargo build --release -p rinse-ffi
 
-echo "== 2/4 编译 SwiftUI 壳（${TARGET}）=="
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-# 直接链接静态库 .a，不用 `-L ... -lrinse_ffi`：target/release 下同时有 cdylib 产物，
-# `-l` 会优先选 .dylib——它的 install_name 是构建目录绝对路径（不自包含），
-# 而且本机 ld-27106 解析该 dylib 时报 "mis-aligned LINKEDIT string pool"。
-# .app 按设计静态链接，见 apps/macos/README.md。
-# `-disable-sandbox`：Swift 宏（`@State` / `@Environment` 等）在编译期要拉起
-# swift-plugin-server，而本机构建已经在 DSH 的沙箱里，插件服务器再套一层
-# sandbox-exec 会直接失败（"sandbox_apply: Operation not permitted"），
-# 表现为 "SwiftUIMacros.StateMacro could not be found / malformed response"。
-# 关掉编译器自己的插件沙箱即可；构建输入都是仓库内源码，风险可控。
-# shellcheck disable=SC2046
-swiftc -O -parse-as-library -disable-sandbox \
-    -target "$TARGET" \
-    -import-objc-header "$ROOT/apps/macos/Bridging.h" \
-    -Xcc -fmodules-cache-path="$BUILD_ROOT/clang-modules" \
-    $(find "$SOURCES" -name '*.swift' | sort) \
-    "$ROOT/target/release/librinse_ffi.a" \
-    -o "$APP/Contents/MacOS/Rinse"
+echo "== 2/4 构建 SwiftPM 包（release）=="
+BIN_DIR="$(swift build --package-path "$PACKAGE" --configuration release --show-bin-path)"
+LINK_MAP="$BIN_DIR/Rinse.linkmap"
+swift build --package-path "$PACKAGE" --configuration release --product Rinse \
+    -Xlinker -map -Xlinker "$LINK_MAP"
+ensure_release_rust_library "$LINK_MAP"
 
 echo "== 3/4 组装 bundle =="
-cp "$ROOT/apps/macos/Resources/Info.plist" "$APP/Contents/Info.plist"
+# 每次从头组装：上一次构建留下的文件不会混进这一次的产物。
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS"
+cp "$BIN_DIR/Rinse" "$APP/Contents/MacOS/Rinse"
+cp "$PACKAGE/Resources/Info.plist" "$APP/Contents/Info.plist"
 
 echo "== 4/4 ad-hoc 签名 =="
 # 没有 Developer ID 证书时用 ad-hoc 签名，本机运行足够（分发需要 M4 的正式签名与公证）。
-codesign --force --sign - "$APP" 2>&1 | tail -2
+codesign --force --sign - "$APP"
 
 echo
 echo "完成：$APP"

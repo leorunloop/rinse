@@ -17,7 +17,7 @@ env:
 
 jobs:
   check:
-    name: fmt / clippy / test / standards / app
+    name: fmt / clippy / test / standards / app tests / app
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -47,6 +47,9 @@ jobs:
       - name: scripts/check-standards.sh
         run: scripts/check-standards.sh
 
-      # 桌面端没有单元测试，至少保证它能和当前的 Rust 库一起编译、链接。
+      - name: scripts/test-macos-app.sh
+        run: scripts/test-macos-app.sh
+
+      # 测试用的是 debug 配置；这一步保证 release 配置也能编译、链接并组装成 .app。
       - name: scripts/build-macos-app.sh
         run: scripts/build-macos-app.sh

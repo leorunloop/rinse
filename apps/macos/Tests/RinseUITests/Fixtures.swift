@@ -1,0 +1,83 @@
+@testable import RinseContract
+
+// 测试用的载荷模板：各测试只改自己关心的字段，其余保持一组平常的取值。
+
+extension StatusReport {
+    static func fixture(
+        home: String = "/Users/alice",
+        cpu: CPUStat? = nil,
+        availableBytes: UInt64 = 400,
+        fullDiskAccess: FullDiskAccess = .granted
+    ) -> StatusReport {
+        StatusReport(
+            home: home,
+            cpu: cpu,
+            disk: DiskStat(totalBytes: 1000, availableBytes: availableBytes, importantAvailableBytes: 450),
+            memory: MemoryStat(
+                totalBytes: 800,
+                appBytes: 300,
+                wiredBytes: 100,
+                compressedBytes: 50,
+                swapTotalBytes: 200,
+                swapUsedBytes: 20,
+                pressure: .normal
+            ),
+            fullDiskAccess: fullDiskAccess
+        )
+    }
+}
+
+extension CPUStat {
+    /// 一次采样；空闲由其余三态推出，四态之和恒为 100。
+    static func fixture(user: Double, system: Double = 0, nice: Double = 0, windowMs: UInt64 = 1000) -> CPUStat {
+        CPUStat(
+            userPercent: user,
+            systemPercent: system,
+            idlePercent: 100 - user - system - nice,
+            nicePercent: nice,
+            windowMs: windowMs
+        )
+    }
+}
+
+extension Finding {
+    static func fixture(id: String, path: String = "/Users/alice/Library/Caches/demo") -> Finding {
+        Finding(id: id, path: path, kind: .cache, bytes: 5_000_000, risk: .safe, ageDays: 3)
+    }
+}
+
+extension Plan {
+    static func fixture(
+        findings: [Finding] = [],
+        selectedIDs: [String] = [],
+        reclaimableBytes: UInt64 = 0,
+        scan: ScanStats = .fixture()
+    ) -> Plan {
+        Plan(
+            findings: findings,
+            selected: selectedIDs.map { SelectedItem(findingID: $0) },
+            skipped: [],
+            reclaimableBytes: reclaimableBytes,
+            dispatch: DispatchTrace(reasons: ["用户指定档位"]),
+            scan: scan
+        )
+    }
+}
+
+extension ScanStats {
+    static func fixture(
+        files: UInt64 = 12,
+        elapsedMs: UInt64 = 9,
+        walker: WalkerKind = .fast,
+        isPartial: Bool = false,
+        unreadableDirs: UInt64 = 0
+    ) -> ScanStats {
+        ScanStats(
+            files: files,
+            elapsedMs: elapsedMs,
+            walker: walker,
+            isPartial: isPartial,
+            unreadableDirs: unreadableDirs
+        )
+    }
+}

@@ -1,0 +1,91 @@
+import CRinse
+import Foundation
+import RinseContract
+
+/// Rust 内核：经由 C ABI 调用 `rinse-ffi`。整个 App 里只有这个文件接触裸指针。
+///
+/// 约定见 `crates/rinse-ffi/include/rinse.h`：跨语言只传 UTF-8 JSON；返回的字符串由 Rust 分配，
+/// 必须用 `rinse_string_free` 释放，不能 `free()`；失败只有空指针，原因由 Rust 侧写到 stderr。
+package struct RustEngine: RinseEngine {
+    /// 带 CPU 的采样一律排在这条串行队列上。
+    ///
+    /// Rust 侧的 CPU 采样器是进程内共享的，按调用顺序配对前后两次读数；并发调用会让各自的
+    /// 窗口互相错位。队列因此也是进程内共享的，不随实例走。
+    private static let sampleQueue = DispatchQueue(label: "io.rinse.engine.sample", qos: .utility)
+
+    package init() {}
+
+    package func checkCompatibility() throws {
+        let linked = rinse_abi_version()
+        let expected = UInt32(RINSE_ABI_VERSION)
+        guard linked == expected else {
+            throw BridgeError.incompatibleABI(linked: linked, expected: expected)
+        }
+    }
+
+    package func status() async throws -> StatusReport {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            try Self.take(rinse_status_json(nil), as: StatusReport.self, from: "rinse_status_json")
+        }
+    }
+
+    package func sample() async throws -> StatusReport {
+        try await Self.run(on: Self.sampleQueue) {
+            try Self.take(rinse_sample_json(nil), as: StatusReport.self, from: "rinse_sample_json")
+        }
+    }
+
+    package func scan(_ request: ScanRequest) async throws -> Plan {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            let requestJSON = String(decoding: try ContractCodec.encode(request), as: UTF8.self)
+            let response = requestJSON.withCString { rinse_scan_json($0) }
+            return try Self.take(response, as: Plan.self, from: "rinse_scan_json")
+        }
+    }
+
+    /// 在 `queue` 上执行一段阻塞的调用，把结果交回 Swift 并发。
+    ///
+    /// 这些 C 函数会阻塞线程（扫描可达数十秒），所以交给 GCD，不占用 Swift 并发的协作线程池。
+    private static func run<Value: Sendable>(
+        on queue: DispatchQueue,
+        _ work: @escaping @Sendable () throws -> Value
+    ) async throws -> Value {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                continuation.resume(with: Result { try work() })
+            }
+        }
+    }
+
+    /// 接管 Rust 交出来的堆字符串：解码成 `Payload`，并释放原指针。
+    ///
+    /// `function` 是返回这个指针的 C 函数名，只用于错误说明。
+    private static func take<Payload: Decodable>(
+        _ pointer: UnsafeMutablePointer<CChar>?,
+        as type: Payload.Type,
+        from function: String
+    ) throws -> Payload {
+        guard let pointer else { throw BridgeError.noResponse(function: function) }
+        defer { rinse_string_free(pointer) }
+        // 先拷贝成 `Data` 再解码：指针在本函数返回时就被释放。
+        let json = Data(bytes: pointer, count: strlen(pointer))
+        return try ContractCodec.decode(type, from: json)
+    }
+}
+
+/// 调用 Rust 内核失败的原因。
+package enum BridgeError: LocalizedError, Equatable {
+    /// 实际链接到的库，与编译时用的头文件不是同一个 ABI 版本。
+    case incompatibleABI(linked: UInt32, expected: UInt32)
+    /// C 函数返回了空指针。具体原因在 Rust 侧的 stderr 里，这一层拿不到。
+    case noResponse(function: String)
+
+    package var errorDescription: String? {
+        switch self {
+        case .incompatibleABI(let linked, let expected):
+            return "链接的 Rust 库 ABI 版本是 \(linked)，本 App 需要 \(expected)，请重新构建"
+        case .noResponse(let function):
+            return "\(function) 没有返回结果。原因由内核写在标准错误输出里，从终端启动本 App 可以看到"
+        }
+    }
+}
