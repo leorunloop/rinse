@@ -6,6 +6,10 @@
 
 /// 清理计划：扫描到的候选项、本档位入选了哪些、其余为什么没入选。
 package struct Plan: Decodable, Equatable, Sendable {
+    /// 本次计划最终生效的档位。
+    package let panel: PlanPanel
+    /// 计划生成时间（Unix 秒，UTC）；取不到时钟时为 0。
+    package let generatedAtUnix: UInt64
     /// 全部候选项，含未入选的。
     package let findings: [Finding]
     /// 本档位会处理的项。
@@ -119,6 +123,16 @@ package enum WalkerKind: String, LenientDecodable {
     case fast
     /// `walkdir` 参考实现。
     case portable
+    /// 本 App 不认识的取值。
+    case unknown
+}
+
+/// 计划结果里最终生效的档位（不含 `auto`；不认识的取值落到 `unknown`）。
+package enum PlanPanel: String, LenientDecodable {
+    case quick
+    case standard
+    case heavy
+    case delicate
     /// 本 App 不认识的取值。
     case unknown
 }

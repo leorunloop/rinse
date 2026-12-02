@@ -26,15 +26,112 @@ enum DisplayFormat {
     ///
     /// 不用 `ByteCountFormatter`：它的单位与小数位跟随系统区域设置，口径不固定。
     static func byteCount(_ bytes: UInt64) -> String {
-        if bytes < bytesPerKB { return "\(bytes) B" }
-        if bytes < kbRolloverBytes { return scaled(bytes, by: bytesPerKB, unit: "KB") }
-        if bytes < mbRolloverBytes { return scaled(bytes, by: bytesPerMB, unit: "MB") }
-        return scaled(bytes, by: bytesPerGB, unit: "GB")
+        let parts = byteParts(bytes)
+        return "\(parts.value) \(parts.unit)"
+    }
+
+    /// 拆出数值与单位，供主角数字和跨单位对齐的读数行分别排版。
+    ///
+    /// 与 ``byteCount(_:)`` 共用十进制 10^9 与进位边界，确保两侧展示口径完全一致。
+    static func byteParts(_ bytes: UInt64) -> (value: String, unit: String) {
+        if bytes < bytesPerKB { return ("\(bytes)", "B") }
+        if bytes < kbRolloverBytes { return (oneDecimal(Double(bytes) / Double(bytesPerKB)), "KB") }
+        if bytes < mbRolloverBytes { return (oneDecimal(Double(bytes) / Double(bytesPerMB)), "MB") }
+        return (oneDecimal(Double(bytes) / Double(bytesPerGB)), "GB")
+    }
+
+    /// 速率格式（`B/s` / `KB/s` / `MB/s` / `GB/s`）；为 `nil` 时返回 `unavailable`。
+    static func byteRate(_ bytesPerSecond: UInt64?) -> String {
+        guard let bytesPerSecond else { return unavailable }
+        return "\(byteCount(bytesPerSecond))/s"
+    }
+
+    /// 速率拆出数值与单位（`MB/s` 等）；为 `nil` 时返回 `unavailable` 与空单位。
+    static func byteRateParts(_ bytesPerSecond: UInt64?) -> (value: String, unit: String) {
+        guard let bytesPerSecond else { return (unavailable, "") }
+        let parts = byteParts(bytesPerSecond)
+        return (parts.value, "\(parts.unit)/s")
+    }
+
+    /// 系统运行时长（如 `1 天 4 时` / `20 时 04 分` / `18 分`）；为 `nil` 时返回 `unavailable`。
+    static func uptime(_ seconds: UInt64?) -> String {
+        guard let seconds else { return unavailable }
+        let totalMinutes = seconds / 60
+        let days = totalMinutes / (60 * 24)
+        let hours = (totalMinutes % (60 * 24)) / 60
+        let minutes = totalMinutes % 60
+        if days > 0 {
+            return "\(days) 天 \(hours) 时"
+        }
+        if hours > 0 {
+            return String(format: "%d 时 %02d 分", hours, minutes)
+        }
+        return "\(max(1, minutes)) 分"
+    }
+
+    /// 散热热状态中文名。
+    static func thermalLabel(_ state: ProcessInfo.ThermalState) -> String {
+        switch state {
+        case .nominal: return "正常"
+        case .fair: return "温热"
+        case .serious: return "偏烫"
+        case .critical: return "过热"
+        @unknown default: return unavailable
+        }
     }
 
     /// 百分比，一位小数。入参已经是 0–100 的百分数，不是 0–1 的比例。
     static func percent(_ value: Double) -> String {
         "\(oneDecimal(value))%"
+    }
+
+    /// 本地时钟 `HH:mm:ss`；当 `unixSeconds == 0`（取不到时钟）时返回 ``unavailable``，绝不显示 1970。
+    static func clockTime(unixSeconds: UInt64, timeZone: TimeZone = .current) -> String {
+        guard unixSeconds > 0 else { return unavailable }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let date = Date(timeIntervalSince1970: TimeInterval(unixSeconds))
+        let components = calendar.dateComponents([.hour, .minute, .second], from: date)
+        guard let hour = components.hour, let minute = components.minute, let second = components.second else {
+            return unavailable
+        }
+        return String(format: "%02d:%02d:%02d", hour, minute, second)
+    }
+
+    /// 本地时钟短格式 `HH:mm`；当 `unixSeconds == 0` 时返回 ``unavailable``。
+    static func shortClockTime(unixSeconds: UInt64, timeZone: TimeZone = .current) -> String {
+        guard unixSeconds > 0 else { return unavailable }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let date = Date(timeIntervalSince1970: TimeInterval(unixSeconds))
+        let components = calendar.dateComponents([.hour, .minute], from: date)
+        guard let hour = components.hour, let minute = components.minute else {
+            return unavailable
+        }
+        return String(format: "%02d:%02d", hour, minute)
+    }
+
+    /// 本地日期时间 `yyyy-MM-dd HH:mm:ss`；当 `unixSeconds == 0`（取不到时钟）时返回 ``unavailable``。
+    static func dateTime(unixSeconds: UInt64, timeZone: TimeZone = .current) -> String {
+        guard unixSeconds > 0 else { return unavailable }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let date = Date(timeIntervalSince1970: TimeInterval(unixSeconds))
+        let components = calendar.dateComponents(
+            [.year, .month, .day, .hour, .minute, .second],
+            from: date
+        )
+        guard
+            let year = components.year,
+            let month = components.month,
+            let day = components.day,
+            let hour = components.hour,
+            let minute = components.minute,
+            let second = components.second
+        else {
+            return unavailable
+        }
+        return String(format: "%04d-%02d-%02d %02d:%02d:%02d", year, month, day, hour, minute, second)
     }
 
     /// 一位小数，不带单位。
@@ -74,9 +171,5 @@ enum DisplayFormat {
         let relative = path.dropFirst(homePrefix.count)
         let libraryPrefix = "Library/"
         return String(relative.hasPrefix(libraryPrefix) ? relative.dropFirst(libraryPrefix.count) : relative)
-    }
-
-    private static func scaled(_ bytes: UInt64, by bytesPerUnit: UInt64, unit: String) -> String {
-        "\(oneDecimal(Double(bytes) / Double(bytesPerUnit))) \(unit)"
     }
 }

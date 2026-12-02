@@ -10,6 +10,24 @@ package struct CPUAverage: Equatable, Sendable {
     package let idlePercent: Double
     /// 这个平均值覆盖了多少秒（各次采样的实际窗口之和，至少 1）。
     package let coveredSeconds: Int
+    /// 逻辑核数；取不到时为 0（只影响展示，不影响百分比）。
+    package let cores: UInt32
+
+    package init(
+        usagePercent: Double,
+        systemPercent: Double,
+        userPercent: Double,
+        idlePercent: Double,
+        coveredSeconds: Int,
+        cores: UInt32 = 0
+    ) {
+        self.usagePercent = usagePercent
+        self.systemPercent = systemPercent
+        self.userPercent = userPercent
+        self.idlePercent = idlePercent
+        self.coveredSeconds = coveredSeconds
+        self.cores = cores
+    }
 }
 
 /// 最近几次 CPU 采样的滑动窗口。
@@ -46,7 +64,8 @@ struct CPUSampleWindow {
             systemPercent: mean(\.systemPercent),
             userPercent: min(100, mean(\.userPercent) + mean(\.nicePercent)),
             idlePercent: mean(\.idlePercent),
-            coveredSeconds: max(1, Int((coveredMilliseconds / 1000).rounded()))
+            coveredSeconds: max(1, Int((coveredMilliseconds / 1000).rounded())),
+            cores: samples.last?.cores ?? 0
         )
     }
 }

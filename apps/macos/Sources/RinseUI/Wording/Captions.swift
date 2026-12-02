@@ -1,3 +1,4 @@
+import Foundation
 import RinseContract
 
 // 界面上几句要由数据拼出来的说明。放在视图之外，是为了能单独测试措辞里的判断。
@@ -17,6 +18,66 @@ extension Plan {
         }
         if scan.isPartial {
             parts.append("扫描按时限提前收尾")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 首页轴外可回收行中数值后面的补充说明（避免重复「至少约」前缀）。
+    var reclaimableTailCaption: String {
+        guard isLowerBound else {
+            return "入选 \(DisplayFormat.groupedCount(UInt64(selected.count))) 项"
+        }
+        var parts = ["入选 \(DisplayFormat.groupedCount(UInt64(selected.count))) 项"]
+        if scan.unreadableDirs > 0 {
+            parts.append("\(DisplayFormat.groupedCount(scan.unreadableDirs)) 个目录不可读")
+        }
+        if scan.isPartial {
+            parts.append("扫描按时限提前收尾")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 上次扫描统计第一行：`HH:mm:ss · 档位 · walker · 文件数 · 耗时`。
+    func scanSummaryCaption(timeZone: TimeZone = .current) -> String {
+        [
+            DisplayFormat.clockTime(unixSeconds: generatedAtUnix, timeZone: timeZone),
+            panel.label,
+            scan.caption,
+        ].joined(separator: " · ")
+    }
+
+    /// 上次扫描统计第二行：候选、入选、跳过，以及不可读或超时截断提示。
+    var scanDetailCaption: String {
+        var parts = [
+            "\(DisplayFormat.groupedCount(UInt64(findings.count))) 个候选",
+            "入选 \(DisplayFormat.groupedCount(UInt64(selected.count)))",
+            "跳过 \(DisplayFormat.groupedCount(UInt64(skipped.count)))",
+        ]
+        if scan.unreadableDirs > 0 {
+            parts.append("\(DisplayFormat.groupedCount(scan.unreadableDirs)) 个目录不可读")
+        }
+        if scan.isPartial {
+            parts.append("扫描按时限提前收尾")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 紧凑底卡使用的单行扫描统计：`HH:mm:ss · 档位 · 文件数 · 耗时 · 候选/入选`。
+    func compactScanSummaryCaption(timeZone: TimeZone = .current) -> String {
+        let candidateCount = DisplayFormat.groupedCount(UInt64(findings.count))
+        let selectedCount = DisplayFormat.groupedCount(UInt64(selected.count))
+        var parts = [
+            DisplayFormat.clockTime(unixSeconds: generatedAtUnix, timeZone: timeZone),
+            panel.label,
+            "\(DisplayFormat.groupedCount(scan.files)) 文件",
+            DisplayFormat.seconds(milliseconds: scan.elapsedMs),
+            "\(candidateCount) 候选 / 入选 \(selectedCount)",
+        ]
+        if scan.unreadableDirs > 0 {
+            parts.append("\(DisplayFormat.groupedCount(scan.unreadableDirs)) 个目录不可读")
+        }
+        if scan.isPartial {
+            parts.append("按时限提前收尾")
         }
         return parts.joined(separator: " · ")
     }
@@ -40,16 +101,127 @@ extension DiskStat {
     var availabilityCaption: String {
         "可用率 \(DisplayFormat.percent(availablePercent)) · 其中可清除 \(DisplayFormat.byteCount(purgeableBytes))"
     }
+
+    /// 首页水位表副行摘要：`总容量 · 已用 · 可用率`。
+    var summaryCaption: String {
+        [
+            "\(DisplayFormat.byteCount(totalBytes)) 总量",
+            "已用 \(DisplayFormat.byteCount(usedBytes))",
+            "\(DisplayFormat.percent(availablePercent)) 可用",
+        ].joined(separator: " · ")
+    }
+}
+
+extension MemoryStat {
+    /// 内存压力标签，例如「压力：正常」。
+    var pressureCaption: String {
+        "压力：\(pressure.label)"
+    }
+
+    /// 内存四分解明细：`App · 联动 · 压缩 · 缓存（可回收）`。
+    var breakdownCaption: String {
+        [
+            "App \(DisplayFormat.byteCount(appBytes))",
+            "联动 \(DisplayFormat.byteCount(wiredBytes))",
+            "压缩 \(DisplayFormat.byteCount(compressedBytes))",
+            "缓存 \(DisplayFormat.byteCount(fileCacheBytes))（可回收）",
+        ].joined(separator: " · ")
+    }
 }
 
 extension CPUAverage {
-    /// CPU 读数下面的那行说明，例如「近 3 秒 · 系统 5.1 · 用户 8.8 · 空闲 86.0」。
+    /// CPU 读数下面的那行说明；`cores > 0` 时附上逻辑核数。
     var caption: String {
-        [
+        caption(cores: cores)
+    }
+
+    /// 指定逻辑核数的 CPU 明细拼装；`cores == 0` 时省略核数。
+    func caption(cores: UInt32) -> String {
+        var parts = [
             "近 \(coveredSeconds) 秒",
             "系统 \(DisplayFormat.oneDecimal(systemPercent))",
             "用户 \(DisplayFormat.oneDecimal(userPercent))",
             "空闲 \(DisplayFormat.oneDecimal(idlePercent))",
-        ].joined(separator: " · ")
+        ]
+        if cores > 0 {
+            parts.append("\(cores) 核")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+extension SystemInfo {
+    /// CPU 卡片右上角平均负载说明；任一负载缺失时返回 `nil`。
+    var loadCaption: String? {
+        guard let loadOne, let loadFive, let loadFifteen else {
+            return nil
+        }
+        let l1 = DisplayFormat.oneDecimal(loadOne)
+        let l5 = DisplayFormat.oneDecimal(loadFive)
+        let l15 = DisplayFormat.oneDecimal(loadFifteen)
+        return "负载 \(l1) / \(l5) / \(l15)"
+    }
+
+    /// 窗口底部硬件规格铭牌（处理器 · 机型 · macOS 版本）；全空时返回 `unavailable`。
+    var hardwareSummaryCaption: String {
+        let osText = osVersion.flatMap { $0.isEmpty ? nil : "macOS \($0)" }
+        let parts = [chip, model, osText]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+        return parts.isEmpty ? DisplayFormat.unavailable : parts.joined(separator: " · ")
+    }
+
+    /// 窗口底部已运行时长说明（如 `已运行 1 天 15 时`）。
+    var uptimeCaption: String {
+        guard let uptimeSeconds else {
+            return "已运行 \(DisplayFormat.unavailable)"
+        }
+        return "已运行 \(DisplayFormat.uptime(uptimeSeconds))"
+    }
+}
+
+extension PowerStat {
+    /// 电源行单行摘要（区分有/无电池、充电中、交流供电与使用电池）。
+    var summaryCaption: String {
+        guard let percent = batteryPercent else {
+            return onAc ? "交流供电" : "电池"
+        }
+        if isCharging == true {
+            return "电池 \(percent)% · 充电中"
+        }
+        return onAc ? "电池 \(percent)% · 交流供电" : "电池 \(percent)% · 使用电池"
+    }
+
+    /// 电源行悬停详情（摘要 + 健康度 + 循环次数 + 预计分钟数）。
+    var detailTooltip: String {
+        var details = [summaryCaption]
+        if let health = healthPercent {
+            details.append("健康度 \(health)%")
+        }
+        if let cycles = cycleCount {
+            details.append("循环 \(cycles) 次")
+        }
+        if let mins = timeRemainingMinutes {
+            details.append("约 \(mins) 分钟")
+        }
+        return details.joined(separator: " · ")
+    }
+}
+
+extension NetworkStat {
+    /// 网络接口开机累计收发流量悬停提示。
+    var totalsTooltip: String {
+        let rx = DisplayFormat.byteCount(totalRxBytes)
+        let tx = DisplayFormat.byteCount(totalTxBytes)
+        return "开机累计接收 \(rx) · 发送 \(tx)"
+    }
+}
+
+extension DiskIoStat {
+    /// 磁盘驱动器开机累计读写流量悬停提示。
+    var totalsTooltip: String {
+        let read = DisplayFormat.byteCount(totalReadBytes)
+        let write = DisplayFormat.byteCount(totalWriteBytes)
+        return "开机累计读取 \(read) · 写入 \(write)"
     }
 }

@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{FdaState, PressureLevel, SCHEMA_VERSION, unix_now};
+use crate::telemetry::{DiskIoStat, NetworkStat, PowerStat, ProcessEntry, SystemInfo};
 
 /// 磁盘容量。
 ///
@@ -255,6 +256,27 @@ pub struct StatusReport {
     pub memory: MemoryStat,
     /// 完全磁盘访问状态。
     pub full_disk_access: FdaState,
+    /// 硬件机型、芯片、系统版本、运行时长与平均负载。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<SystemInfo>,
+    /// 每个逻辑核心的 CPU 占用率（0–100）；未采样时为空。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cpu_cores_percent: Vec<f64>,
+    /// 网络实时吞吐与累计流量。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<NetworkStat>,
+    /// 磁盘底层读写吞吐与累计流量。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_io: Option<DiskIoStat>,
+    /// 电源与内置电池状态。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<PowerStat>,
+    /// 当前 CPU 占用最高的前若干个进程。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top_cpu_processes: Vec<ProcessEntry>,
+    /// 当前常驻内存最高的前若干个进程。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top_memory_processes: Vec<ProcessEntry>,
 }
 
 impl StatusReport {
@@ -275,6 +297,13 @@ impl StatusReport {
             disk,
             memory,
             full_disk_access,
+            system: None,
+            cpu_cores_percent: Vec::new(),
+            network: None,
+            disk_io: None,
+            power: None,
+            top_cpu_processes: Vec::new(),
+            top_memory_processes: Vec::new(),
         }
     }
 }

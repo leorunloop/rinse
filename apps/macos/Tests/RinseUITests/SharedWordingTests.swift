@@ -89,6 +89,7 @@ import Testing
         #expect(wording.panelLabels.count == PanelChoice.allCases.count - 1)
         for (wireName, label) in wording.panelLabels {
             #expect(try #require(PanelChoice(rawValue: wireName)).title == label, "\(wireName)")
+            #expect(try #require(PlanPanel(rawValue: wireName)).label == label, "\(wireName)")
         }
     }
 

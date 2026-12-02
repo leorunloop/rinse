@@ -38,6 +38,7 @@ let rustLibraryLinkerSettings: [LinkerSetting] = [
     // 静态库不带链接信息，它依赖的系统库要在这里点名。清单取自
     // `cargo rustc -p rinse-ffi --lib --crate-type staticlib -- --print native-static-libs`。
     .linkedFramework("CoreFoundation"),
+    .linkedFramework("IOKit"),
     .linkedLibrary("objc"),
     .linkedLibrary("iconv"),
 ]

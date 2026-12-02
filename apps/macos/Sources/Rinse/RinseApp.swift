@@ -6,14 +6,14 @@ import SwiftUI
 /// 程序入口：把真实的 Rust 内核接到界面上。
 @main
 struct RinseApp: App {
-    /// 默认窗口宽度。
-    private static let defaultWindowWidth: CGFloat = 1080
+    /// 默认窗口宽度：引用 `RootView.defaultWindowSize` 单一事实源。
+    private static var defaultWindowWidth: CGFloat {
+        RootView.defaultWindowSize.width
+    }
 
-    /// 默认窗口高度：让候选表在默认尺寸下至少露出 5 行。
-    ///
-    /// 小屏上不超过可见高度（`visibleFrame` 已排除菜单栏与 Dock，再留出标题栏的余量）。
+    /// 默认窗口高度：与四段分区严丝合缝，小屏上不超过可见高度。
     private static var defaultWindowHeight: CGFloat {
-        let preferred: CGFloat = 860
+        let preferred = RootView.defaultWindowSize.height
         let titleBarAllowance: CGFloat = 60
         guard let screen = NSScreen.main else { return preferred }
         return min(preferred, screen.visibleFrame.height - titleBarAllowance)
@@ -23,6 +23,7 @@ struct RinseApp: App {
     private static let isAutoscanRequested = ProcessInfo.processInfo.environment["RINSE_AUTOSCAN"] == "1"
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @AppStorage(CompletionChime.preferenceKey) private var isCompletionChimeEnabled = true
     @State private var model = AppModel(engine: RustEngine())
 
     var body: some Scene {
@@ -34,20 +35,60 @@ struct RinseApp: App {
                     }
                 }
         }
-        .windowResizability(.contentMinSize)
+        .windowStyle(.titleBar)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .windowResizability(.automatic)
         .defaultSize(width: Self.defaultWindowWidth, height: Self.defaultWindowHeight)
+        .defaultPosition(.center)
         .commands {
             // 单窗口工具，不需要「新建」。
             CommandGroup(replacing: .newItem) {}
+            CommandMenu("操作") {
+                Button("开始扫描") {
+                    Task { await model.scan() }
+                }
+                .keyboardShortcut("r", modifiers: [.command])
+                .disabled(model.scanPhase == .scanning || model.engineIncompatibilityMessage != nil)
+
+                Button("刷新系统读数") {
+                    Task { await model.refreshStatus() }
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(model.engineIncompatibilityMessage != nil)
+
+                Divider()
+
+                Toggle("扫描完成提示音", isOn: $isCompletionChimeEnabled)
+            }
         }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // 在 SwiftUI 创建 WindowGroup 之前清除历史窗口位置/平铺缓存，防止继承放大或平铺后的尺寸。
+        clearSavedWindowFrames()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        clearSavedWindowFrames()
+        for window in NSApp.windows {
+            window.setFrameAutosaveName("")
+            window.isRestorable = false
+            window.collectionBehavior.insert(.fullScreenPrimary)
+        }
+
         // 从 Finder / open 启动时确保是前台普通应用（而不是菜单栏代理）。
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func clearSavedWindowFrames() {
+        let defaults = UserDefaults.standard
+        defaults.set(false, forKey: "NSQuitAlwaysKeepsWindows")
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("NSWindow Frame ") {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

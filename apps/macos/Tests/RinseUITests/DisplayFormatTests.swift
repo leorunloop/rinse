@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import RinseUI
@@ -52,5 +53,54 @@ import Testing
 
     @Test func aTrailingSlashOnTheScanRootMakesNoDifference() {
         #expect(DisplayFormat.shortPath("/Users/alice/Library/Logs/x", home: "/Users/alice/") == "Logs/x")
+    }
+
+    @Test(arguments: [
+        (UInt64(0), "0", "B"),
+        (UInt64(999), "999", "B"),
+        (UInt64(1_000), "1.0", "KB"),
+        (UInt64(999_949), "999.9", "KB"),
+        (UInt64(999_950), "1.0", "MB"),
+        (UInt64(999_949_999), "999.9", "MB"),
+        (UInt64(999_950_000), "1.0", "GB"),
+        (UInt64(610_800_000_000), "610.8", "GB"),
+    ])
+    func bytePartsSplitValueAndUnitAtDecimalBoundaries(bytes: UInt64, expectedValue: String, expectedUnit: String) {
+        let parts = DisplayFormat.byteParts(bytes)
+        #expect(parts.value == expectedValue)
+        #expect(parts.unit == expectedUnit)
+        #expect(DisplayFormat.byteCount(bytes) == "\(expectedValue) \(expectedUnit)")
+    }
+
+    @Test func clockTimeNeverShowsEpochForZeroTimestamp() throws {
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+        #expect(DisplayFormat.clockTime(unixSeconds: 0, timeZone: utc) == "—")
+        #expect(DisplayFormat.shortClockTime(unixSeconds: 0, timeZone: utc) == "—")
+        #expect(DisplayFormat.dateTime(unixSeconds: 0, timeZone: utc) == "—")
+    }
+
+    @Test func clockTimeFormatsUnixSecondsInGivenTimeZone() throws {
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+        let plus8 = try #require(TimeZone(secondsFromGMT: 8 * 3_600))
+
+        // 1970-01-01 01:02:03 UTC -> 09:02:03 UTC+8
+        #expect(DisplayFormat.clockTime(unixSeconds: 3_723, timeZone: utc) == "01:02:03")
+        #expect(DisplayFormat.clockTime(unixSeconds: 3_723, timeZone: plus8) == "09:02:03")
+        #expect(DisplayFormat.shortClockTime(unixSeconds: 3_723, timeZone: utc) == "01:02")
+        #expect(DisplayFormat.shortClockTime(unixSeconds: 3_723, timeZone: plus8) == "09:02")
+        #expect(DisplayFormat.dateTime(unixSeconds: 86_523, timeZone: utc) == "1970-01-02 00:02:03")
+        #expect(DisplayFormat.dateTime(unixSeconds: 86_523, timeZone: plus8) == "1970-01-02 08:02:03")
+    }
+
+    @Test func byteRateAndUptimeFormatHonestValues() {
+        #expect(DisplayFormat.byteRate(nil) == "—")
+        #expect(DisplayFormat.byteRate(2_450_000) == "2.5 MB/s")
+        #expect(DisplayFormat.byteRateParts(nil) == ("—", ""))
+        #expect(DisplayFormat.byteRateParts(512_000) == ("512.0", "KB/s"))
+
+        #expect(DisplayFormat.uptime(nil) == "—")
+        #expect(DisplayFormat.uptime(180) == "3 分")
+        #expect(DisplayFormat.uptime(72_240) == "20 时 04 分")
+        #expect(DisplayFormat.uptime(90_000) == "1 天 1 时")
     }
 }

@@ -14,6 +14,7 @@ pub mod planner;
 pub mod report;
 pub mod scanner;
 pub mod scope;
+pub mod telemetry;
 pub mod text;
 pub mod traits;
 
@@ -29,4 +30,8 @@ pub use report::{
     UninstallCandidate, UninstallReport,
 };
 pub use scanner::{MAX_CHILDREN_PER_TARGET, ScanOutcome, scan};
+pub use telemetry::{
+    DiskIoStat, DiskIoTotals, NetworkStat, NetworkTotals, PowerStat, ProcessEntry, SystemInfo,
+    bytes_per_second,
+};
 pub use traits::{ChildSummary, TargetSpec, WalkError, WalkOptions, WalkSummary, Walker};

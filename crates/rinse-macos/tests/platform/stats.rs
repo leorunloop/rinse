@@ -109,3 +109,20 @@ fn per_core_usage_covers_every_core() {
         assert!((0.0..=100.0).contains(&core.busy_percent()));
     }
 }
+
+#[test]
+fn system_network_power_and_processes_collect_cleanly() {
+    let home = FixtureHome::empty();
+    let status = status_for(home.path()).expect("status 采集不应失败");
+    let sys = status.system.expect("应包含主机系统信息");
+    assert!(sys.model.is_some(), "应读到 Mac 机型");
+    assert!(sys.uptime_seconds.is_some(), "应读到开机运行时长");
+    assert!(sys.load_one.is_some(), "应读到系统平均负载");
+    assert!(status.network.is_some(), "应包含网络累计流量结构");
+    assert!(status.disk_io.is_some(), "应包含磁盘 I/O 累计结构");
+    assert!(status.power.is_some(), "应包含电源摘要");
+    assert!(
+        !status.top_memory_processes.is_empty(),
+        "应至少读到一个可访问的常驻内存进程"
+    );
+}

@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 use rinse_core::{
-    Action, ChosenBy, CpuStat, CpuTicks, DiskStat, DispatchTrace, EntryKind, FdaState, Finding,
-    MIB, MemoryReport, MemoryStat, Panel, Plan, PlanConfig, PressureLevel, Risk, ScanStats,
-    StatusReport, WalkerKind, build,
+    Action, ChosenBy, CpuStat, CpuTicks, DiskIoStat, DiskIoTotals, DiskStat, DispatchTrace,
+    EntryKind, FdaState, Finding, MIB, MemoryReport, MemoryStat, NetworkStat, NetworkTotals, Panel,
+    Plan, PlanConfig, PowerStat, PressureLevel, ProcessEntry, Risk, ScanStats, StatusReport,
+    SystemInfo, WalkerKind, build,
 };
 
 const HOME: &str = "/Users/alice";
@@ -263,4 +264,94 @@ fn memory_report_carries_honest_notes() {
     );
     let value = serde_json::to_value(&report).expect("MemoryReport 必须可序列化");
     assert_eq!(value["schema_version"], 2);
+}
+
+#[test]
+fn telemetry_deltas_compute_rates_and_reject_counter_resets() {
+    let first = NetworkStat::between(
+        None,
+        NetworkTotals {
+            rx_bytes: 1_000,
+            tx_bytes: 500,
+        },
+        0,
+    );
+    assert_eq!(first.rx_bytes_per_sec, None);
+    assert_eq!(first.tx_bytes_per_sec, None);
+    assert_eq!(first.total_rx_bytes, 1_000);
+
+    let delta = NetworkStat::between(
+        Some(NetworkTotals {
+            rx_bytes: 1_000,
+            tx_bytes: 500,
+        }),
+        NetworkTotals {
+            rx_bytes: 3_000,
+            tx_bytes: 1_500,
+        },
+        500,
+    );
+    assert_eq!(delta.rx_bytes_per_sec, Some(4_000));
+    assert_eq!(delta.tx_bytes_per_sec, Some(2_000));
+
+    let reset = DiskIoStat::between(
+        Some(DiskIoTotals {
+            read_bytes: 5_000,
+            write_bytes: 1_000,
+        }),
+        DiskIoTotals {
+            read_bytes: 200,
+            write_bytes: 2_000,
+        },
+        1_000,
+    );
+    assert_eq!(reset.read_bytes_per_sec, None);
+    assert_eq!(reset.write_bytes_per_sec, Some(1_000));
+}
+
+#[test]
+fn status_report_extended_telemetry_roundtrips() {
+    let mut report = StatusReport::new(
+        PathBuf::from(HOME),
+        None,
+        DiskStat {
+            total_bytes: 1_000,
+            available_bytes: 400,
+            important_available_bytes: 450,
+            volume: "/".to_owned(),
+        },
+        MemoryStat::default(),
+        FdaState::Granted,
+    );
+    report.system = Some(SystemInfo {
+        model: Some("Mac17,2".to_owned()),
+        chip: Some("Apple M5".to_owned()),
+        os_version: Some("27.2.1".to_owned()),
+        uptime_seconds: Some(72_000),
+        load_one: Some(2.4),
+        load_five: Some(2.1),
+        load_fifteen: Some(1.9),
+    });
+    report.cpu_cores_percent = vec![12.5, 48.0];
+    report.power = Some(PowerStat {
+        on_ac: true,
+        battery_percent: Some(80),
+        is_charging: Some(false),
+        cycle_count: Some(42),
+        health_percent: Some(98),
+        time_remaining_minutes: None,
+    });
+    report.top_memory_processes = vec![ProcessEntry {
+        pid: 100,
+        name: "WindowServer".to_owned(),
+        cpu_percent: Some(8.5),
+        memory_bytes: 512 * MIB,
+    }];
+
+    let text = serde_json::to_string(&report).expect("必须可序列化");
+    let decoded: StatusReport = serde_json::from_str(&text).expect("必须可反序列化");
+    assert_eq!(decoded.system, report.system);
+    assert_eq!(decoded.cpu_cores_percent, vec![12.5, 48.0]);
+    assert_eq!(decoded.power, report.power);
+    assert_eq!(decoded.top_memory_processes, report.top_memory_processes);
 }

@@ -1,0 +1,24 @@
+{
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:rinse}/apps/macos",
+      "name": "Debug Rinse (apps/macos)",
+      "target": "Rinse",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug Rinse (apps/macos)"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:rinse}/apps/macos",
+      "name": "Release Rinse (apps/macos)",
+      "target": "Rinse",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release Rinse (apps/macos)"
+    }
+  ]
+}

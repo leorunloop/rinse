@@ -12,11 +12,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rinse_core::{
-    CpuStat, DiskStat, FdaState, MemoryReport, MemoryStat, PressureLevel, StatusReport,
+    CpuStat, DiskIoStat, DiskStat, FdaState, MemoryReport, MemoryStat, NetworkStat, PressureLevel,
+    StatusReport,
 };
 
 use crate::volume::important_available_bytes;
-use crate::{PlatformError, cpu, sysctl};
+use crate::{PlatformError, cpu, disk_io, network, power, processes, sysctl, system_info};
 
 /// 磁盘统计用的挂载点。
 const ROOT_MOUNT: &str = "/";
@@ -46,13 +47,13 @@ fn status_report(home: &Path, cpu: Option<CpuStat>) -> Result<StatusReport, Plat
     let disk = disk_stat()?;
     let memory = memory_stat()?;
     let full_disk_access = full_disk_access(home);
-    Ok(StatusReport::new(
-        home.to_path_buf(),
-        cpu,
-        disk,
-        memory,
-        full_disk_access,
-    ))
+    let mut report = StatusReport::new(home.to_path_buf(), cpu, disk, memory, full_disk_access);
+    report.system = Some(system_info::system_info());
+    report.network = Some(NetworkStat::between(None, network::network_totals(), 0));
+    report.disk_io = Some(DiskIoStat::between(None, disk_io::disk_io_totals(), 0));
+    report.power = power::power_stat();
+    report.top_memory_processes = processes::top_memory_snapshot();
+    Ok(report)
 }
 
 /// 采集 `rinse drain` 的内存报告（不含系统级释放动作，`notes` 会说明这一点）。

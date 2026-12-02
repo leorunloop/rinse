@@ -1,35 +1,219 @@
+import AppKit
 import SwiftUI
 
-/// 主窗口：顶栏、指标区、控制条、结果区自上而下排开。
+/// 主窗口：挂载统一 A 纸全景首页，收紧紧凑窗口尺寸，并维持系统读数的实时生命周期。
 package struct RootView: View {
-    /// 右侧读数面板的宽度。
-    private static let readoutsWidth: CGFloat = 320
-    /// 窗口的最小尺寸：再小，结果表就排不下各列了。
-    private static let minimumSize = CGSize(width: 960, height: 680)
+    /// 全局统一默认窗口尺寸（供 `RinseApp` 默认场景与窗口校准共同遵循）。
+    package static let defaultWindowSize = CGSize(width: 960, height: 644)
+    private static let minimumSize = CGSize(width: 880, height: 600)
 
     private let model: AppModel
+    @State private var isFullScreen = false
 
     package init(model: AppModel) {
         self.model = model
     }
 
     package var body: some View {
-        VStack(alignment: .leading, spacing: Theme.spacing24) {
-            HeaderBar(model: model)
-            HStack(alignment: .top, spacing: Theme.spacing16) {
-                ReclaimableCard(plan: model.lastScan?.plan)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                ReadoutsPanel(model: model)
-                    .frame(width: Self.readoutsWidth)
-            }
-            ControlBar(model: model)
-            ResultsPanel(model: model)
+        OverviewView(model: model, isFullScreen: isFullScreen)
+            .frame(
+                minWidth: Self.minimumSize.width,
+                idealWidth: Self.defaultWindowSize.width,
+                maxWidth: .infinity,
+                minHeight: Self.minimumSize.height,
+                idealHeight: Self.defaultWindowSize.height,
+                maxHeight: .infinity
+            )
+            .background(Theme.background)
+            .background(
+                WindowFrameGuard(targetSize: Self.defaultWindowSize) { fullScreen in
+                    if isFullScreen != fullScreen {
+                        isFullScreen = fullScreen
+                    }
+                }
+            )
+            .tint(Theme.accent)
+            .modifier(LiveUpdateLifecycle(model: model))
+    }
+}
+
+/// 在窗口首次挂载时配置透明统一标题栏、监听当前窗口全屏状态并居中对齐目标尺寸。
+private struct WindowFrameGuard: NSViewRepresentable {
+    let targetSize: CGSize
+    let onFullScreenChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> GuardView {
+        GuardView(targetSize: targetSize, onFullScreenChange: onFullScreenChange)
+    }
+
+    func updateNSView(_ nsView: GuardView, context: Context) {}
+
+    final class GuardView: NSView {
+        private let targetSize: CGSize
+        private let onFullScreenChange: (Bool) -> Void
+        private var hasCalibrated = false
+
+        init(targetSize: CGSize, onFullScreenChange: @escaping (Bool) -> Void) {
+            self.targetSize = targetSize
+            self.onFullScreenChange = onFullScreenChange
+            super.init(frame: .zero)
         }
-        .padding(Theme.spacing32)
-        .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.background)
-        .preferredColorScheme(.dark)
-        .modifier(LiveUpdateLifecycle(model: model))
+
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+
+            configureUnifiedTitlebar(window)
+            observeFullScreen(window)
+            reportFullScreenState(for: window)
+
+            guard !hasCalibrated else { return }
+            let autosaveName = window.frameAutosaveName
+            if !autosaveName.isEmpty {
+                NSWindow.removeFrame(usingName: autosaveName)
+                window.setFrameAutosaveName("")
+            }
+            window.isRestorable = false
+            window.collectionBehavior.insert(.fullScreenPrimary)
+            calibrate(window)
+
+            NotificationCenter.default.removeObserver(
+                self,
+                name: NSWindow.didBecomeKeyNotification,
+                object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(windowDidBecomeKey(_:)),
+                name: NSWindow.didBecomeKeyNotification,
+                object: window
+            )
+        }
+
+        @objc
+        private func windowDidBecomeKey(_ notification: Notification) {
+            guard let window = notification.object as? NSWindow else { return }
+            configureUnifiedTitlebar(window)
+            reportFullScreenState(for: window)
+
+            guard !hasCalibrated else { return }
+            hasCalibrated = true
+            NotificationCenter.default.removeObserver(
+                self,
+                name: NSWindow.didBecomeKeyNotification,
+                object: window
+            )
+            calibrate(window)
+            Task { @MainActor [weak self, weak window] in
+                guard let self, let window else { return }
+                self.configureUnifiedTitlebar(window)
+                self.calibrate(window)
+                self.reportFullScreenState(for: window)
+            }
+        }
+
+        @objc
+        private func windowFullScreenWillEnter(_ notification: Notification) {
+            updateFullScreenState(true)
+        }
+
+        @objc
+        private func windowFullScreenDidEnter(_ notification: Notification) {
+            updateFullScreenState(true)
+        }
+
+        @objc
+        private func windowFullScreenDidExit(_ notification: Notification) {
+            updateFullScreenState(false)
+        }
+
+        private func observeFullScreen(_ window: NSWindow) {
+            NotificationCenter.default.removeObserver(
+                self,
+                name: NSWindow.willEnterFullScreenNotification,
+                object: nil
+            )
+            NotificationCenter.default.removeObserver(
+                self,
+                name: NSWindow.didEnterFullScreenNotification,
+                object: nil
+            )
+            NotificationCenter.default.removeObserver(
+                self,
+                name: NSWindow.didExitFullScreenNotification,
+                object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(windowFullScreenWillEnter(_:)),
+                name: NSWindow.willEnterFullScreenNotification,
+                object: window
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(windowFullScreenDidEnter(_:)),
+                name: NSWindow.didEnterFullScreenNotification,
+                object: window
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(windowFullScreenDidExit(_:)),
+                name: NSWindow.didExitFullScreenNotification,
+                object: window
+            )
+        }
+
+        private func reportFullScreenState(for window: NSWindow) {
+            updateFullScreenState(window.styleMask.contains(.fullScreen))
+        }
+
+        private func updateFullScreenState(_ fullScreen: Bool) {
+            Task { @MainActor [onFullScreenChange] in
+                onFullScreenChange(fullScreen)
+            }
+        }
+
+        private func configureUnifiedTitlebar(_ window: NSWindow) {
+            window.styleMask.insert(.fullSizeContentView)
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.isMovableByWindowBackground = true
+        }
+
+        private func calibrate(_ window: NSWindow) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
+            let screen = NSScreen.main ?? window.screen
+            let size = Self.clampedSize(targetSize, for: screen)
+            window.setContentSize(size)
+            if let screen {
+                let frameSize = window.frame.size
+                let visible = screen.visibleFrame
+                let origin = CGPoint(
+                    x: visible.midX - frameSize.width / 2,
+                    y: visible.midY - frameSize.height / 2
+                )
+                window.setFrameOrigin(origin)
+            } else {
+                window.center()
+            }
+        }
+
+        private static func clampedSize(_ preferred: CGSize, for screen: NSScreen?) -> CGSize {
+            guard let visible = screen?.visibleFrame else { return preferred }
+            let allowance: CGFloat = 60
+            return CGSize(
+                width: min(preferred.width, visible.width - allowance),
+                height: min(preferred.height, visible.height - allowance)
+            )
+        }
     }
 }

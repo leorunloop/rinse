@@ -12,6 +12,8 @@ import Testing
     @Test func documentedSampleDecodes() throws {
         let plan = try decode(ContractSamples.plan)
 
+        #expect(plan.panel == .heavy)
+        #expect(plan.generatedAtUnix == 1_795_159_331)
         #expect(
             plan.findings == [
                 Finding(
@@ -74,14 +76,31 @@ import Testing
         #expect(try decode(json).findings[0].risk == expected)
     }
 
+    @Test(arguments: [
+        ("quick", PlanPanel.quick),
+        ("standard", PlanPanel.standard),
+        ("heavy", PlanPanel.heavy),
+        ("delicate", PlanPanel.delicate),
+    ])
+    func everyDocumentedPanelDecodes(wireName: String, expected: PlanPanel) throws {
+        let json = ContractSamples.plan.replacingOccurrences(
+            of: #""panel": "heavy""#,
+            with: #""panel": "\#(wireName)""#
+        )
+
+        #expect(try decode(json).panel == expected)
+    }
+
     @Test func unrecognizedEnumValuesDecodeAsUnknown() throws {
         let json = ContractSamples.plan
+            .replacingOccurrences(of: #""panel": "heavy""#, with: #""panel": "turbo""#)
             .replacingOccurrences(of: #""kind": "cache""#, with: #""kind": "browser_profile""#)
             .replacingOccurrences(of: #""risk": "caution""#, with: #""risk": "catastrophic""#)
             .replacingOccurrences(of: #""walker": "fast""#, with: #""walker": "spotlight""#)
 
         let plan = try decode(json)
 
+        #expect(plan.panel == .unknown)
         #expect(plan.findings[0].kind == .unknown)
         // 不认识的风险等级不能被当成安全。
         #expect(plan.findings[1].risk == .unknown)
@@ -100,6 +119,8 @@ import Testing
         expected: Bool
     ) {
         let plan = Plan(
+            panel: .quick,
+            generatedAtUnix: 0,
             findings: [],
             selected: [],
             skipped: [],

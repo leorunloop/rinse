@@ -17,13 +17,19 @@
 )]
 
 pub mod bundles;
+mod cf;
 pub mod cpu;
+pub mod disk_io;
 mod error;
 pub mod fast_walk;
+pub mod network;
 pub mod paths;
 pub mod portable_walk;
+pub mod power;
+pub mod processes;
 pub mod stats;
 mod sysctl;
+pub mod system_info;
 pub mod targets;
 pub mod uninstall;
 pub mod volume;
@@ -31,10 +37,15 @@ mod walk_common;
 
 pub use bundles::{BundleInfo, bundle_info};
 pub use cpu::{CoreBusy, CpuSampler, cpu_snapshot, cpu_ticks, per_core_usage};
+pub use disk_io::disk_io_totals;
 pub use error::PlatformError;
 pub use fast_walk::FastWalker;
+pub use network::network_totals;
 pub use paths::home;
 pub use portable_walk::PortableWalker;
+pub use power::power_stat;
+pub use processes::{ProcessSampler, top_memory_snapshot};
 pub use stats::{memory_report, status_for, status_with_cpu};
+pub use system_info::system_info;
 pub use targets::targets_for;
 pub use uninstall::{residue_candidates, uninstall_report_for_app, uninstall_report_for_id};

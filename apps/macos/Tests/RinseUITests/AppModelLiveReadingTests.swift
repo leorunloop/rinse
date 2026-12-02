@@ -167,7 +167,77 @@ import Testing
         #expect(incompatible.sampleCallCount == 0)
         #expect(incompatible.statusCallCount == 0)
         #expect(incompatible.scanRequests.isEmpty)
+        #expect(model.engineIncompatibilityMessage == "ABI 版本对不上")
         #expect(model.statusError == "ABI 版本对不上")
         #expect(model.scanPhase == .failed("ABI 版本对不上"))
+    }
+
+    @Test func cpuTrendAccumulatesAndClearsOnHideSleepOrNilSample() async {
+        let model = liveModel()
+        // 恢复后的第一帧丢弃，不进入趋势历史。
+        await sample(model, cpu: .fixture(user: 90))
+        #expect(model.cpuTrend.samples.isEmpty)
+        #expect(model.cpuTrend.coveredSeconds == 0)
+
+        await sample(model, cpu: .fixture(user: 15))
+        await sample(model, cpu: .fixture(user: 25))
+        #expect(model.cpuTrend.samples == [15, 25])
+        #expect(model.cpuTrend.coveredSeconds == 2)
+
+        // 瞬时刷新不动趋势历史。
+        engine.setStatusResult(.success(.fixture(availableBytes: 321)))
+        await model.refreshStatus()
+        #expect(model.cpuTrend.samples == [15, 25])
+
+        // 窗口隐藏清空趋势，恢复后从 0 秒重新累积。
+        model.setWindowVisible(false)
+        #expect(model.cpuTrend.samples.isEmpty)
+        #expect(model.cpuTrend.coveredSeconds == 0)
+
+        model.setWindowVisible(true)
+        await sample(model, cpu: .fixture(user: 80))
+        #expect(model.cpuTrend.samples.isEmpty, "恢复首帧应丢弃")
+        await sample(model, cpu: .fixture(user: 30))
+        #expect(model.cpuTrend.samples == [30])
+        #expect(model.cpuTrend.coveredSeconds == 1)
+
+        // 系统睡眠同步清空趋势。
+        model.systemWillSleep()
+        #expect(model.cpuTrend.samples.isEmpty)
+        model.systemDidWake()
+        await sample(model, cpu: .fixture(user: 70))
+        await sample(model, cpu: .fixture(user: 20))
+        #expect(model.cpuTrend.samples == [20])
+
+        // 内核返回 cpu == nil 时清空趋势，绝不留旧折线。
+        await sample(model, cpu: nil)
+        #expect(model.cpuTrend.samples.isEmpty)
+        #expect(model.cpuTrend.coveredSeconds == 0)
+    }
+
+    @Test func refreshDoesNotPolluteCPUOrNetworkTrends() async {
+        let model = liveModel()
+        let firstNet = NetworkStat(rxBytesPerSec: 1_200, txBytesPerSec: 400, totalRxBytes: 10_000, totalTxBytes: 2_000)
+        let secondNet = NetworkStat(rxBytesPerSec: 2_500, txBytesPerSec: 800, totalRxBytes: 12_500, totalTxBytes: 2_800)
+
+        engine.setSampleResult(.success(.fixture(cpu: .fixture(user: 90), network: firstNet)))
+        await model.sampleOnce()
+        engine.setSampleResult(.success(.fixture(cpu: .fixture(user: 25), network: secondNet)))
+        await model.sampleOnce()
+
+        #expect(model.cpuTrend.samples == [25])
+        #expect(model.networkTrend.samples.count == 2)
+        #expect(model.networkTrend.peakBytesPerSec == 2_500)
+
+        let spikeNet = NetworkStat(
+            rxBytesPerSec: 99_000, txBytesPerSec: 50_000, totalRxBytes: 90_000, totalTxBytes: 10_000)
+        engine.setStatusResult(.success(.fixture(availableBytes: 321, network: spikeNet)))
+        await model.refreshStatus()
+
+        #expect(model.status?.disk.availableBytes == 321)
+        #expect(model.network?.rxBytesPerSec == 99_000)
+        #expect(model.cpuTrend.samples == [25], "refreshStatus() 不得修改 CPU 趋势轴")
+        #expect(model.networkTrend.samples.count == 2, "refreshStatus() 不得向网络趋势轴追加异常帧")
+        #expect(model.networkTrend.peakBytesPerSec == 2_500)
     }
 }

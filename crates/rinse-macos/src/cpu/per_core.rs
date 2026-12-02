@@ -62,7 +62,7 @@ pub fn per_core_usage(window: Duration) -> Result<Vec<CoreBusy>, PlatformError> 
 }
 
 /// 单核的四态占比。窗口内该核没有任何 tick 增长时四态都给 0，不编造占比。
-fn core_busy(index: u32, prev: CpuTicks, cur: CpuTicks, window_ms: u64) -> CoreBusy {
+pub(crate) fn core_busy(index: u32, prev: CpuTicks, cur: CpuTicks, window_ms: u64) -> CoreBusy {
     match CpuStat::between(prev, cur, window_ms, 1) {
         Some(stat) => CoreBusy {
             index,
@@ -86,7 +86,7 @@ fn core_busy(index: u32, prev: CpuTicks, cur: CpuTicks, window_ms: u64) -> CoreB
     deprecated,
     reason = "libc 把 mach_host_self / mach_task_self_ 标为 deprecated 并建议改用 mach2，但 mach2 不提供 host_processor_info"
 )]
-fn read_processor_ticks() -> Result<Vec<CpuTicks>, PlatformError> {
+pub(crate) fn read_processor_ticks() -> Result<Vec<CpuTicks>, PlatformError> {
     let mut cores: libc::natural_t = 0;
     let mut info: libc::processor_info_array_t = std::ptr::null_mut();
     let mut count: libc::mach_msg_type_number_t = 0;

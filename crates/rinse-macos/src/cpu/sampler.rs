@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use rinse_core::{CpuStat, CpuTicks};
 
+use super::per_core::{core_busy, read_processor_ticks};
 use super::{MIN_WINDOW, cpu_ticks, logical_cores, millis};
 use crate::PlatformError;
 
@@ -21,6 +22,8 @@ pub struct CpuSampler {
     window: Duration,
     /// 上一次被接受的读数与读取时刻。
     baseline: Option<(CpuTicks, Instant)>,
+    /// 上一次按核读到的累计 tick，供下次同步计算各核忙闲。
+    core_baseline: Option<Vec<CpuTicks>>,
 }
 
 impl CpuSampler {
@@ -30,6 +33,7 @@ impl CpuSampler {
         Self {
             window: window.max(MIN_WINDOW),
             baseline: None,
+            core_baseline: None,
         }
     }
 
@@ -40,6 +44,36 @@ impl CpuSampler {
     pub fn sample(&mut self) -> Result<Option<CpuStat>, PlatformError> {
         let ticks = cpu_ticks()?;
         Ok(self.observe(ticks, Instant::now(), logical_cores()))
+    }
+
+    /// 同时返回总 CPU 百分比与各逻辑核实时占用率列表。
+    pub fn sample_with_cores(&mut self) -> Result<(Option<CpuStat>, Vec<f64>), PlatformError> {
+        let ticks = cpu_ticks()?;
+        let cur_cores = read_processor_ticks().ok();
+        let now = Instant::now();
+        let prev_cores = self.core_baseline.take();
+        let stat = self.observe(ticks, now, logical_cores());
+
+        let core_usages = match (stat, prev_cores.as_ref(), cur_cores.as_ref()) {
+            (Some(cpu), Some(prev), Some(cur)) if prev.len() == cur.len() => prev
+                .iter()
+                .zip(cur)
+                .zip(0_u32..)
+                .map(|((p, c), idx)| core_busy(idx, *p, *c, cpu.window_ms).busy_percent())
+                .collect(),
+            _ => Vec::new(),
+        };
+
+        // 仅当 baseline 已更新（首次或窗口达标 / 过期重置）时推进 core_baseline；
+        // 若窗口太短被跳过，这里也保留旧基线以便下次求差。
+        if let Some((_, base_at)) = self.baseline
+            && base_at == now
+        {
+            self.core_baseline = cur_cores;
+        } else {
+            self.core_baseline = prev_cores;
+        }
+        Ok((stat, core_usages))
     }
 
     /// 用一份已经读到的 tick 推进状态机（纯逻辑，不读系统）。

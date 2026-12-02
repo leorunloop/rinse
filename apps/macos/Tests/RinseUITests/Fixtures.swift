@@ -4,12 +4,16 @@
 
 extension StatusReport {
     static func fixture(
+        generatedAtUnix: UInt64 = 1_795_165_200,
         home: String = "/Users/alice",
         cpu: CPUStat? = nil,
         availableBytes: UInt64 = 400,
-        fullDiskAccess: FullDiskAccess = .granted
+        fileCacheBytes: UInt64 = 50,
+        fullDiskAccess: FullDiskAccess = .granted,
+        network: NetworkStat? = nil
     ) -> StatusReport {
         StatusReport(
+            generatedAtUnix: generatedAtUnix,
             home: home,
             cpu: cpu,
             disk: DiskStat(totalBytes: 1000, availableBytes: availableBytes, importantAvailableBytes: 450),
@@ -18,24 +22,33 @@ extension StatusReport {
                 appBytes: 300,
                 wiredBytes: 100,
                 compressedBytes: 50,
+                fileCacheBytes: fileCacheBytes,
                 swapTotalBytes: 200,
                 swapUsedBytes: 20,
                 pressure: .normal
             ),
-            fullDiskAccess: fullDiskAccess
+            fullDiskAccess: fullDiskAccess,
+            network: network
         )
     }
 }
 
 extension CPUStat {
     /// 一次采样；空闲由其余三态推出，四态之和恒为 100。
-    static func fixture(user: Double, system: Double = 0, nice: Double = 0, windowMs: UInt64 = 1000) -> CPUStat {
+    static func fixture(
+        user: Double,
+        system: Double = 0,
+        nice: Double = 0,
+        windowMs: UInt64 = 1000,
+        cores: UInt32 = 10
+    ) -> CPUStat {
         CPUStat(
             userPercent: user,
             systemPercent: system,
             idlePercent: 100 - user - system - nice,
             nicePercent: nice,
-            windowMs: windowMs
+            windowMs: windowMs,
+            cores: cores
         )
     }
 }
@@ -48,12 +61,16 @@ extension Finding {
 
 extension Plan {
     static func fixture(
+        panel: PlanPanel = .quick,
+        generatedAtUnix: UInt64 = 1_795_159_331,
         findings: [Finding] = [],
         selectedIDs: [String] = [],
         reclaimableBytes: UInt64 = 0,
         scan: ScanStats = .fixture()
     ) -> Plan {
         Plan(
+            panel: panel,
+            generatedAtUnix: generatedAtUnix,
             findings: findings,
             selected: selectedIDs.map { SelectedItem(findingID: $0) },
             skipped: [],

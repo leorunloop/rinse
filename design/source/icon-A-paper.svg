@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Rinse A 纸图标源文件：1024x1024，不烘焙圆角，几何数值见 design/icon-spec.md §3 -->
+  <rect width="1024" height="1024" fill="#F7F4EE"/>
+  <!-- 主环：圆心 (512,512)，外径 620，环宽 44（中线半径 288），六点钟 34° 平头缺口 -->
+  <path d="M 427.797 787.419 A 288 288 0 1 1 596.203 787.419"
+        fill="none"
+        stroke="#16181A"
+        stroke-width="44"
+        stroke-linecap="butt"/>
+  <!-- 水线：环内下半部 210° 弧，外径 452，线宽 26（中线半径 213），浅青 #8FD9D3 -->
+  <path d="M 717.743 456.871 A 213 213 0 1 1 306.257 456.871"
+        fill="none"
+        stroke="#8FD9D3"
+        stroke-width="26"
+        stroke-linecap="round"/>
+</svg>

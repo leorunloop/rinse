@@ -1,10 +1,13 @@
 //! 系统读数与卸载残留的用例：统一校验扫描根，再交给平台层采集。
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use rinse_core::{MemoryReport, StatusReport, UninstallReport};
-use rinse_macos::{CpuSampler, PlatformError};
+use rinse_core::{
+    DiskIoStat, DiskIoTotals, MemoryReport, NetworkStat, NetworkTotals, StatusReport,
+    UninstallReport,
+};
+use rinse_macos::{CpuSampler, PlatformError, ProcessSampler, disk_io_totals, network_totals};
 
 use crate::error::{EngineError, ensure_absolute_home};
 
@@ -69,13 +72,20 @@ pub struct LiveSample {
     pub cpu_error: Option<PlatformError>,
 }
 
-/// 带 CPU 的连续采样器：每次采样的 CPU 使用率是「距上一次采样」这段窗口内的。
+/// 超过期望采样窗口 3 倍时视为系统休眠/挂起，清空上一帧吞吐率基线。
+const STALE_FACTOR: u32 = 3;
+
+/// 带 CPU、按核负载、网络/磁盘实时吞吐与 Top 进程的连续采样器。
 ///
 /// 给按固定节奏轮询的界面用。它自己不睡眠、不计时，节奏由调用方控制；
 /// 调用方也要保证不并发调用同一个采样器，否则窗口会互相错位。
 #[derive(Debug)]
 pub struct LiveSampler {
+    window: Duration,
     cpu: CpuSampler,
+    processes: ProcessSampler,
+    prev_net: Option<(NetworkTotals, Instant)>,
+    prev_disk_io: Option<(DiskIoTotals, Instant)>,
 }
 
 impl LiveSampler {
@@ -84,23 +94,80 @@ impl LiveSampler {
     #[must_use]
     pub fn new(expected_interval: Duration) -> Self {
         Self {
+            window: expected_interval.max(MIN_CPU_WINDOW),
             cpu: CpuSampler::new(expected_interval),
+            processes: ProcessSampler::new(expected_interval),
+            prev_net: None,
+            prev_disk_io: None,
         }
     }
 
     /// 采一次。
     ///
-    /// CPU 读不到不会让整次采样失败：磁盘与内存照常返回，`cpu` 为 `None`。
+    /// CPU 读不到不会让整次采样失败：磁盘、内存、网络、电源与进程榜单照常返回，`cpu` 为 `None`。
     pub fn sample(&mut self, home: &Path) -> Result<LiveSample, EngineError> {
         ensure_absolute_home(home)?;
         let mut report = rinse_macos::status_for(home)?;
-        let cpu_error = match self.cpu.sample() {
-            Ok(cpu) => {
+        let cpu_error = match self.cpu.sample_with_cores() {
+            Ok((cpu, core_usages)) => {
                 report.cpu = cpu;
+                report.cpu_cores_percent = core_usages;
                 None
             }
             Err(err) => Some(err),
         };
+
+        let now = Instant::now();
+        let cur_net = network_totals();
+        let (net_stat, net_keep_prev) = sample_throughput(
+            self.prev_net,
+            cur_net,
+            now,
+            self.window,
+            NetworkStat::between,
+        );
+        report.network = Some(net_stat);
+        if net_keep_prev {
+            self.prev_net = Some((cur_net, now));
+        }
+
+        let cur_disk_io = disk_io_totals();
+        let (disk_io_stat, disk_keep_prev) = sample_throughput(
+            self.prev_disk_io,
+            cur_disk_io,
+            now,
+            self.window,
+            DiskIoStat::between,
+        );
+        report.disk_io = Some(disk_io_stat);
+        if disk_keep_prev {
+            self.prev_disk_io = Some((cur_disk_io, now));
+        }
+
+        let (top_cpu, top_memory) = self.processes.sample();
+        report.top_cpu_processes = top_cpu;
+        report.top_memory_processes = top_memory;
         Ok(LiveSample { report, cpu_error })
     }
+}
+
+fn sample_throughput<T: Copy, R>(
+    previous: Option<(T, Instant)>,
+    current: T,
+    now: Instant,
+    window: Duration,
+    compute: impl FnOnce(Option<T>, T, u64) -> R,
+) -> (R, bool) {
+    let Some((prev_val, prev_at)) = previous else {
+        return (compute(None, current, 0), true);
+    };
+    let elapsed = now.saturating_duration_since(prev_at);
+    if elapsed > window * STALE_FACTOR {
+        return (compute(None, current, 0), true);
+    }
+    if elapsed < MIN_CPU_WINDOW {
+        return (compute(None, current, 0), false);
+    }
+    let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+    (compute(Some(prev_val), current, elapsed_ms), true)
 }

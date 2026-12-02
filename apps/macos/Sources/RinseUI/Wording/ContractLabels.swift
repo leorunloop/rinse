@@ -67,6 +67,18 @@ extension WalkerKind {
     }
 }
 
+extension PlanPanel {
+    var label: String {
+        switch self {
+        case .quick: return "快洗"
+        case .standard: return "标准洗"
+        case .heavy: return "强力洗"
+        case .delicate: return "轻柔洗"
+        case .unknown: return "未知"
+        }
+    }
+}
+
 extension PanelChoice {
     /// 档位名（洗衣机面板语义）。
     var title: String {
@@ -86,7 +98,7 @@ extension PanelChoice {
         case .quick: return "只清缓存与日志，1 MB 起"
         case .standard: return "安全类型的日常垃圾"
         case .heavy: return "标准洗全部 + 满 30 天的谨慎项"
-        case .delicate: return "只碰缓存与日志，逐项确认（M2）"
+        case .delicate: return "只碰缓存与日志，最保守范围"
         }
     }
 }

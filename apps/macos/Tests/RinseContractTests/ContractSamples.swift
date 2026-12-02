@@ -1,5 +1,5 @@
 // 契约载荷的示例（`status` 与 `plan` 两段），只把 home 换成了虚构用户。
-// 示例里带着界面没有声明的字段（`generated_at_unix`、`cores`、`volume`、`file_cache_bytes` 等），
+// 示例里带着界面没有声明的字段（`volume`、`target`、`note`、`warnings` 等），
 // 所以它们同时验证了「未知字段被忽略」。
 
 enum ContractSamples {

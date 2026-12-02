@@ -42,9 +42,10 @@ ensure_release_rust_library "$LINK_MAP"
 echo "== 3/4 组装 bundle =="
 # 每次从头组装：上一次构建留下的文件不会混进这一次的产物。
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Rinse" "$APP/Contents/MacOS/Rinse"
 cp "$PACKAGE/Resources/Info.plist" "$APP/Contents/Info.plist"
+cp "$PACKAGE/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "== 4/4 ad-hoc 签名 =="
 # 没有 Developer ID 证书时用 ad-hoc 签名，本机运行足够（分发需要 M4 的正式签名与公证）。

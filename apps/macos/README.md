@@ -47,12 +47,12 @@ apps/macos/
 │   ├── CRinse/              # rinse.h 的 Clang 模块（只有一个 modulemap，指向 cbindgen 生成的那份头文件）
 │   ├── RinseBridge/         # RustEngine：经由 C ABI 调用内核。唯一 import CRinse、唯一接触裸指针的模块
 │   ├── RinseUI/
-│   │   ├── State/           # AppModel（界面状态）、CPU 读数的滑动平均
+│   │   ├── State/           # AppModel（界面状态）、3 秒 CPU 滑动平均与 60 秒趋势历史
 │   │   ├── Wording/         # 给人看的写法：数字格式、契约枚举的中文说法、由数据拼出来的说明
 │   │   ├── DesignSystem/    # Theme（设计令牌）与通用组件，一个组件一个文件
 │   │   └── Features/
-│   │       ├── Dashboard/   # RootView、HeaderBar、ReclaimableCard、ReadoutsPanel、ControlBar
-│   │       └── Results/     # ResultsPanel、FindingRow
+│   │       ├── Overview/    # 首页与扫描结果抽屉：OverviewView、OverviewHeaderBar、OverviewLiveColumns、OverviewIOAndPowerColumn、OverviewProcessesBand、CapacityGauge、CPUTrendView、NetworkTrendView、ScanResultsSheet
+│   │       └── Dashboard/   # 窗口容器与生命周期：RootView、LiveUpdateLifecycle
 │   └── Rinse/               # 入口：把 RustEngine 接到 RootView 上
 └── Tests/
     ├── RinseContractTests/  # 对着 `ContractSamples` 里的载荷示例解码；格式版本的核对；派生量的公式
@@ -92,23 +92,25 @@ void     rinse_string_free(char *s);
 
 ## 设计系统
 
-方向：**深色仪器面板**——近黑中性色阶 + 唯一浅青强调色（图标 B 墨的「涟漪/水线」），
-语义色（琥珀/朱红）只出现在风险等级上。不用阴影，层级靠背景色阶；一个 10pt 圆角 + 一个 6pt 药丸。
+方向：**清爽通透的原生 macOS 面板**——默认跟随 macOS 系统外观，以清爽浅色（浅灰白画布 + 纯白悬浮卡片 +
+海盐浅青水线，呼应「A 纸」图标）为第一视觉名片，同步自适应柔和深蓝灰深色模式；完整规范见
+[`docs/架构设计/005-macOS设计系统与交互规范.md`](../../docs/架构设计/005-macOS设计系统与交互规范.md)
+与 [`docs/调研分析/003-首页统计信息设计分析.md`](../../docs/调研分析/003-首页统计信息设计分析.md)。
 
-| 维度 | 取值 |
+| 维度 | 取值（浅色 / 深色自适应） |
 |---|---|
-| 中性色阶 | `#0E1113` → `#161A1D` → `#1D2226` → `#272E33`，文字 `#E8EDF0` / `#9AA6AD` / `#667177` |
-| 强调色 | `#6FD3C7`（只用于主操作按钮、hero 数字、已入选标记） |
-| 语义色 | 谨慎 `#E0A54A`、高风险/错误 `#E06A5F`（`安全` 用中性色，避免稀释强调色） |
-| 字号 | 12 / 15 / 19，外加唯一的展示级数字 44 |
-| 间距 | 2 / 4 / 8 / 12 / 16 / 24 / 32 |
-| 圆角 | 面 10、药丸 6 |
+| 中性色阶 | 浅色 `#F5F7F9` → `#FFFFFF` → `#EEF2F6`（文字 `#14181F` / `#4B5563` / `#5B6778`）；深色 `#14181F` → `#1C222B` → `#242C38`（文字 `#F1F5F9` / `#94A3B8` / `#8B9BB0`），均 ≥ WCAG AA 4.5:1 |
+| 强调色 | 浅色 `#0F766E`（白字 `5.47:1`）/ 深色 `#2DD4BF`（深墨字 `9.59:1`），用于主扫描按钮、可回收高亮与 CPU 趋势面积图 |
+| 语义色 | 谨慎/无 FDA/内存偏高 `#B45309` / `#F59E0B`、高风险/错误/内存危急 `#DC2626` / `#F87171` |
+| 字号 | 12 / 13 / 14 / 18 / 26（指标卡大数字）/ 44（存储主卡大数字） |
+| 间距与圆角 | 间距 2 / 4 / 8 / 12 / 16 / 24 / 32；圆角 卡片 14、面板 10、水位条 9、按钮/徽标 6 |
 
 取值都定义在 `Sources/RinseUI/DesignSystem/Theme.swift`，以那里为准；视图里不直接写颜色、字号、
-间距的数值。只属于某一个视图的版面尺寸（列宽、面板宽度）由那个视图自己命名成常量。
+间距、阴影与动效数值，并响应系统「增强对比度」「降低透明度」与「减弱动态效果」。
 
-层级：**可回收空间** 是唯一的大数字（一眼看到），右侧四行读数（CPU/磁盘/内存/swap）降一级，
-结果表再降一级。空态、扫描中、失败三态都单独设计过。
+层级（首页 v2.0「上主下三」）：顶栏隐藏默认标题栏并与交通灯共高对齐；上方 **存储主卡** 为唯一视觉锚点
+（44pt 可用空间大数字 + 醒目「立即扫描 ⌘R」主按钮 + 18pt 圆角胶囊水位条 + 条外可回收高亮）；
+下方横向三列等高轻量指标卡（内存分段彩条 / CPU 渐变平滑面积图与呼吸光点 / Swap）；底部一行极简上次扫描状态条。
 
 单位：界面全部用**十进制** GB / MB / KB（1 GB = 10^9 B，一位小数），与 Finder、活动监视器、
 `rinse status` 的人类输出一致；JSON 里的字节数口径不变。总容量 `994.6 GB` 与 `926.3 GiB` 是同一个数。

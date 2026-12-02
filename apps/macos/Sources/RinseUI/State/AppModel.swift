@@ -27,10 +27,38 @@ package final class AppModel {
 
     /// 最近一次读到的系统状态；一次都没读到时为 `nil`。CPU 不从这里取，见 ``cpu``。
     package private(set) var status: StatusReport?
+    /// 最近一次读到的磁盘状态，仅在数值变化时触发依赖视图更新。
+    package private(set) var disk: DiskStat?
+    /// 最近一次读到的内存状态，仅在数值变化时触发依赖视图更新。
+    package private(set) var memory: MemoryStat?
+    /// 最近一次读到的完全磁盘访问状态，仅在变化时触发依赖视图更新。
+    package private(set) var fullDiskAccess: FullDiskAccess?
+    /// 最近一次系统状态读数的生成时间戳（Unix 秒）。
+    package private(set) var statusTimestampUnix: UInt64?
     /// 最近一次读取失败的原因；读取成功后清空。内核接口对不上时是那条说明，并且不会再变。
     package private(set) var statusError: String?
     /// 展示用的 CPU 读数；没有可用样本时为 `nil`，界面显示「—」而不是 0%。
     package private(set) var cpu: CPUAverage?
+    /// 供趋势图单独订阅的 60 秒 CPU 历史切片。
+    package let cpuTrend = CPUTrendModel()
+    /// 最近一次读到的主机硬件与负载摘要。
+    package private(set) var systemInfo: SystemInfo?
+    /// 最近一次读到的每核实时 CPU 占用（0–100）。
+    package private(set) var cpuCoresPercent: [Double] = []
+    /// 最近一次读到的网络实时吞吐与累计流量。
+    package private(set) var network: NetworkStat?
+    /// 供网络曲线图单独订阅的 60 秒吞吐历史。
+    package let networkTrend = NetworkTrendModel()
+    /// 最近一次读到的磁盘底层 I/O 吞吐与累计字节。
+    package private(set) var diskIo: DiskIoStat?
+    /// 最近一次读到的电源与电池状态。
+    package private(set) var power: PowerStat?
+    /// 当前系统热状态（来自 `ProcessInfo`）。
+    package private(set) var thermalState: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState
+    /// 当前 CPU 占用最高的进程榜单。
+    package private(set) var topCpuProcesses: [ProcessEntry] = []
+    /// 当前常驻内存最高的进程榜单。
+    package private(set) var topMemoryProcesses: [ProcessEntry] = []
     package private(set) var scanPhase: ScanPhase = .idle
     /// 最近一次成功的扫描。重新扫描期间、以及重新扫描失败之后，都保留上一次的结果。
     package private(set) var lastScan: CompletedScan?
@@ -40,6 +68,11 @@ package final class AppModel {
     private let engine: any RinseEngine
     /// 内核接口对不上时的说明；对得上为 `nil`。对不上就不再调用内核的任何入口。
     private let engineIncompatibility: String?
+
+    /// 内核接口不兼容时的错误说明；兼容时为 `nil`。
+    package var engineIncompatibilityMessage: String? {
+        engineIncompatibility
+    }
 
     private var hasAppeared = false
     /// 窗口完全不可见时停止刷新；只是失焦或被部分遮挡不算。
@@ -111,6 +144,7 @@ package final class AppModel {
             guard !Task.isCancelled else { return }
             show(report)
             record(cpu: report.cpu)
+            networkTrend.append(report.network)
         } catch {
             statusError = Self.readFailure(error)
         }
@@ -146,6 +180,46 @@ package final class AppModel {
 
     private func show(_ report: StatusReport) {
         status = report
+        if disk != report.disk {
+            disk = report.disk
+        }
+        if memory != report.memory {
+            memory = report.memory
+        }
+        if fullDiskAccess != report.fullDiskAccess {
+            fullDiskAccess = report.fullDiskAccess
+        }
+        if statusTimestampUnix != report.generatedAtUnix {
+            statusTimestampUnix = report.generatedAtUnix
+        }
+        if systemInfo != report.system {
+            systemInfo = report.system
+        }
+        let nextCores = report.cpuCoresPercent ?? []
+        if cpuCoresPercent != nextCores {
+            cpuCoresPercent = nextCores
+        }
+        if network != report.network {
+            network = report.network
+        }
+        if diskIo != report.diskIo {
+            diskIo = report.diskIo
+        }
+        if power != report.power {
+            power = report.power
+        }
+        let nextThermal = ProcessInfo.processInfo.thermalState
+        if thermalState != nextThermal {
+            thermalState = nextThermal
+        }
+        let nextTopCpu = report.topCpuProcesses ?? []
+        if topCpuProcesses != nextTopCpu {
+            topCpuProcesses = nextTopCpu
+        }
+        let nextTopMem = report.topMemoryProcesses ?? []
+        if topMemoryProcesses != nextTopMem {
+            topMemoryProcesses = nextTopMem
+        }
         statusError = nil
     }
 
@@ -156,6 +230,7 @@ package final class AppModel {
         } else if let sample {
             recentCPUSamples.append(sample)
             cpu = recentCPUSamples.average
+            cpuTrend.append(sample)
         } else {
             // 内核判定这一帧没有可用的 CPU 读数：清空平均，界面显示「—」而不是旧数字。
             clearCPUAverage()
@@ -165,6 +240,10 @@ package final class AppModel {
     private func clearCPUAverage() {
         recentCPUSamples.removeAll()
         cpu = nil
+        cpuTrend.removeAll()
+        networkTrend.removeAll()
+        cpuCoresPercent = []
+        topCpuProcesses = []
     }
 
     // MARK: 扫描
