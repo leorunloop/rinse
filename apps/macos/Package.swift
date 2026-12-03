@@ -43,9 +43,28 @@ let rustLibraryLinkerSettings: [LinkerSetting] = [
     .linkedLibrary("iconv"),
 ]
 
+/// 仅在热更新开发模式（`RINSE_HOT_RELOAD=1`）下注入 `InjectionLite` 与 `-interposable`。
+/// 常规测试与 Release 打包保持零外部包依赖，避免上游依赖的 Release 编译问题影响分发产物。
+let isHotReloadEnabled = Context.environment["RINSE_HOT_RELOAD"] == "1"
+
+let packageDependencies: [Package.Dependency] =
+    isHotReloadEnabled
+    ? [.package(url: "https://github.com/johnno1962/InjectionLite.git", from: "3.0.3")]
+    : []
+
+let appDependencies: [Target.Dependency] =
+    ["RinseBridge", "RinseUI"]
+    + (isHotReloadEnabled ? [.product(name: "InjectionLite", package: "InjectionLite")] : [])
+
+/// 可执行文件在热更新 Debug 下的链接选项：额外启用 `-interposable` 支持动态重绑定。
+let appLinkerSettings: [LinkerSetting] =
+    rustLibraryLinkerSettings
+    + (isHotReloadEnabled ? [.unsafeFlags(["-Xlinker", "-interposable"], .when(configuration: .debug))] : [])
+
 let package = Package(
     name: "Rinse",
     platforms: [.macOS(.v14)],
+    dependencies: packageDependencies,
     targets: [
         // 界面与内核之间的约定：JSON 契约里的类型、调用内核的协议。只依赖 Foundation。
         .target(name: "RinseContract"),
@@ -59,11 +78,11 @@ let package = Package(
         // 界面：状态、给人看的写法、设计系统、各区域的视图。不依赖 RinseBridge，拿不到 C 函数。
         .target(name: "RinseUI", dependencies: ["RinseContract"]),
 
-        // 入口：把真实的内核接到界面上。
+        // 入口：把真实的内核接到界面上；仅在 `RINSE_HOT_RELOAD=1` 时接入 InjectionLite。
         .executableTarget(
             name: "Rinse",
-            dependencies: ["RinseBridge", "RinseUI"],
-            linkerSettings: rustLibraryLinkerSettings
+            dependencies: appDependencies,
+            linkerSettings: appLinkerSettings
         ),
 
         .testTarget(name: "RinseContractTests", dependencies: ["RinseContract"]),
