@@ -177,4 +177,62 @@ import Testing
         let diskIo = DiskIoStat(totalReadBytes: 12_300_000_000, totalWriteBytes: 4_500_000_000)
         #expect(diskIo.totalsTooltip == "开机累计读取 12.3 GB · 写入 4.5 GB")
     }
+
+    @Test func resultsSummaryFormatsPanelScopeAndLowerBoundClearly() {
+        let partialPlan = Plan.fixture(
+            panel: .quick,
+            findings: [.fixture(id: "a"), .fixture(id: "b"), .fixture(id: "c")],
+            selectedIDs: ["a", "b"],
+            scan: .fixture(files: 1_166_615, elapsedMs: 5_300, isPartial: false, unreadableDirs: 11)
+        )
+        #expect(partialPlan.resultsHeroTitle == "至少可释放")
+        #expect(partialPlan.resultsScopeBadge == "建议清理 2 / 3 项")
+        #expect(partialPlan.resultsMetaCaption == "1,166,615 文件 · 5.3 秒 · 11 目录未计入")
+
+        let fullSelectedPlan = Plan.fixture(
+            panel: .standard,
+            findings: [.fixture(id: "a"), .fixture(id: "b")],
+            selectedIDs: ["a", "b"],
+            scan: .fixture(files: 420, elapsedMs: 900, isPartial: false, unreadableDirs: 0)
+        )
+        #expect(fullSelectedPlan.resultsHeroTitle == "可释放")
+        #expect(fullSelectedPlan.resultsScopeBadge == "建议清理 2 项")
+        #expect(fullSelectedPlan.resultsMetaCaption == "420 文件 · 0.9 秒")
+
+        let allFilteredPlan = Plan.fixture(
+            panel: .delicate,
+            findings: [.fixture(id: "a")],
+            selectedIDs: [],
+            scan: .fixture(files: 100, elapsedMs: 400, isPartial: true, unreadableDirs: 0)
+        )
+        #expect(allFilteredPlan.resultsHeroTitle == "可读范围内暂无建议清理项")
+        #expect(allFilteredPlan.resultsScopeBadge == "共发现 1 项")
+        #expect(allFilteredPlan.resultsMetaCaption == "100 文件 · 0.4 秒 · 按时限收尾")
+
+        let emptyUnknownPlan = Plan.fixture(
+            panel: .unknown,
+            findings: [],
+            selectedIDs: [],
+            scan: .fixture(files: 10, elapsedMs: 100, isPartial: false, unreadableDirs: 0)
+        )
+        #expect(emptyUnknownPlan.resultsHeroTitle == "当前未发现可清理项")
+        #expect(emptyUnknownPlan.resultsScopeBadge == nil)
+    }
+
+    /// 数量口径与眉题之间的中点由视图排版给出两侧等距，句子本身不带前导分隔与空格。
+    ///
+    /// 曾经写成 `"· 建议清理 2 项"`：中点左边是布局间距、右边还多一个空格宽度，
+    /// 于是「至少可释放 · 建议清理」看上去中点永远偏左。中点挪成独立令牌后这条不再回退。
+    @Test func scopeBadgeCarriesNoInlineSeparator() {
+        let plan = Plan.fixture(
+            panel: .standard,
+            findings: [.fixture(id: "a"), .fixture(id: "b")],
+            selectedIDs: ["a"],
+            scan: .fixture(files: 420, elapsedMs: 900, isPartial: false, unreadableDirs: 0)
+        )
+        let badge = try! #require(plan.resultsScopeBadge)
+        #expect(!badge.hasPrefix("·"))
+        #expect(badge == badge.trimmingCharacters(in: .whitespaces))
+        #expect(Plan.resultsMetaSeparator == "·")
+    }
 }

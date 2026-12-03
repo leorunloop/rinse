@@ -142,6 +142,7 @@ struct CapacityGauge: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObserveInjection private var inject
     @State private var shimmerPhase: CGFloat = -1
 
     let disk: DiskStat?
@@ -211,6 +212,7 @@ struct CapacityGauge: View {
         .help(hoverTooltip)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
+        .enableInjection()
     }
 
     private func shimmerOverlay(axisWidth: CGFloat) -> some View {

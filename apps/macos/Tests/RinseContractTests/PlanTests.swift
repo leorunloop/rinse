@@ -35,7 +35,14 @@ import Testing
             ]
         )
         #expect(plan.selected == [SelectedItem(findingID: "user-caches-ee01a8e2cf5969bd")])
-        #expect(plan.skipped.map(\.reason) == ["无法确定变动时间，保守跳过"])
+        #expect(
+            plan.skipped == [
+                SkipNote(
+                    path: "/Users/alice/Library/Saved Application State/com.apple.Safari.savedState",
+                    reason: "无法确定变动时间，保守跳过"
+                )
+            ]
+        )
         #expect(plan.reclaimableBytes == 9_699_635_335)
         #expect(plan.dispatch.reasons == ["用户指定档位"])
         #expect(

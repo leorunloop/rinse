@@ -45,10 +45,13 @@ struct RinseApp: App {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("操作") {
                 Button("开始扫描") {
-                    Task { await model.scan() }
+                    Task { await model.startOrOpenScan() }
                 }
                 .keyboardShortcut("r", modifiers: [.command])
-                .disabled(model.scanPhase == .scanning || model.engineIncompatibilityMessage != nil)
+                .disabled(
+                    model.engineIncompatibilityMessage != nil
+                        || (model.route == .scan && model.scanPhase == .scanning)
+                )
 
                 Button("刷新系统读数") {
                     Task { await model.refreshStatus() }

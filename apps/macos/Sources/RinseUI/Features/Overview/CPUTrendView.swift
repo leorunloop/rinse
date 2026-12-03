@@ -14,6 +14,7 @@ struct CPUTrendView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPulsing = false
+    @ObserveInjection private var inject
 
     let trend: CPUTrendModel
 
@@ -39,6 +40,7 @@ struct CPUTrendView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
+        .enableInjection()
     }
 
     private func liveDot(at point: CGPoint) -> some View {

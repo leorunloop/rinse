@@ -11,6 +11,7 @@ struct NetworkTrendView: View {
     private static let bottomPlotInset: CGFloat = 4
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @ObserveInjection private var inject
 
     let trend: NetworkTrendModel
 
@@ -30,6 +31,7 @@ struct NetworkTrendView: View {
         .frame(height: Self.chartHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
+        .enableInjection()
     }
 
     private var peakRateBytesPerSec: UInt64 {

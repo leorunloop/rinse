@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 首页（A 纸器物仪表台）：1（开放存储主区）→ 3（核心遥测浮卡）→ 2（无框双栏进程榜）→ 1（极简铭牌页脚）。
 struct OverviewView: View {
-    private static let readableMaxWidth: CGFloat = 1_180
+    @ObserveInjection private var inject
 
     let model: AppModel
     let isFullScreen: Bool
@@ -12,43 +12,43 @@ struct OverviewView: View {
         VStack(spacing: 0) {
             OverviewHeaderBar(model: model, isFullScreen: isFullScreen)
 
-            VStack(spacing: Theme.spacing20) {
-                Spacer(minLength: 0)
+            GeometryReader { geometry in
+                ScrollView(.vertical) {
+                    VStack(spacing: 0) {
+                        StorageHeroZone(model: model)
+                            .frame(maxWidth: .infinity)
 
-                StorageHeroZone(model: model)
-                    .frame(maxWidth: .infinity)
+                        alertBannerIfNeeded
 
-                alertBannerIfNeeded
+                        Spacer(minLength: Theme.spacing16)
 
-                OverviewLiveColumns(model: model)
-                    .frame(maxWidth: .infinity)
+                        OverviewLiveColumns(model: model)
+                            .frame(maxWidth: .infinity)
 
-                OverviewProcessesBand(model: model)
-                    .frame(maxWidth: .infinity)
+                        Spacer(minLength: Theme.spacing16)
 
-                SystemInfoFooter(model: model)
-                    .frame(maxWidth: .infinity)
+                        OverviewProcessesBand(model: model)
+                            .frame(maxWidth: .infinity)
+
+                        Spacer(minLength: Theme.spacing16)
+
+                        SystemInfoFooter(model: model)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .pageContentFrame(scrollableMinHeight: geometry.size.height)
+                }
+                .scrollIndicators(.automatic)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .frame(maxWidth: Self.readableMaxWidth)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .ignoresSafeArea(.container, edges: .top)
-        .toolbar {
-            toolbarAnchor
-        }
-        .toolbarBackground(.hidden, for: .windowToolbar)
         .background(Theme.background)
-        .onChange(of: model.scanPhase) { oldPhase, newPhase in
-            if oldPhase == .scanning, newPhase == .done {
-                CompletionChime.playIfEnabled()
-            }
-        }
+        .enableInjection()
     }
 
     @ViewBuilder private var alertBannerIfNeeded: some View {
         if let incompatibility = model.engineIncompatibilityMessage {
             MiddleAlertStrip(message: "内核版本不兼容，已停用实时采样与扫描：\(incompatibility)", retryAction: nil)
-                .padding(.horizontal, Theme.spacing32)
+                .padding(.top, Theme.spacing16)
         } else if let statusError = model.statusError {
             MiddleAlertStrip(message: statusError) {
                 Task {
@@ -59,25 +59,7 @@ struct OverviewView: View {
                     }
                 }
             }
-            .padding(.horizontal, Theme.spacing32)
-        }
-    }
-
-    // 保留一个隐形工具栏锚点，让 SwiftUI 真正保留 52pt 统一标题栏间距（交通灯内缩 19pt），同时隐藏系统玻璃底托。
-    @ToolbarContentBuilder private var toolbarAnchor: some ToolbarContent {
-        if #available(macOS 26.0, *) {
-            ToolbarItem(placement: .navigation) {
-                Color.clear
-                    .frame(width: 1, height: 1)
-                    .accessibilityHidden(true)
-            }
-            .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .navigation) {
-                Color.clear
-                    .frame(width: 1, height: 1)
-                    .accessibilityHidden(true)
-            }
+            .padding(.top, Theme.spacing16)
         }
     }
 }
@@ -87,6 +69,7 @@ struct OverviewBentoCard<Content: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
+    @ObserveInjection private var inject
 
     let padding: CGFloat
     @ViewBuilder let content: () -> Content
@@ -120,12 +103,14 @@ struct OverviewBentoCard<Content: View>: View {
                 isHovered = hovering
             }
             .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+            .enableInjection()
     }
 }
 
 /// 位于存储主区与遥测卡片之间的紧凑状态提示条（内核不兼容 / 实时读数失败重试）。
 private struct MiddleAlertStrip: View {
     @Environment(\.colorSchemeContrast) private var contrast
+    @ObserveInjection private var inject
 
     let message: String
     let retryAction: (() -> Void)?
@@ -161,6 +146,7 @@ private struct MiddleAlertStrip: View {
                 lineWidth: Theme.hairlineWidth
             )
         )
+        .enableInjection()
     }
 }
 
@@ -171,7 +157,7 @@ private struct StorageHeroZone: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isShowingResultsSheet = false
+    @ObserveInjection private var inject
 
     let model: AppModel
 
@@ -181,7 +167,7 @@ private struct StorageHeroZone: View {
         let lastScan = model.lastScan
         let scanPhase = model.scanPhase
         let isScanning = scanPhase == .scanning
-        let scanDisabled = isScanning || model.engineIncompatibilityMessage != nil
+        let scanDisabled = model.engineIncompatibilityMessage != nil
 
         VStack(alignment: .leading, spacing: Theme.spacing12) {
             HStack(alignment: .center, spacing: Theme.spacing16) {
@@ -190,7 +176,7 @@ private struct StorageHeroZone: View {
                 Spacer(minLength: Theme.spacing16)
 
                 Button {
-                    Task { await model.scan() }
+                    Task { await model.startOrOpenScan() }
                 } label: {
                     HStack(spacing: Theme.spacing8) {
                         if isScanning {
@@ -210,23 +196,16 @@ private struct StorageHeroZone: View {
                     )
                 )
                 .disabled(scanDisabled)
-                .help("开始只读扫描 (⌘R)")
-                .accessibilityLabel(isScanning ? "正在扫描" : "开始扫描")
+                .help(isScanning ? "查看扫描进度" : "开始只读扫描 (⌘R)")
+                .accessibilityLabel(isScanning ? "正在扫描，点击查看进度" : "开始扫描")
             }
 
             CapacityGauge(disk: disk, isScanning: isScanning, hasReadError: statusError != nil)
 
             bottomSummaryRow(disk: disk, statusError: statusError, lastScan: lastScan, scanPhase: scanPhase)
         }
-        .padding(.horizontal, Theme.spacing32)
-        .padding(.top, Theme.spacing4)
-        .padding(.bottom, Theme.spacing4)
         .animation(reduceMotion ? nil : Theme.gentleSpring, value: lastScan)
-        .sheet(isPresented: $isShowingResultsSheet) {
-            if let scan = model.lastScan {
-                ScanResultsSheet(scan: scan)
-            }
-        }
+        .enableInjection()
     }
 
     @ViewBuilder
@@ -334,18 +313,18 @@ private struct StorageHeroZone: View {
                     .font(Theme.fontCaption)
                     .foregroundStyle(Theme.danger)
                 Button("重试") {
-                    Task { await model.scan() }
+                    Task { await model.startOrOpenScan() }
                 }
                 .buttonStyle(GhostButtonStyle())
             }
         } else if let plan = lastScan?.plan {
             let amount = DisplayFormat.byteCount(plan.reclaimableBytes)
             let selectedCount = DisplayFormat.groupedCount(UInt64(plan.selected.count))
-            let prefix = plan.isLowerBound ? "可回收 至少约" : "可回收"
+            let prefix = plan.isLowerBound ? "至少可释放" : "可释放空间"
             let pillText = "\(prefix) \(amount) · 查看 \(selectedCount) 项 ›"
 
             Button {
-                isShowingResultsSheet = true
+                model.openScanResults()
             } label: {
                 Text(pillText)
                     .font(Theme.fontCaption)
@@ -364,7 +343,7 @@ private struct StorageHeroZone: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .help("仅统计上次扫描选中的候选目录，只读不删文件")
+            .help("查看上次扫描结果，只读不删文件")
             .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: Self.pillRevealScale)))
         } else if scanPhase == .scanning {
             Text("扫描中…")

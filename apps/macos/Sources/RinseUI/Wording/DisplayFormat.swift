@@ -162,6 +162,18 @@ enum DisplayFormat {
         "\(oneDecimal(Double(milliseconds) / 1000)) 秒"
     }
 
+    /// 实时流逝计时（`MM:SS`；满 1 小时为 `H:MM:SS`）。
+    static func elapsedClock(seconds: Int) -> String {
+        let clamped = max(0, seconds)
+        let hours = clamped / 3_600
+        let minutes = (clamped % 3_600) / 60
+        let secs = clamped % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, secs)
+        }
+        return String(format: "%02d:%02d", minutes, secs)
+    }
+
     /// 路径的短写法：去掉扫描根与 `Library/` 前缀，只留有信息量的部分。
     ///
     /// 不在 `home` 之内的路径原样返回。

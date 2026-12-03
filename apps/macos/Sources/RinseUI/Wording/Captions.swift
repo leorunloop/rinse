@@ -81,6 +81,66 @@ extension Plan {
         }
         return parts.joined(separator: " · ")
     }
+
+    /// 扫描结果页眉题与数量口径之间的中点分隔符。
+    ///
+    /// 中点不带在句子里、由布局在它两侧各给一个同样的间距：写成 `"· 建议清理…"` 的话，
+    /// 中点左边是布局间距、右边是「布局间距 + 空格宽度」，看上去永远偏左。
+    static let resultsMetaSeparator = "·"
+
+    /// 扫描结果页左上眉题：紧跟大数字之后并共享左轴，一句话交代数字代表的清理对象。
+    ///
+    /// 体积、单位、眉题、数量在同一个基线上连读（`67.5 GB 可释放 · 建议清理 91 / 206 项`），
+    /// 所以眉题不再重复主语式长句，只留动词短语。
+    var resultsHeroTitle: String {
+        if selected.isEmpty {
+            if findings.isEmpty {
+                return isLowerBound ? "可读范围内未发现可清理项" : "当前未发现可清理项"
+            }
+            return isLowerBound ? "可读范围内暂无建议清理项" : "当前暂无建议清理项"
+        }
+        return isLowerBound ? "至少可释放" : "可释放"
+    }
+
+    /// 扫描结果页眉题旁的数量口径（与左眉题共排，交代建议清理占比）。
+    ///
+    /// 不含中点：分隔符见 ``resultsMetaSeparator``，由视图统一给出两侧间距。
+    var resultsScopeBadge: String? {
+        guard !findings.isEmpty else { return nil }
+        let totalCount = DisplayFormat.groupedCount(UInt64(findings.count))
+        guard !selected.isEmpty else {
+            return "共发现 \(totalCount) 项"
+        }
+        let selectedCount = DisplayFormat.groupedCount(UInt64(selected.count))
+        if selected.count < findings.count {
+            return "建议清理 \(selectedCount) / \(totalCount) 项"
+        }
+        return "建议清理 \(selectedCount) 项"
+    }
+
+    /// 扫描结果页右上角紧贴「重新扫描」的紧凑遍历遥测与受限目录提示。
+    var resultsMetaCaption: String {
+        var parts = [
+            "\(DisplayFormat.groupedCount(scan.files)) 文件",
+            DisplayFormat.seconds(milliseconds: scan.elapsedMs),
+        ]
+        if scan.unreadableDirs > 0 {
+            parts.append("\(DisplayFormat.groupedCount(scan.unreadableDirs)) 目录未计入")
+        }
+        if scan.isPartial {
+            parts.append("按时限收尾")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 扫描结果页摘要悬停说明：解释体积口径与受限目录引起的下界提示。
+    var resultsSummaryHelp: String {
+        let base = "以上体积为当前建议清理项（缓存、日志等冗余占用）的去重合计大小。"
+        guard isLowerBound else {
+            return base
+        }
+        return "\(base) 部分目录受权限限制或提前收尾未计入，实际可释放空间至少为此数值。"
+    }
 }
 
 extension ScanStats {

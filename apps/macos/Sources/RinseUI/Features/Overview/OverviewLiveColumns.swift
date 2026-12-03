@@ -3,6 +3,8 @@ import SwiftUI
 
 /// 中段三列全量硬件遥测 Bento 卡片区：CPU、内存与 Swap、网络与磁盘 I/O（三卡等高悬浮）。
 struct OverviewLiveColumns: View {
+    @ObserveInjection private var inject
+
     let model: AppModel
 
     var body: some View {
@@ -20,7 +22,7 @@ struct OverviewLiveColumns: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, Theme.spacing32)
+        .enableInjection()
     }
 }
 
@@ -38,6 +40,7 @@ enum LiveTelemetryMetrics {
 private struct CPULiveColumn: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObserveInjection private var inject
 
     let model: AppModel
 
@@ -106,6 +109,7 @@ private struct CPULiveColumn: View {
             PerCoreBarsView(usages: model.cpuCoresPercent, coreCountHint: Int(cpu?.cores ?? 0))
                 .frame(height: LiveTelemetryMetrics.coreBarsHeight)
         }
+        .enableInjection()
     }
 }
 
@@ -114,27 +118,31 @@ private struct PerCoreBarsView: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObserveInjection private var inject
 
     let usages: [Double]
     let coreCountHint: Int
 
     var body: some View {
         let count = usages.isEmpty ? max(0, coreCountHint) : usages.count
-        if count == 0 {
-            Text("按核占用等待采样…")
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            HStack(alignment: .bottom, spacing: Theme.spacing4) {
-                ForEach(0..<count, id: \.self) { index in
-                    let pct = index < usages.count ? min(Self.fullPercent, max(0, usages[index])) : 0
-                    coreBar(index: index, percent: pct)
+        Group {
+            if count == 0 {
+                Text("按核占用等待采样…")
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .bottom, spacing: Theme.spacing4) {
+                    ForEach(0..<count, id: \.self) { index in
+                        let pct = index < usages.count ? min(Self.fullPercent, max(0, usages[index])) : 0
+                        coreBar(index: index, percent: pct)
+                    }
                 }
+                .animation(reduceMotion ? nil : Theme.gentleSpring, value: usages)
+                .help(tooltipText)
             }
-            .animation(reduceMotion ? nil : Theme.gentleSpring, value: usages)
-            .help(tooltipText)
         }
+        .enableInjection()
     }
 
     private func coreBar(index: Int, percent: Double) -> some View {
@@ -169,6 +177,7 @@ private struct PerCoreBarsView: View {
 private struct MemoryLiveColumn: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObserveInjection private var inject
 
     let model: AppModel
 
@@ -230,6 +239,7 @@ private struct MemoryLiveColumn: View {
 
             SwapCompactRow(memory: memory)
         }
+        .enableInjection()
     }
 
     @ViewBuilder
@@ -337,6 +347,7 @@ private struct SwapCompactRow: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var isShowingExplanation = false
+    @ObserveInjection private var inject
 
     let memory: MemoryStat?
 
@@ -402,5 +413,6 @@ private struct SwapCompactRow: View {
             .frame(height: LiveTelemetryMetrics.swapBarHeight)
             .accessibilityHidden(true)
         }
+        .enableInjection()
     }
 }

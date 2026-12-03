@@ -3,6 +3,8 @@ import SwiftUI
 
 /// 下段无框宽幅双栏进程榜单：左列 CPU 占用最高 Top 4，中间发丝竖线，右列常驻内存最高 Top 4。
 struct OverviewProcessesBand: View {
+    @ObserveInjection private var inject
+
     let model: AppModel
 
     var body: some View {
@@ -30,7 +32,7 @@ struct OverviewProcessesBand: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, Theme.spacing32)
+        .enableInjection()
     }
 }
 
@@ -43,6 +45,7 @@ private struct ProcessColumn: View {
     private static let rowHeight: CGFloat = 28
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @ObserveInjection private var inject
 
     let title: String
     let subtitle: String
@@ -86,6 +89,7 @@ private struct ProcessColumn: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .enableInjection()
     }
 
     private var barFill: Color {
@@ -133,6 +137,7 @@ private struct ProcessRowView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
+    @ObserveInjection private var inject
 
     let rank: Int
     let entry: ProcessEntry
@@ -188,12 +193,14 @@ private struct ProcessRowView: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
         .help(tooltip)
+        .enableInjection()
     }
 }
 
 /// 窗口底部极简本机铭牌页脚：收拢芯片、机型、系统版本与已运行时长。
 struct SystemInfoFooter: View {
     @Environment(\.colorSchemeContrast) private var contrast
+    @ObserveInjection private var inject
 
     let model: AppModel
 
@@ -224,7 +231,6 @@ struct SystemInfoFooter: View {
                     .foregroundStyle(model.statusError != nil ? Theme.danger : Theme.textTertiary(for: contrast))
             }
         }
-        .padding(.horizontal, Theme.spacing32)
-        .padding(.bottom, Theme.spacing20)
+        .enableInjection()
     }
 }

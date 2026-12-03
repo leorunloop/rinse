@@ -73,6 +73,53 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// 白底微浮胶囊次按钮：与纯白卡片同材质的次操作，靠描边与轻投影浮起，不抢主按钮。
+///
+/// `GhostButtonStyle` 是透明线框，落在暖纸底上够用；但扫描结果页这颗按钮紧邻下方纯白卡片，
+/// 透明底会显得单薄、与卡片的器物语言脱节，所以这里给它「白面 + 微边 + 轻影」三层。
+struct CapsuleSecondaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isActive = isHovered && isEnabled
+
+        configuration.label
+            .font(Theme.fontCaption)
+            .foregroundStyle(isActive ? Theme.textPrimary : Theme.textSecondary)
+            .padding(.horizontal, Theme.spacing12)
+            .padding(.vertical, Theme.spacing6)
+            .background(Theme.surface, in: Capsule())
+            .overlay(
+                Capsule().strokeBorder(
+                    Theme.cardBorder(for: contrast, isHovered: isActive),
+                    lineWidth: Theme.hairlineWidth
+                )
+            )
+            .shadow(
+                color: isActive ? Theme.cardShadowHover : Theme.cardShadow,
+                radius: Theme.segmentedShadowRadius,
+                x: 0,
+                y: Theme.segmentedShadowY
+            )
+            .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? Theme.buttonPressedScale : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
+                value: isHovered
+            )
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
+                value: configuration.isPressed
+            )
+            .onHover { hovering in
+                isHovered = hovering
+            }
+    }
+}
+
 /// 次要操作按钮：只有描边，悬停抬升、按下填充、禁用降不透明度。
 struct GhostButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled

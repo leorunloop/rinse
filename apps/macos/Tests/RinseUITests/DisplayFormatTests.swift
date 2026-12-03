@@ -103,4 +103,15 @@ import Testing
         #expect(DisplayFormat.uptime(72_240) == "20 时 04 分")
         #expect(DisplayFormat.uptime(90_000) == "1 天 1 时")
     }
+
+    @Test(arguments: [
+        (-5, "00:00"),
+        (0, "00:00"),
+        (4, "00:04"),
+        (65, "01:05"),
+        (3_661, "1:01:01"),
+    ])
+    func elapsedClockFormatsSecondsDeterministically(seconds: Int, expected: String) {
+        #expect(DisplayFormat.elapsedClock(seconds: seconds) == expected)
+    }
 }

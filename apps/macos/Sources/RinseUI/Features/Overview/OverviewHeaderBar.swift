@@ -3,10 +3,8 @@ import SwiftUI
 
 /// 首页顶部纯控制条：52pt 统一标题栏高度，左侧在 84pt 呼吸间距处放干净字标，右侧仅留年月日时分秒。
 struct OverviewHeaderBar: View {
-    private static let chromeBarHeight: CGFloat = 52
-    private static let trafficLightInset: CGFloat = 84
-
     @Environment(\.colorSchemeContrast) private var contrast
+    @ObserveInjection private var inject
 
     let model: AppModel
     let isFullScreen: Bool
@@ -22,10 +20,8 @@ struct OverviewHeaderBar: View {
 
             trailingStatus
         }
-        .padding(.leading, isFullScreen ? Theme.spacing32 : Self.trafficLightInset)
-        .padding(.trailing, Theme.spacing32)
-        .frame(height: Self.chromeBarHeight)
-        .background(Theme.headerSurface)
+        .pageHeaderChrome(isFullScreen: isFullScreen)
+        .enableInjection()
     }
 
     @ViewBuilder private var trailingStatus: some View {

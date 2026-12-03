@@ -7,6 +7,7 @@ package struct RootView: View {
     package static let defaultWindowSize = CGSize(width: 960, height: 644)
     private static let minimumSize = CGSize(width: 880, height: 600)
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let model: AppModel
     @State private var isFullScreen = false
 
@@ -15,25 +16,63 @@ package struct RootView: View {
     }
 
     package var body: some View {
-        OverviewView(model: model, isFullScreen: isFullScreen)
-            .frame(
-                minWidth: Self.minimumSize.width,
-                idealWidth: Self.defaultWindowSize.width,
-                maxWidth: .infinity,
-                minHeight: Self.minimumSize.height,
-                idealHeight: Self.defaultWindowSize.height,
-                maxHeight: .infinity
-            )
-            .background(Theme.background)
-            .background(
-                WindowFrameGuard(targetSize: Self.defaultWindowSize) { fullScreen in
-                    if isFullScreen != fullScreen {
-                        isFullScreen = fullScreen
-                    }
+        ZStack {
+            switch model.route {
+            case .overview:
+                OverviewView(model: model, isFullScreen: isFullScreen)
+                    .transition(reduceMotion ? .identity : .opacity)
+            case .scan:
+                ScanView(model: model, isFullScreen: isFullScreen)
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: model.route)
+        .ignoresSafeArea(.container, edges: .top)
+        .toolbar {
+            toolbarAnchor
+        }
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .frame(
+            minWidth: Self.minimumSize.width,
+            idealWidth: Self.defaultWindowSize.width,
+            maxWidth: .infinity,
+            minHeight: Self.minimumSize.height,
+            idealHeight: Self.defaultWindowSize.height,
+            maxHeight: .infinity
+        )
+        .background(Theme.background)
+        .background(
+            WindowFrameGuard(targetSize: Self.defaultWindowSize) { fullScreen in
+                if isFullScreen != fullScreen {
+                    isFullScreen = fullScreen
                 }
-            )
-            .tint(Theme.accent)
-            .modifier(LiveUpdateLifecycle(model: model))
+            }
+        )
+        .tint(Theme.accent)
+        .modifier(LiveUpdateLifecycle(model: model))
+        .onChange(of: model.scanPhase) { oldPhase, newPhase in
+            if oldPhase == .scanning, newPhase == .done {
+                CompletionChime.playIfEnabled()
+            }
+        }
+    }
+
+    // 保留一个隐形工具栏锚点，让 SwiftUI 真正保留 52pt 统一标题栏间距（交通灯内缩 19pt），同时隐藏系统玻璃底托。
+    @ToolbarContentBuilder private var toolbarAnchor: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: .navigation) {
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .accessibilityHidden(true)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .navigation) {
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 

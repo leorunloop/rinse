@@ -2,6 +2,12 @@ import Foundation
 import Observation
 import RinseContract
 
+/// 主窗口顶层页面路由。
+package enum AppRoute: Equatable, Sendable {
+    case overview
+    case scan
+}
+
 /// 界面状态：系统读数（每秒一帧），以及扫描（同一时刻只有一个在跑）。
 ///
 /// 这里不碰 AppKit，也不知道内核是怎么调用的：窗口与系统事件由视图转进来，内核经由
@@ -59,7 +65,10 @@ package final class AppModel {
     package private(set) var topCpuProcesses: [ProcessEntry] = []
     /// 当前常驻内存最高的进程榜单。
     package private(set) var topMemoryProcesses: [ProcessEntry] = []
+    package private(set) var route: AppRoute = .overview
     package private(set) var scanPhase: ScanPhase = .idle
+    /// 当前进行中扫描的开始时间；未在扫描时为 `nil`。
+    package private(set) var scanStartedAt: Date?
     /// 最近一次成功的扫描。重新扫描期间、以及重新扫描失败之后，都保留上一次的结果。
     package private(set) var lastScan: CompletedScan?
     /// 下一次扫描用的档位。
@@ -246,7 +255,28 @@ package final class AppModel {
         topCpuProcesses = []
     }
 
-    // MARK: 扫描
+    // MARK: 路由与扫描
+
+    /// 返回概览首页；若正在扫描，任务继续在后台完成。
+    package func openOverview() {
+        route = .overview
+    }
+
+    /// 切到独立扫描页展示最近一次扫描结果（或当前状态）。
+    package func openScanResults() {
+        route = .scan
+    }
+
+    /// 切到独立扫描页；若未在扫描且内核兼容则触发扫描，若已在扫描中则仅切回扫描页。
+    package func startOrOpenScan() async {
+        if scanPhase == .scanning {
+            route = .scan
+            return
+        }
+        guard engineIncompatibility == nil else { return }
+        route = .scan
+        await scan()
+    }
 
     /// 按当前选中的档位扫描一次，结束后才返回；已经在扫描时什么都不做。
     package func scan() async {
@@ -256,13 +286,16 @@ package final class AppModel {
             return
         }
         scanPhase = .scanning
+        scanStartedAt = Date()
         let panel = panel
         do {
             let home = try await scanRoot()
             let plan = try await engine.scan(ScanRequest(home: home, panel: panel))
             lastScan = CompletedScan(home: home, plan: plan)
+            scanStartedAt = nil
             scanPhase = .done
         } catch {
+            scanStartedAt = nil
             scanPhase = .failed(error.localizedDescription)
         }
     }

@@ -1,0 +1,253 @@
+import AppKit
+import RinseContract
+import SwiftUI
+
+/// 扫描结果列表里的发现行：体积占比微光底、路径、可选过滤徽章、归属、静默风险、体积、变动时间与 Finder 按钮。
+struct ScanFindingRow: View {
+    static let columnSpacing: CGFloat = 10
+    static let rowPaddingH: CGFloat = Theme.spacing20
+    static let categoryWidth: CGFloat = 54
+    static let sizeWidth: CGFloat = 70
+    static let ageWidth: CGFloat = 62
+    static let revealWidth: CGFloat = 24
+    static let rowHeight: CGFloat = 41
+    static let minWashFraction = 0.02
+
+    private static let statusDotDiameter: CGFloat = 6
+    private static let dotLeadingInset: CGFloat = Theme.spacing8
+    private static let ringLineWidth: CGFloat = 1.3
+    private static let tagPaddingH: CGFloat = 6
+    private static let tagPaddingV: CGFloat = 2
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    let finding: Finding
+    let home: String
+    let category: ScanResultCategory
+    let showsCategoryTag: Bool
+    let showsSelectionDot: Bool
+    let relativeShare: Double
+    let isSelected: Bool
+    var skipReason: String? = nil
+    var showsHairline = true
+
+    var body: some View {
+        let relativePath = DisplayFormat.shortPath(finding.path, home: home)
+
+        HStack(spacing: Self.columnSpacing) {
+            Text(relativePath)
+                .font(Theme.fontBody)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(finding.path)
+
+            if showsSelectionDot, !isSelected {
+                Text("已过滤")
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .padding(.horizontal, Self.tagPaddingH)
+                    .padding(.vertical, Self.tagPaddingV)
+                    .background(Theme.surfaceRaised.opacity(ScanStageMetrics.filteredTagFillOpacity))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+                    .fixedSize()
+                    .help(skipReason ?? "未纳入建议清理")
+            }
+
+            Spacer(minLength: Theme.spacing6)
+
+            if showsCategoryTag {
+                Text(category.shortLabel)
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .lineLimit(1)
+                    .frame(width: Self.categoryWidth, alignment: .trailing)
+            }
+
+            RiskChip(risk: finding.risk)
+
+            Text(DisplayFormat.byteCount(finding.bytes))
+                .font(Theme.fontTableNumber)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .frame(width: Self.sizeWidth, alignment: .trailing)
+
+            Text(DisplayFormat.age(days: finding.ageDays))
+                .font(Theme.fontCaption)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: Self.ageWidth, alignment: .trailing)
+
+            FinderRevealButton(path: finding.path, relativeLabel: relativePath, isHovered: isHovered)
+        }
+        .padding(.horizontal, Self.rowPaddingH)
+        .frame(height: Self.rowHeight)
+        .overlay(alignment: .leading) {
+            if showsSelectionDot {
+                selectionIndicator
+                    .padding(.leading, Self.dotLeadingInset)
+            }
+        }
+        .background {
+            ScanRowBackdrop(bytes: finding.bytes, relativeShare: relativeShare, isHovered: isHovered)
+        }
+        .overlay(alignment: .bottom) {
+            if showsHairline {
+                Hairline(color: Theme.borderSubtle)
+            }
+        }
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+    }
+
+    @ViewBuilder
+    private var selectionIndicator: some View {
+        if isSelected {
+            StatusDot(color: Theme.accent, diameter: Self.statusDotDiameter)
+                .help("已纳入建议清理")
+        } else {
+            Circle()
+                .strokeBorder(Theme.border(for: contrast), lineWidth: Self.ringLineWidth)
+                .frame(width: Self.statusDotDiameter, height: Self.statusDotDiameter)
+                .help(skipReason ?? "未纳入建议清理")
+        }
+    }
+}
+
+/// 扫描结果列表里的已过滤行：优先展示路径、所属域、简化过滤原因、体积与 Finder 按钮。
+struct ScanSkippedRow: View {
+    static let reasonWidth: CGFloat = 176
+    private static let indexWidth: CGFloat = 38
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    let index: Int
+    let item: SkippedFindingItem
+    let home: String
+    let showsCategoryTag: Bool
+    let relativeShare: Double
+    var showsHairline = true
+
+    var body: some View {
+        HStack(spacing: ScanFindingRow.columnSpacing) {
+            if let path = item.path {
+                let relativePath = DisplayFormat.shortPath(path, home: home)
+                Text(relativePath)
+                    .font(Theme.fontBody)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(path)
+
+                Spacer(minLength: Theme.spacing6)
+
+                if showsCategoryTag {
+                    Text(item.category.shortLabel)
+                        .font(Theme.fontMicro)
+                        .foregroundStyle(Theme.textTertiary(for: contrast))
+                        .lineLimit(1)
+                        .frame(width: ScanFindingRow.categoryWidth, alignment: .trailing)
+                }
+
+                Text(item.reason)
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(width: Self.reasonWidth, alignment: .trailing)
+                    .help(item.reason)
+
+                Text(item.finding.map { DisplayFormat.byteCount($0.bytes) } ?? DisplayFormat.unavailable)
+                    .font(Theme.fontTableNumber)
+                    .foregroundStyle(item.finding == nil ? Theme.textTertiary(for: contrast) : Theme.textPrimary)
+                    .lineLimit(1)
+                    .frame(width: ScanFindingRow.sizeWidth, alignment: .trailing)
+
+                FinderRevealButton(path: path, relativeLabel: relativePath, isHovered: isHovered)
+            } else {
+                Text("#\(index)")
+                    .font(Theme.fontTableNumber)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .frame(width: Self.indexWidth, alignment: .trailing)
+
+                Text(item.reason)
+                    .font(Theme.fontBody)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(item.reason)
+
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, ScanFindingRow.rowPaddingH)
+        .frame(height: ScanFindingRow.rowHeight)
+        .background {
+            ScanRowBackdrop(bytes: item.bytes, relativeShare: relativeShare, isHovered: isHovered)
+        }
+        .overlay(alignment: .bottom) {
+            if showsHairline {
+                Hairline(color: Theme.borderSubtle)
+            }
+        }
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+    }
+}
+
+private struct ScanRowBackdrop: View {
+
+    let bytes: UInt64
+    let relativeShare: Double
+    let isHovered: Bool
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if bytes > 0 {
+                let share = max(ScanFindingRow.minWashFraction, min(1, max(0, relativeShare)))
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(Theme.accent.opacity(ScanStageMetrics.rowWashOpacity))
+                        .frame(width: geometry.size.width * CGFloat(share))
+                }
+                .allowsHitTesting(false)
+            }
+
+            if isHovered {
+                Theme.surfaceRaised.opacity(ScanStageMetrics.hoverRowOpacity)
+            }
+        }
+    }
+}
+
+private struct FinderRevealButton: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    let path: String
+    let relativeLabel: String
+    let isHovered: Bool
+
+    var body: some View {
+        Button {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        } label: {
+            Image(systemName: "folder")
+                .font(Theme.fontInlineIcon)
+                .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textTertiary(for: contrast))
+                .opacity(isHovered ? ScanStageMetrics.finderIconHoverOpacity : ScanStageMetrics.finderIconIdleOpacity)
+                .frame(width: ScanFindingRow.revealWidth, height: ScanFindingRow.revealWidth)
+                .background(
+                    isHovered ? Theme.surfaceRaised.opacity(ScanStageMetrics.finderButtonHoverFillOpacity) : Color.clear
+                )
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("在 Finder 中显示")
+        .accessibilityLabel("在 Finder 中显示 \(relativeLabel)")
+    }
+}

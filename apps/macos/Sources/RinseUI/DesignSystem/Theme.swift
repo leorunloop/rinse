@@ -24,6 +24,8 @@ enum Theme {
     static let segmentedTrack = Color(light: 0xEAE5DB, dark: 0x24282C)
     /// 悬停态、选中行与进度条底槽。
     static let surfaceRaised = Color(light: 0xEAE5DB, dark: 0x24282C)
+    /// 列表次级表头与内嵌分段面板的极浅纸面底色。
+    static let surfaceSubtle = Color(light: 0xFAF8F4, dark: 0x23272B)
     /// 器物微线、分隔发丝线与次按钮描边。
     static let border = Color(light: 0xDDD7CA, dark: 0x2F343A)
     /// 卡片常规态极淡半透明微边。
@@ -70,6 +72,8 @@ enum Theme {
     static let onAccent = Color(light: 0xFFFFFF, dark: 0x121517)
     /// 强调徽章与水线提示的极淡底色。
     static let accentSubtle = Color(light: 0xE2F2EF, dark: 0x19312F)
+    /// 左侧导览卡片内选中项的柔润海盐青浅晕底色。
+    static let railSelectedFill = Color(light: 0xEAF3F1, dark: 0x76D6CE, darkAlpha: 0.11)
     /// 存储条「可清除」区段清透浅水绿（呼应 A 纸图标 `#8FD9D3` 水线）。
     static let purgeableTint = Color(light: 0x8FD9D3, dark: 0x2B6F69)
     /// 内存最重段（App）深青墨，与海盐青同源不杂。
@@ -81,6 +85,7 @@ enum Theme {
 
     // MARK: 语义色（只用于风险等级、内存压力警告与错误）
 
+    static let safe = Color(light: 0x157A4B, dark: 0x4ADE80)
     static let caution = Color(light: 0xB45309, dark: 0xF59E0B)
     static let danger = Color(light: 0xC23030, dark: 0xF87171)
 
@@ -124,13 +129,22 @@ enum Theme {
     // MARK: 字体
 
     static let fontMicro = Font.system(size: 11, weight: .medium)
+    static let fontMicroMono = Font.system(size: 11, weight: .regular, design: .monospaced)
     static let fontCaption = Font.system(size: 12, weight: .medium)
+    static let fontCaptionMono = Font.system(size: 12, weight: .regular, design: .monospaced)
     static let fontBody = Font.system(size: 13, weight: .regular)
+    static let fontBodyMedium = Font.system(size: 13, weight: .medium)
+    static let fontCardTitle = Font.system(size: 14, weight: .semibold)
+    static let fontCardIcon = Font.system(size: 16, weight: .medium)
     static let fontTitle = Font.system(size: 18, weight: .semibold)
     /// 三列指标卡主数字（内存 / CPU / Swap），一眼扫读。
     static let fontMetric = Font.system(size: 26, weight: .semibold)
     /// 展示级主角数字。一屏只允许一个。
     static let fontHero = Font.system(size: 44, weight: .semibold)
+    /// 展示级主角数字后的单位后缀（如 GB），克制承托主角数字。
+    static let fontHeroUnit = Font.system(size: 16, weight: .medium)
+    /// 扫描结果页主角体积数字：紧凑摘要头的主角尺寸，比首页 `fontHero` 小一档，给下方工作台让位。
+    static let fontScanHero = Font.system(size: 33, weight: .semibold, design: .rounded)
     /// 等宽读数与可回收高亮数值。
     static let fontReadout = Font.system(size: 14, weight: .medium, design: .monospaced)
     static let fontTableNumber = Font.system(size: 13, design: .monospaced)
@@ -175,9 +189,19 @@ enum Theme {
     static let radiusChip: CGFloat = 6
     /// 细微进度条、核心柱状条这类微图形。
     static let radiusMicro: CGFloat = 2
+    /// 扫描结果页 8pt 分段构成段的圆角：取段高的一半，端头是完整半圆。
+    static let radiusSegment: CGFloat = 4
+    /// 扫描结果页构成段的段间缝隙：3pt，让色块切片在暖纸底上各自独立又不散开。
+    static let spacingSegmentGap: CGFloat = 3
     /// 分段胶囊内边距。
     static let segmentedPadding: CGFloat = 3
     static let hairlineWidth: CGFloat = 1
+    /// 所有主页面内容区（顶栏以下）的四边等距外边距与最大可读宽度。
+    static let pagePadding: CGFloat = spacing24
+    static let pageMaxWidth: CGFloat = 1_180
+    /// 统一标题栏高度与非全屏交通灯安全内缩。
+    static let chromeBarHeight: CGFloat = 52
+    static let trafficLightInset: CGFloat = 84
 
     // MARK: 不透明度与动效
 
@@ -187,8 +211,9 @@ enum Theme {
     static let buttonPressedScale: CGFloat = 0.98
     /// 所有禁用控件的统一不透明度。
     static let disabledOpacity = 0.38
-    /// 徽标的底：在语义色上取很淡的一层。
+    /// 徽标的底与细描边：在语义色上取清淡通透的一层，常规与增强对比度下都保持可读性。
     static let tintFillOpacity = 0.12
+    static let tintBorderOpacity = 0.24
     /// 悬停、按压与状态切换的短促缓出时长（秒）。
     static let transitionDuration = 0.16
     /// 实时数字 `.contentTransition(.numericText())` 的过渡时长（秒）。

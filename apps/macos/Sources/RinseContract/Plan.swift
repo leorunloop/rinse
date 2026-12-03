@@ -57,8 +57,15 @@ package struct SelectedItem: Decodable, Equatable, Sendable {
 
 /// 没有入选的一项及其原因。
 package struct SkipNote: Decodable, Equatable, Sendable {
+    /// 被跳过的候选路径（新版内核载荷会提供；测试夹具缺省时为 `nil`）。
+    package let path: String?
     /// 给人看的原因。不要解析这句话做逻辑。
     package let reason: String
+
+    package init(path: String? = nil, reason: String) {
+        self.path = path
+        self.reason = reason
+    }
 }
 
 /// 选档留痕：这次的档位是怎么定的。

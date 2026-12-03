@@ -5,6 +5,7 @@ import SwiftUI
 struct IOAndPowerColumn: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObserveInjection private var inject
 
     let model: AppModel
 
@@ -34,6 +35,7 @@ struct IOAndPowerColumn: View {
                 powerRow(power: model.power)
             }
         }
+        .enableInjection()
     }
 
     private func networkRatesRow(net: NetworkStat?) -> some View {

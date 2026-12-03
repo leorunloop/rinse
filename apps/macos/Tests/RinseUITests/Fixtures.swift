@@ -65,6 +65,7 @@ extension Plan {
         generatedAtUnix: UInt64 = 1_795_159_331,
         findings: [Finding] = [],
         selectedIDs: [String] = [],
+        skipped: [SkipNote] = [],
         reclaimableBytes: UInt64 = 0,
         scan: ScanStats = .fixture()
     ) -> Plan {
@@ -73,7 +74,7 @@ extension Plan {
             generatedAtUnix: generatedAtUnix,
             findings: findings,
             selected: selectedIDs.map { SelectedItem(findingID: $0) },
-            skipped: [],
+            skipped: skipped,
             reclaimableBytes: reclaimableBytes,
             dispatch: DispatchTrace(reasons: ["用户指定档位"]),
             scan: scan
