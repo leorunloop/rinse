@@ -26,6 +26,22 @@ package final class AppModel {
         case failed(String)
     }
 
+    /// 一键清理进行到哪一步。
+    package enum CleanPhase: Equatable, Sendable {
+        /// 没有正在进行的清理，也没有上一次清理的结果。
+        case idle
+        /// 正在把文件移入废纸篓。
+        case applying
+        /// 最近一次清理完成，附完整报告。
+        case applied(ApplyReport)
+        /// 正在按 journal 逆序放回。
+        case rollingBack(batchID: String)
+        /// 最近一次撤销完成，附完整报告。
+        case rolledBack(RollbackReport)
+        /// 清理或撤销失败，附给人看的原因。
+        case failed(String)
+    }
+
     /// 采样节奏。内核按这个节奏识别「隔了太久」的样本（见 `rinse.h` 的 `rinse_sample_json`）。
     private static let sampleInterval: Duration = .seconds(1)
     /// 定时允许的偏差：读数不需要卡准整秒，留出余量让系统合并唤醒。
@@ -73,6 +89,16 @@ package final class AppModel {
     package private(set) var lastScan: CompletedScan?
     /// 下一次扫描用的档位。
     package var panel: PanelChoice = .auto
+    /// 一键清理的状态。
+    package private(set) var cleanPhase: CleanPhase = .idle
+    /// 已成功移入废纸篓的发现 id：对应行置灰并禁止二次清理。重新扫描时清空。
+    package private(set) var cleanedFindingIDs: Set<String> = []
+    /// 最近一次**成功**的清理报告。
+    ///
+    /// 单独存一份而不是只放在 `cleanPhase` 里：下一次清理会先进入 `.applying`，
+    /// 若那一批失败，`cleanPhase` 变成 `.failed`，上一批的撤销入口就再也回不来了——
+    /// 而那些文件确实还在废纸篓里。所以撤销能力必须独立于当前阶段存活。
+    package private(set) var lastBatch: ApplyReport?
 
     private let engine: any RinseEngine
     /// 内核接口对不上时的说明；对得上为 `nil`。对不上就不再调用内核的任何入口。
@@ -292,12 +318,84 @@ package final class AppModel {
             let home = try await scanRoot()
             let plan = try await engine.scan(ScanRequest(home: home, panel: panel))
             lastScan = CompletedScan(home: home, plan: plan)
+            // 新一次扫描意味着列表重排：上一次的「已移入废纸篓」标记不再适用。
+            cleanedFindingIDs = []
+            cleanPhase = .idle
             scanStartedAt = nil
             scanPhase = .done
         } catch {
             scanStartedAt = nil
             scanPhase = .failed(error.localizedDescription)
         }
+    }
+
+    /// 当前是否正在清理或撤销：期间要锁住重扫与勾选，防止并发重入。
+    package var isCleaning: Bool {
+        switch cleanPhase {
+        case .applying, .rollingBack: return true
+        case .idle, .applied, .rolledBack, .failed: return false
+        }
+    }
+
+    /// 执行一次清理。
+    ///
+    /// 无论如何都会重新读一次系统状态：清理改变了磁盘占用，界面上的读数必须跟上。
+    package func applyClean(scopeLabel: String, items: [ApplyItem]) async {
+        guard !isCleaning, !items.isEmpty else { return }
+        if let engineIncompatibility {
+            cleanPhase = .failed(engineIncompatibility)
+            return
+        }
+        cleanPhase = .applying
+        do {
+            let home = try await scanRoot()
+            let request = ApplyRequest(
+                home: home,
+                scopeLabel: scopeLabel,
+                // 只有用户真正勾了谨慎项，才向内核授权。
+                allowCaution: items.contains { $0.risk == .caution },
+                items: items
+            )
+            let report = try await engine.apply(request)
+            // 清理完成提示音：与扫描完成沿用同一个开关与同一段声音。
+            CompletionChime.playIfEnabled()
+            cleanedFindingIDs.formUnion(report.trashedOutcomes.map(\.findingID))
+            if report.canRollback {
+                lastBatch = report
+            }
+            cleanPhase = .applied(report)
+            await refreshStatus()
+        } catch {
+            cleanPhase = .failed(error.localizedDescription)
+            await refreshStatus()
+        }
+    }
+
+    /// 撤销最近一次**成功**的清理。
+    ///
+    /// 依据 `lastBatch` 而不是当前阶段：上一批成功后用户又清了一批并失败时，
+    /// 上一批仍然可撤销。
+    package func rollbackLastClean() async {
+        guard let report = lastBatch, report.canRollback, !isCleaning else { return }
+        cleanPhase = .rollingBack(batchID: report.batchID)
+        do {
+            let home = try await scanRoot()
+            let result = try await engine.rollback(RollbackRequest(home: home, batchID: report.batchID))
+            // 成功放回的条目恢复正常行态；跳过的（原路径已被重建）保持已清理标记。
+            cleanedFindingIDs.subtract(result.restoredIDs)
+            // 撤销过的批次不再可撤销：重复点会把已放回的文件再"移回"，没有意义。
+            lastBatch = nil
+            cleanPhase = .rolledBack(result)
+            await refreshStatus()
+        } catch {
+            cleanPhase = .failed(error.localizedDescription)
+        }
+    }
+
+    /// 收起清理结果条，回到普通浏览态（不影响 ``cleanedFindingIDs``）。
+    package func dismissCleanResult() {
+        guard !isCleaning else { return }
+        cleanPhase = .idle
     }
 
     /// 扫描根取内核报告的 home（它认 `RINSE_HOME`），不另外去问系统；还没读到过就现读一次。

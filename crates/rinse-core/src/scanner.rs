@@ -142,6 +142,11 @@ fn root_as_item(summary: &WalkSummary) -> ChildSummary {
 }
 
 fn make_finding(target: &TargetSpec, item: &ChildSummary, now: u64) -> Finding {
+    // 风险按「相对目标根的子路径」精化：同一目标的子项可能是两种风险。
+    let relative = item
+        .path
+        .strip_prefix(&target.path)
+        .unwrap_or(Path::new(""));
     let age_days = item
         .newest_unix
         .map(|modified| now.saturating_sub(modified) / SECONDS_PER_DAY);
@@ -156,7 +161,7 @@ fn make_finding(target: &TargetSpec, item: &ChildSummary, now: u64) -> Finding {
         path: item.path.clone(),
         kind: target.kind,
         bytes: item.bytes,
-        risk: target.risk,
+        risk: target.risk_for(relative),
         age_days,
         note,
     }

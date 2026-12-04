@@ -23,10 +23,10 @@ package enum ContractCodec {
         }
     }
 
-    /// 把扫描请求编码成 JSON。
+    /// 把请求编码成 JSON。
     ///
     /// - Throws: ``ContractError``。
-    package static func encode(_ request: ScanRequest) throws -> Data {
+    package static func encode(_ request: some Encodable) throws -> Data {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         // 键的顺序不属于契约；固定下来只是让同一个请求每次都是同一段文本。

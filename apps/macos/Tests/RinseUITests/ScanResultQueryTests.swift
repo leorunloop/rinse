@@ -13,7 +13,8 @@ import Testing
                 kind: .cache,
                 bytes: 500_000,
                 risk: .safe,
-                ageDays: 10
+                ageDays: 10,
+                note: "12 个文件"
             ),
             Finding(
                 id: "user-caches-brew",
@@ -21,7 +22,8 @@ import Testing
                 kind: .cache,
                 bytes: 200_000,
                 risk: .safe,
-                ageDays: 10
+                ageDays: 10,
+                note: "12 个文件"
             ),
             Finding(
                 id: "pkg-manager-caches-1",
@@ -29,7 +31,8 @@ import Testing
                 kind: .cache,
                 bytes: 400_000,
                 risk: .safe,
-                ageDays: 5
+                ageDays: 5,
+                note: "12 个文件"
             ),
             Finding(
                 id: "user-logs-1",
@@ -37,7 +40,8 @@ import Testing
                 kind: .log,
                 bytes: 300_000,
                 risk: .safe,
-                ageDays: nil
+                ageDays: nil,
+                note: "12 个文件"
             ),
             Finding(
                 id: "xcode-derived-1",
@@ -45,7 +49,8 @@ import Testing
                 kind: .derivedData,
                 bytes: 800_000,
                 risk: .safe,
-                ageDays: nil
+                ageDays: nil,
+                note: "12 个文件"
             ),
             Finding(
                 id: "large-1",
@@ -53,7 +58,8 @@ import Testing
                 kind: .largeFile,
                 bytes: 900_000,
                 risk: .caution,
-                ageDays: 45
+                ageDays: 45,
+                note: "12 个文件"
             ),
         ]
         let skipped: [SkipNote] = [
@@ -85,7 +91,8 @@ import Testing
             kind: .cache,
             bytes: 1_000,
             risk: .safe,
-            ageDays: 1
+            ageDays: 1,
+            note: "12 个文件"
         )
         let nestedBrew = Finding(
             id: "user-caches-brew",
@@ -93,7 +100,8 @@ import Testing
             kind: .cache,
             bytes: 1_000,
             risk: .safe,
-            ageDays: 1
+            ageDays: 1,
+            note: "12 个文件"
         )
         let nestedPnpm = Finding(
             id: "user-caches-pnpm",
@@ -101,7 +109,8 @@ import Testing
             kind: .cache,
             bytes: 1_000,
             risk: .safe,
-            ageDays: 1
+            ageDays: 1,
+            note: "12 个文件"
         )
         let explicitPkg = Finding(
             id: "pkg-manager-caches-npm",
@@ -109,7 +118,8 @@ import Testing
             kind: .cache,
             bytes: 1_000,
             risk: .safe,
-            ageDays: 1
+            ageDays: 1,
+            note: "12 个文件"
         )
         let simCache = Finding(
             id: "simulator-caches-sim",
@@ -117,7 +127,8 @@ import Testing
             kind: .cache,
             bytes: 1_000,
             risk: .caution,
-            ageDays: 30
+            ageDays: 30,
+            note: "12 个文件"
         )
         let saved = Finding(
             id: "saved-state-app",
@@ -125,7 +136,8 @@ import Testing
             kind: .savedState,
             bytes: 1_000,
             risk: .caution,
-            ageDays: 10
+            ageDays: 10,
+            note: "12 个文件"
         )
 
         #expect(ScanDomain.classify(appCache, home: home) == .domain(.appCaches))
@@ -389,7 +401,8 @@ import Testing
             kind: .unknown,
             bytes: 1_000,
             risk: .safe,
-            ageDays: 1
+            ageDays: 1,
+            note: "12 个文件"
         )
         let unknownPath = Finding(
             id: "mystery-path-1",
@@ -397,7 +410,8 @@ import Testing
             kind: .other,
             bytes: 1_000,
             risk: .safe,
-            ageDays: 1
+            ageDays: 1,
+            note: "12 个文件"
         )
 
         #expect(ScanDomain.classify(unknownKind, home: home) == .other)

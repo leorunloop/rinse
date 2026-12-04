@@ -95,7 +95,15 @@ struct ScanView: View {
         ScanResultsView(
             scan: scan,
             isShowingStaleFromFailure: isStale,
-            onRescan: { Task { await model.scan() } }
+            cleanedFindingIDs: model.cleanedFindingIDs,
+            cleanPhase: model.cleanPhase,
+            lastBatch: model.lastBatch,
+            onRescan: { Task { await model.scan() } },
+            onApply: { scopeLabel, items in
+                Task { await model.applyClean(scopeLabel: scopeLabel, items: items) }
+            },
+            onRollback: { Task { await model.rollbackLastClean() } },
+            onDismissResult: { model.dismissCleanResult() }
         )
     }
 

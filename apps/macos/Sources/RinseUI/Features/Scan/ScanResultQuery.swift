@@ -50,15 +50,79 @@ package struct ScanResultQuery: Equatable, Sendable {
     package var tab: ScanResultTab
     package var selectedCategory: ScanResultCategory?
     package var sort: ScanResultSort
+    /// 用户勾选要清理的发现 id。
+    ///
+    /// 扫描完成时默认只勾 `Safe` 项（见 ``checkedIDsByDefault(for:)``）；用户可逐行增删，
+    /// 左栏分类切换只影响「哪些已勾选项进入本次执行集合」，不改动这份集合本身。
+    package var checkedFindingIDs: Set<String>
+    /// 已经移入废纸篓的发现 id：置灰、禁止二次勾选。
+    package var cleanedFindingIDs: Set<String>
 
     package init(
         tab: ScanResultTab = .selected,
         selectedCategory: ScanResultCategory? = nil,
-        sort: ScanResultSort = .bytesDescending
+        sort: ScanResultSort = .bytesDescending,
+        checkedFindingIDs: Set<String> = [],
+        cleanedFindingIDs: Set<String> = []
     ) {
         self.tab = tab
         self.selectedCategory = selectedCategory
         self.sort = sort
+        self.checkedFindingIDs = checkedFindingIDs
+        self.cleanedFindingIDs = cleanedFindingIDs
+    }
+
+    /// 扫描完成时的默认勾选：**只勾最安全的一档**。
+    ///
+    /// 这里是产品判断，不是技术判断：内核的 `Safe` 把「浏览器缓存」和
+    /// 「go-build 构建缓存」放在同一档，但对用户和对开发者的代价差很多。
+    /// 因此默认只勾「删了不影响你正在做的事」的域（应用缓存、日志），
+    /// 其余一律留空，由用户读完说明后自己决定。
+    ///
+    /// 代价是「一键清理」不再等于「清掉所有 Safe」——这是有意的取舍：
+    /// 宁可让用户多点两下，也不要让他在不知道后果的情况下按下去。
+    package static func checkedIDsByDefault(for scan: CompletedScan) -> Set<String> {
+        let selectedIDs = scan.selectedFindingIDs
+        return Set(
+            scan.plan.findings
+                .filter { finding in
+                    guard selectedIDs.contains(finding.id), finding.risk == .safe else {
+                        return false
+                    }
+                    // 风险覆盖已经精确到子项：只剩真正 Safe 的才进默认集合。
+                    return ScanDomain.classify(finding, home: scan.home).isRecommendedByDefault
+                }
+                .map(\.id)
+        )
+    }
+
+    /// 切换某条发现的勾选状态。已清理与不可勾选的项会被忽略。
+    package mutating func toggleCheck(_ findingID: String) {
+        guard !cleanedFindingIDs.contains(findingID) else { return }
+        if checkedFindingIDs.contains(findingID) {
+            checkedFindingIDs.remove(findingID)
+        } else {
+            checkedFindingIDs.insert(findingID)
+        }
+    }
+
+    /// 全选或取消全选当前视角下的**全部** `Safe` 项（不只是默认那一档）。
+    ///
+    /// 与 `checkedIDsByDefault` 的区别是刻意的：默认只勾最安全一档，
+    /// 但用户点「全选安全项」时，他要的就是「所有 Safe 都勾上」，
+    /// 包括包缓存这类需要他主动点头的。这是用户显式操作，不是默认行为。
+    package mutating func setAllSafeChecked(_ checked: Bool, in scan: CompletedScan) {
+        let selectedIDs = scan.selectedFindingIDs
+        let ids = Set(
+            scan.plan.findings
+                .filter { selectedIDs.contains($0.id) && $0.risk == .safe }
+                .map(\.id)
+        )
+        if checked {
+            checkedFindingIDs.formUnion(ids)
+        } else {
+            checkedFindingIDs.subtract(ids)
+        }
     }
 
     // MARK: 对外查询入口

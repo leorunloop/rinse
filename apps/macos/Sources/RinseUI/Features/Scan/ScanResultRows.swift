@@ -30,6 +30,13 @@ struct ScanFindingRow: View {
     let showsSelectionDot: Bool
     let relativeShare: Double
     let isSelected: Bool
+    /// 是否显示行首复选框（只有可清理的视角才给）。
+    var showsCheckbox = false
+    /// 复选框是否勾选。
+    var isChecked = false
+    /// 这一条是否已移入废纸篓：置灰、禁用勾选与 Finder。
+    var isCleaned = false
+    var onToggleCheck: (() -> Void)? = nil
     var skipReason: String? = nil
     var showsHairline = true
 
@@ -37,14 +44,34 @@ struct ScanFindingRow: View {
         let relativePath = DisplayFormat.shortPath(finding.path, home: home)
 
         HStack(spacing: Self.columnSpacing) {
+            if showsCheckbox {
+                ScanRowCheckbox(
+                    isChecked: isChecked,
+                    isDisabled: isCleaned,
+                    isSelectedHint: isSelected,
+                    action: { onToggleCheck?() }
+                )
+            }
+
             Text(relativePath)
                 .font(Theme.fontBody)
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(isCleaned ? Theme.textTertiary(for: contrast) : Theme.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .help(finding.path)
+                .help(rowHelp)
 
-            if showsSelectionDot, !isSelected {
+            if isCleaned {
+                Text("已移入废纸篓")
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .padding(.horizontal, Self.tagPaddingH)
+                    .padding(.vertical, Self.tagPaddingV)
+                    .background(Theme.surfaceRaised.opacity(ScanStageMetrics.filteredTagFillOpacity))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+                    .fixedSize()
+            }
+
+            if showsSelectionDot, !isSelected, !isCleaned {
                 Text("已过滤")
                     .font(Theme.fontMicro)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
@@ -64,13 +91,14 @@ struct ScanFindingRow: View {
                     .foregroundStyle(Theme.textTertiary(for: contrast))
                     .lineLimit(1)
                     .frame(width: Self.categoryWidth, alignment: .trailing)
+                    .help("\(category.impactSummary)：\(category.impactDetail)")
             }
 
             RiskChip(risk: finding.risk)
 
             Text(DisplayFormat.byteCount(finding.bytes))
                 .font(Theme.fontTableNumber)
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(isCleaned ? Theme.textTertiary(for: contrast) : Theme.textPrimary)
                 .lineLimit(1)
                 .frame(width: Self.sizeWidth, alignment: .trailing)
 
@@ -81,7 +109,13 @@ struct ScanFindingRow: View {
                 .lineLimit(1)
                 .frame(width: Self.ageWidth, alignment: .trailing)
 
-            FinderRevealButton(path: finding.path, relativeLabel: relativePath, isHovered: isHovered)
+            if isCleaned {
+                // 已移出：Finder 按钮不再有意义，占位保持列宽不跳。
+                Color.clear
+                    .frame(width: ScanFindingRow.revealWidth, height: ScanFindingRow.revealWidth)
+            } else {
+                FinderRevealButton(path: finding.path, relativeLabel: relativePath, isHovered: isHovered)
+            }
         }
         .padding(.horizontal, Self.rowPaddingH)
         .frame(height: Self.rowHeight)
@@ -101,6 +135,15 @@ struct ScanFindingRow: View {
         }
         .onHover { isHovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+    }
+
+    /// 悬停说明：把「这是什么、删了会怎样」直接给到用户，而不是只给一个路径。
+    private var rowHelp: String {
+        var lines = [finding.path, "\(category.impactSummary)：\(category.impactDetail)"]
+        if let caveat = category.developerCaveat {
+            lines.append(caveat)
+        }
+        return lines.joined(separator: "\n\n")
     }
 
     @ViewBuilder
@@ -249,5 +292,57 @@ private struct FinderRevealButton: View {
         .buttonStyle(.plain)
         .help("在 Finder 中显示")
         .accessibilityLabel("在 Finder 中显示 \(relativeLabel)")
+    }
+}
+
+/// 行首极简复选框：未勾选是空环，勾选是实心海盐青对勾。
+///
+/// 已移入废纸篓的行禁用它——同一条目不能清理两次。
+struct ScanRowCheckbox: View {
+    private static let boxSize: CGFloat = 14
+    private static let ringWidth: CGFloat = 1.3
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    let isChecked: Bool
+    let isDisabled: Bool
+    /// 这一条同时是「建议清理」里的入选项：未勾选时框线用强调色区分。
+    let isSelectedHint: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                if isChecked {
+                    RoundedRectangle(cornerRadius: Theme.radiusMicro, style: .continuous)
+                        .fill(isDisabled ? Theme.textTertiary(for: contrast) : Theme.accent)
+
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Theme.onAccent)
+                } else {
+                    RoundedRectangle(cornerRadius: Theme.radiusMicro, style: .continuous)
+                        .strokeBorder(borderColor, lineWidth: Self.ringWidth)
+                }
+            }
+            .frame(width: Self.boxSize, height: Self.boxSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? Theme.disabledOpacity : 1)
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isChecked)
+        .accessibilityLabel(isChecked ? "取消勾选" : "勾选以清理")
+        .accessibilityAddTraits(isChecked ? [.isSelected] : [])
+    }
+
+    private var borderColor: Color {
+        if isHovered && !isDisabled {
+            return Theme.accent
+        }
+        return isSelectedHint ? Theme.accent : Theme.border(for: contrast)
     }
 }

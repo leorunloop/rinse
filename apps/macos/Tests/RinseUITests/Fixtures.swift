@@ -55,7 +55,15 @@ extension CPUStat {
 
 extension Finding {
     static func fixture(id: String, path: String = "/Users/alice/Library/Caches/demo") -> Finding {
-        Finding(id: id, path: path, kind: .cache, bytes: 5_000_000, risk: .safe, ageDays: 3)
+        Finding(
+            id: id,
+            path: path,
+            kind: .cache,
+            bytes: 5_000_000,
+            risk: .safe,
+            ageDays: 3,
+            note: "12 个文件"
+        )
     }
 }
 
@@ -96,6 +104,79 @@ extension ScanStats {
             walker: walker,
             isPartial: isPartial,
             unreadableDirs: unreadableDirs
+        )
+    }
+}
+
+extension ApplyReport {
+    static func fixture(
+        batchID: String = "batch-1796290805",
+        trashedCount: UInt64 = 2,
+        trashedBytes: UInt64 = 10_000_000,
+        skippedCount: UInt64 = 0,
+        failedCount: UInt64 = 0,
+        outcomes: [ApplyOutcome] = [
+            ApplyOutcome(
+                findingID: "user-caches-a",
+                path: "/Users/alice/Library/Caches/Google",
+                status: .trashed,
+                bytes: 6_000_000,
+                trashedPath: "/Users/alice/.Trash/Google",
+                reason: nil
+            ),
+            ApplyOutcome(
+                findingID: "user-caches-b",
+                path: "/Users/alice/Library/Caches/go-build",
+                status: .trashed,
+                bytes: 4_000_000,
+                trashedPath: "/Users/alice/.Trash/go-build",
+                reason: nil
+            ),
+        ]
+    ) -> ApplyReport {
+        ApplyReport(
+            batchID: batchID,
+            journalPath: "/Users/alice/Library/Application Support/Rinse/journals/\(batchID).json",
+            completedAtUnix: 1_796_290_805,
+            trashedCount: trashedCount,
+            trashedBytes: trashedBytes,
+            skippedCount: skippedCount,
+            failedCount: failedCount,
+            outcomes: outcomes
+        )
+    }
+}
+
+extension RollbackReport {
+    static func fixture(
+        batchID: String = "batch-1796290805",
+        restoredCount: UInt64 = 2,
+        skippedCount: UInt64 = 0,
+        failedCount: UInt64 = 0,
+        outcomes: [RollbackOutcome] = [
+            RollbackOutcome(
+                findingID: "user-caches-a",
+                path: "/Users/alice/Library/Caches/Google",
+                trashedPath: "/Users/alice/.Trash/Google",
+                status: .restored,
+                reason: nil
+            ),
+            RollbackOutcome(
+                findingID: "user-caches-b",
+                path: "/Users/alice/Library/Caches/go-build",
+                trashedPath: "/Users/alice/.Trash/go-build",
+                status: .restored,
+                reason: nil
+            ),
+        ]
+    ) -> RollbackReport {
+        RollbackReport(
+            batchID: batchID,
+            completedAtUnix: 1_796_290_820,
+            restoredCount: restoredCount,
+            skippedCount: skippedCount,
+            failedCount: failedCount,
+            outcomes: outcomes
         )
     }
 }

@@ -10,6 +10,12 @@ pub enum EngineError {
     /// 扫描根不是绝对路径：允许域无从谈起，拒绝执行。
     #[error("home 必须是绝对路径：{}", .0.display())]
     RelativeHome(PathBuf),
+    /// 允许域根不健全（`/`、`/System` 这类本身危险的位置）。
+    #[error("允许域根不可用：{}", .0.display())]
+    UnusableHome(PathBuf),
+    /// 清理/回滚执行失败。
+    #[error("{0}")]
+    Clean(String),
     /// 平台层采集失败。
     #[error(transparent)]
     Platform(#[from] PlatformError),

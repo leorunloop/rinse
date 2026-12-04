@@ -397,6 +397,7 @@ dependencies = [
  "rayon",
  "rinse-core",
  "rinse-testkit",
+ "serde_json",
  "thiserror",
  "walkdir",
 ]

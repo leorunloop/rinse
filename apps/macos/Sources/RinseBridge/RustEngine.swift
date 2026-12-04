@@ -43,6 +43,22 @@ package struct RustEngine: RinseEngine {
         }
     }
 
+    package func apply(_ request: ApplyRequest) async throws -> ApplyReport {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            let requestJSON = String(decoding: try ContractCodec.encode(request), as: UTF8.self)
+            let response = requestJSON.withCString { rinse_apply_json($0) }
+            return try Self.take(response, as: ApplyReport.self, from: "rinse_apply_json")
+        }
+    }
+
+    package func rollback(_ request: RollbackRequest) async throws -> RollbackReport {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            let requestJSON = String(decoding: try ContractCodec.encode(request), as: UTF8.self)
+            let response = requestJSON.withCString { rinse_rollback_json($0) }
+            return try Self.take(response, as: RollbackReport.self, from: "rinse_rollback_json")
+        }
+    }
+
     /// 在 `queue` 上执行一段阻塞的调用，把结果交回 Swift 并发。
     ///
     /// 这些 C 函数会阻塞线程（扫描可达数十秒），所以交给 GCD，不占用 Swift 并发的协作线程池。

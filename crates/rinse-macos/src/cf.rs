@@ -65,6 +65,25 @@ pub(crate) fn cf_string(name: &'static CStr) -> Option<OwnedCF> {
     }
 }
 
+/// 用一段以 NUL 结尾的字节构造 `CFString`（toll-free bridged 到 `NSString`）。
+///
+/// 返回 [`OwnedCF`] 而不是裸指针：`CFStringCreateWithCString` 遵循 CoreFoundation
+/// 的 Create Rule（返回 +1 所有权），**不受 `NSAutoreleasePool` 管理**。
+/// 裸指针一旦离开作用域就永久泄漏，所以所有权必须由 `OwnedCF::drop` 兜住。
+///
+/// 需要传给 ObjC 方法时用 `ns_string.0`（`NSString` 与 `CFString` 是 toll-free bridged）。
+pub(crate) fn cf_string_from_bytes(bytes: &std::ffi::CStr) -> Option<OwnedCF> {
+    // SAFETY: `bytes` 是以 NUL 结尾的合法 C 字符串；`alloc = NULL` 用默认分配器。
+    let raw = unsafe {
+        CFStringCreateWithCString(std::ptr::null(), bytes.as_ptr(), CF_STRING_ENCODING_UTF8)
+    };
+    if raw.is_null() {
+        None
+    } else {
+        Some(OwnedCF(raw))
+    }
+}
+
 /// 从 `CFDictionary` 中读取给定键的值（`Get` 规则，不拥有引用）。
 pub(crate) fn dict_get(dict: CFRef, key_name: &'static CStr) -> Option<CFRef> {
     if dict.is_null() {

@@ -30,6 +30,7 @@ extension ScanResultQuery {
         let railItems = railItems(from: analysis)
         let findingRows = findingRows(from: analysis)
         let skippedRows = skippedRows(from: analysis)
+        let pending = pendingItems(from: analysis, scan: scan)
 
         return ScanResultsSnapshot(
             compositionSegments: summarize(
@@ -48,8 +49,59 @@ extension ScanResultQuery {
             hasSortableSkipped: skippedRows.contains { $0.item.finding != nil },
             maxBytes: tab == .skipped
                 ? skippedRows.map(\.item.bytes).max() ?? 0
-                : findingRows.map(\.finding.bytes).max() ?? 0
+                : findingRows.map(\.finding.bytes).max() ?? 0,
+            pendingCount: pending.items.count,
+            pendingBytes: pending.items.reduce(UInt64(0)) { $0.saturatingAdding($1.bytes) },
+            pendingItems: pending.items,
+            canSelectAllSafe: pending.safeInScope > 0,
+            allSafeAreChecked: pending.safeInScope > 0 && pending.checkedSafe == pending.safeInScope
         )
+    }
+
+    /// 待清理集合：**跟随左栏选中分类**收窄，且只取勾选过、尚未清理的项。
+    ///
+    /// 返回执行用的 `ApplyItem`，同时给出「本范围内的 Safe 项总数 / 其中已勾选数」，
+    /// 供表头全选按钮判断自己该显示「全选」还是「取消全选」。
+    private func pendingItems(
+        from analysis: ScanFindingsAnalysis, scan: CompletedScan
+    ) -> (items: [ApplyItem], safeInScope: Int, checkedSafe: Int) {
+        // 基数必须与**当前视角可见的行**一致，而不是全部发现：
+        // 「建议清理」只显示 `plan.selected`，若这里拿全量统计，
+        // 分母会永远大于分子，表头就卡在「全选安全项」再也不会翻牌。
+        let visible: [ClassifiedFinding] =
+            switch tab {
+            case .selected: analysis.classified.filter(\.isSelected)
+            case .all: analysis.classified
+            case .skipped: []
+            }
+        let inScope = visible.filter { item in
+            guard let selectedCategory else { return true }
+            return item.category == selectedCategory
+        }
+        // 两侧口径必须一致：都只看「还在、还能勾」的 Safe 项。
+        // 已清理的不算进分母，否则全选后分母仍大于分子，按钮永远停在「全选」。
+        let safeInScope = inScope.filter {
+            $0.finding.risk == .safe && !cleanedFindingIDs.contains($0.finding.id)
+        }
+        let checkedSafe = safeInScope.filter { checkedFindingIDs.contains($0.finding.id) }.count
+        let safeInScopeCount = safeInScope.count
+
+        // 执行顺序沿用当前列表排序，让结果条与用户看到的顺序一致。
+        let ordered = sortedFindings(
+            inScope.filter { item in
+                checkedFindingIDs.contains(item.finding.id)
+                    && !cleanedFindingIDs.contains(item.finding.id)
+            })
+        let items = ordered.map { item in
+            ApplyItem(
+                findingID: item.finding.id,
+                path: item.finding.path,
+                bytes: item.finding.bytes,
+                risk: item.finding.risk,
+                categoryID: item.category.id
+            )
+        }
+        return (items, safeInScopeCount, checkedSafe)
     }
 
     // MARK: 聚合
@@ -159,7 +211,9 @@ extension ScanResultQuery {
                 isSelected: item.isSelected,
                 skipReason: showsSelectionDot && !item.isSelected
                     ? analysis.reasonByFindingID[item.finding.id] : nil,
-                relativeShare: maxBytes > 0 ? Double(item.finding.bytes) / Double(maxBytes) : 0
+                relativeShare: maxBytes > 0 ? Double(item.finding.bytes) / Double(maxBytes) : 0,
+                isChecked: checkedFindingIDs.contains(item.finding.id),
+                isCleaned: cleanedFindingIDs.contains(item.finding.id)
             )
         }
     }

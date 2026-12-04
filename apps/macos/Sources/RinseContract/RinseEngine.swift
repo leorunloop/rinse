@@ -18,4 +18,15 @@ package protocol RinseEngine: Sendable {
 
     /// 扫描并裁定，产出清理计划。可能持续数十秒，中途不能取消。
     func scan(_ request: ScanRequest) async throws -> Plan
+
+    /// 执行一次清理：把请求里的项目逐一移入系统废纸篓。
+    ///
+    /// 内核先落盘 journal 再动文件；落盘失败时整批中止且零文件被改动。
+    /// 单条失败不会抛错，而是以 `skipped` / `failed` 出现在返回的 `outcomes` 里。
+    func apply(_ request: ApplyRequest) async throws -> ApplyReport
+
+    /// 撤销一个批次：按 journal 逆序把文件放回原路径。
+    ///
+    /// 原路径若已被应用重建，内核会安全跳过而不覆盖。
+    func rollback(_ request: RollbackRequest) async throws -> RollbackReport
 }

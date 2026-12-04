@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod apply;
 pub mod executor;
 pub mod model;
 pub mod planner;
@@ -17,7 +18,12 @@ pub mod scope;
 pub mod telemetry;
 pub mod text;
 pub mod traits;
+pub mod write_ports;
 
+pub use apply::{
+    ApplyItem, ApplyOutcome, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus, CleanAction,
+    JournalItem, JournalRecord, RollbackOutcome, RollbackReport, RollbackRequest, RollbackStatus,
+};
 pub use executor::operations;
 pub use model::{
     Action, ChosenBy, DispatchTrace, EntryKind, FdaState, Finding, Operation, Panel, Plan,
@@ -34,4 +40,7 @@ pub use telemetry::{
     DiskIoStat, DiskIoTotals, NetworkStat, NetworkTotals, PowerStat, ProcessEntry, SystemInfo,
     bytes_per_second,
 };
-pub use traits::{ChildSummary, TargetSpec, WalkError, WalkOptions, WalkSummary, Walker};
+pub use traits::{
+    ChildSummary, RiskOverride, TargetSpec, WalkError, WalkOptions, WalkSummary, Walker,
+};
+pub use write_ports::{JournalStore, PathUsageProbe, TrashMover};

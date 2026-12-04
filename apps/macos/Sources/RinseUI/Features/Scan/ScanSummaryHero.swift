@@ -10,8 +10,16 @@ struct ScanSummaryHero: View {
     let segments: [ScanDomainSummary]
     let selectedCategory: ScanResultCategory?
     let isShowingStaleFromFailure: Bool
+    /// 当前范围内已勾选待清理的条目数与体积；为 0 时主按钮禁用。
+    let pendingCount: Int
+    let pendingBytes: UInt64
+    /// 是否所有 `Safe` 项都已按默认勾选（决定按钮文案是「一键清理」还是「清理已选」）。
+    let isDefaultSelection: Bool
+    /// 清理进行中：主按钮换成进度态并禁用重扫。
+    let isCleaning: Bool
     let onSelectCategory: (ScanResultCategory) -> Void
     let onRescan: () -> Void
+    let onClean: () -> Void
 
     var body: some View {
         let parts = DisplayFormat.byteParts(plan.reclaimableBytes)
@@ -22,7 +30,7 @@ struct ScanSummaryHero: View {
 
                 Spacer(minLength: Theme.spacing16)
 
-                rescanButton
+                actionCluster
             }
             .help(plan.resultsSummaryHelp)
 
@@ -111,20 +119,75 @@ struct ScanSummaryHero: View {
         }
     }
 
-    /// 右侧只保留重扫：主行动按钮留给后续改版，这里不与左侧读数抢视觉重心。
-    private var rescanButton: some View {
-        Button(action: onRescan) {
-            HStack(spacing: Theme.spacing6) {
-                Image(systemName: "arrow.clockwise")
-                    .font(Theme.fontInlineIcon)
+    /// 右侧操作区：主行动按钮（清理）+ 次按钮（重扫）。
+    ///
+    /// 清理是这一屏唯一的主操作，因此用实心海盐青胶囊并带柔光；重扫降为白底微浮胶囊。
+    private var actionCluster: some View {
+        HStack(spacing: Theme.spacing8) {
+            cleanButton
 
-                Text("重新扫描")
-                    .font(Theme.fontCaption)
+            Button(action: onRescan) {
+                HStack(spacing: Theme.spacing6) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(Theme.fontInlineIcon)
+
+                    Text("重新扫描")
+                        .font(Theme.fontCaption)
+                }
+            }
+            .buttonStyle(CapsuleSecondaryButtonStyle())
+            .disabled(isCleaning)
+            .help("重新扫描 (⌘R)")
+            .accessibilityLabel("重新扫描")
+        }
+    }
+
+    private var cleanButton: some View {
+        Button(action: onClean) {
+            HStack(spacing: Theme.spacing6) {
+                if isCleaning {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Theme.onAccent)
+                } else {
+                    Image(systemName: "trash")
+                        .font(Theme.fontInlineIcon)
+                }
+
+                Text(cleanTitle)
+                    .font(Theme.fontAction)
+                    .monospacedDigit()
             }
         }
-        .buttonStyle(CapsuleSecondaryButtonStyle())
-        .help("重新扫描 (⌘R)")
-        .accessibilityLabel("重新扫描")
+        .buttonStyle(PrimaryButtonStyle(isCapsule: true, hasGlow: true))
+        .disabled(pendingCount == 0 || isCleaning)
+        .help(cleanHelp)
+        .accessibilityLabel(cleanTitle)
+    }
+
+    /// 按钮文案跟着「范围 + 勾选状态」走：用户总能从按钮上看出这次要点掉什么。
+    private var cleanTitle: String {
+        if isCleaning { return "清理中…" }
+        guard pendingCount > 0 else { return "一键清理" }
+        let scopeName = selectedCategory?.title
+        let size = DisplayFormat.byteCount(pendingBytes)
+
+        // 选了具体分类：说清是哪个分类。
+        if let scopeName {
+            return "清理\(scopeName) · \(size)"
+        }
+        // 「全部」之下，看默认勾选有没有被动过。
+        return isDefaultSelection ? "一键清理 · \(size)" : "清理已选 · \(size)"
+    }
+
+    private var cleanHelp: String {
+        if isCleaning { return "正在把文件移入废纸篓" }
+        guard pendingCount > 0 else {
+            return "当前范围没有勾选可清理的项目；勾选列表左侧的复选框后再试"
+        }
+        let countText = DisplayFormat.groupedCount(UInt64(pendingCount))
+        return "将 \(countText) 项（\(DisplayFormat.byteCount(pendingBytes))）移入废纸篓。"
+            + "按下后会先列出每一类是什么、删了会怎样，再确认。完成后可撤销。"
     }
 
     /// 双行摘要合成一句话念给 VoiceOver：先体积，再遍历口径。

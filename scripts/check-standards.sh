@@ -193,12 +193,42 @@ done < <(
     done < <(list_files 'apps/macos/Sources/RinseContract/*.swift')
 )
 
-# ── 只读：产品代码里不得出现写盘、删除、起子进程的 API ─────────────────────
-# rinse-testkit 是测试夹具，它的职责就是在临时目录里造文件，不在此列。
+# ── 受控写路径：只有白名单文件可以写盘，其余产品代码严格只读 ──────────────────
+#
+# M2 引入了真正的写路径，但只允许落在两个文件里：
+#   - crates/rinse-macos/src/trash.rs    ← 只经系统废纸篓，绝不 unlink
+#   - crates/rinse-macos/src/journal.rs  ← 只写 $HOME/Library/Application Support/Rinse/journals
+#
+# 白名单是「文件级」而不是「crate 级」或「模式级」：新增写路径必须同时改这份清单，
+# 评审时一眼能看出这次 PR 多开了哪扇门。
 WRITE_APIS='fs::write|fs::remove_|fs::rename|fs::copy|fs::create_dir|File::create|OpenOptions|Command::new|set_permissions'
+WRITABLE_ALLOWLIST=(
+    'crates/rinse-macos/src/trash.rs'
+    'crates/rinse-macos/src/journal.rs'
+)
 while IFS= read -r hit; do
-    fail "只读" "$hit"
+    path="${hit%%:*}"
+    allowed=0
+    for permitted in "${WRITABLE_ALLOWLIST[@]}"; do
+        if [[ "$path" == "$permitted" ]]; then
+            allowed=1
+            break
+        fi
+    done
+    if ((allowed == 0)); then
+        fail "受控写路径" "${hit}（只有 ${WRITABLE_ALLOWLIST[*]} 允许写盘）"
+    fi
 done < <(grep -rnE "$WRITE_APIS" crates/*/src --include='*.rs' | grep -v '^crates/rinse-testkit/')
+
+# 白名单文件里也绝不允许出现永久删除与起子进程：废纸篓语义是唯一出口。
+FOREVER_APIS='remove_file|remove_dir_all|remove_dir|unlink|Command::new'
+while IFS= read -r hit; do
+    fail "永久删除" "${hit}（写路径只能走系统废纸篓，禁止永久删除与起子进程）"
+done < <(
+    # 只看代码行：文档注释里为了说明「为什么不用 unlink」而提到它，不该被判违规。
+    grep -rnE "$FOREVER_APIS" "${WRITABLE_ALLOWLIST[@]}" 2>/dev/null |
+        grep -vE ':[0-9]+:[[:space:]]*(//|///|//!)'
+)
 
 # ── 分层：协议外壳只经由用例层，不直接依赖平台层与规则层 ───────────────────
 for shell_crate in rinse-cli rinse-ffi; do

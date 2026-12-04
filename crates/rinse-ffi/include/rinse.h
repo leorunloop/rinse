@@ -16,13 +16,14 @@
 // 增删导出函数或改参数/返回值才递增它，JSON 内容的变化只动 `schema_version`。
 //
 // - `2`：新增 `rinse_sample_json`。
-#define RINSE_ABI_VERSION 2
+// - `3`：新增 `rinse_apply_json` 与 `rinse_rollback_json`（M2 写路径）。
+#define RINSE_ABI_VERSION 3
 
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
 
-// 返回本库的 C ABI 版本（当前为 2）。
+// 返回本库的 C ABI 版本（当前为 3）。
 //
 // 调用方应在启动时检查一次：与编译时假定的版本不一致，说明链接到了别的库或别的头文件。
 //
@@ -97,6 +98,71 @@ char *rinse_status_json(const char *home);
 // `home` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被修改的内存。
 // 返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
 char *rinse_sample_json(const char *home);
+
+// 执行一次一键清理：把请求里的项目逐一移入系统废纸篓，返回 `ApplyReport` JSON。
+//
+// 请求体（`ApplyRequest`）：
+//
+// ```json
+// {
+//   "home": "/Users/alice",
+//   "scope_label": "全部",
+//   "allow_caution": false,
+//   "items": [
+//     {
+//       "finding_id": "user-caches-0123456789abcdef",
+//       "path": "/Users/alice/Library/Caches/Google",
+//       "bytes": 9800000000,
+//       "risk": "safe",
+//       "action": "move_to_trash"
+//     }
+//   ]
+// }
+// ```
+//
+// - `allow_caution` 为 `false` 时 `Caution` 项一律跳过；`High` 项在任何情况下都拒绝；
+// - 每个文件在动手前都会重新校验（仍在 `$HOME` 内、非符号链接、同卷、非父子重复），
+//   不通过只跳过该条并记原因，不中断整批；
+// - journal 先落盘（`fsync`）再动文件：落盘失败则整批中止，零文件被改动。
+//
+// 失败返回空指针（请求非法、`home` 不健全、journal 无法落盘）。单条失败不是失败，
+// 它在响应里以 `status: "failed"` 出现。
+//
+// 阻塞：会真实移动文件，必须在后台队列调用。不可并发调用同一个 `home`
+// （两次清理同时写 journal 会互相覆盖批次记录）。
+//
+// # Safety
+//
+// `request_json` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被
+// 修改的内存。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
+char *rinse_apply_json(const char *request_json);
+
+// 撤销一个批次：按 journal 逆序把文件放回原路径，返回 `RollbackReport` JSON。
+//
+// 请求体（`RollbackRequest`）：
+//
+// ```json
+// {
+//   "home": "/Users/alice",
+//   "batch_id": "batch-1796290805"
+// }
+// ```
+//
+// - `batch_id` 只允许 ASCII 字母、数字、`-`、`_`：它会拼进 journal 文件名，
+//   含 `/` 或 `.` 就是路径穿越，直接拒绝；
+// - 按执行顺序**逆序**放回；
+// - 原路径若已被应用重建，那一项安全跳过（绝不覆盖用户的新数据）。
+//
+// 失败返回空指针。单条跳过/失败不是失败，在响应的 `outcomes` 里逐条说明。
+//
+// 阻塞：会真实移动文件，必须在后台队列调用。线程安全，但同一批次的并发撤销没有意义
+// （第二次会读到已更新的 journal，全部记 `skipped`）。
+//
+// # Safety
+//
+// `request_json` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被
+// 修改的内存。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
+char *rinse_rollback_json(const char *request_json);
 
 // 释放 [`rinse_scan_json`] / [`rinse_status_json`] / [`rinse_sample_json`] 返回的字符串。
 //

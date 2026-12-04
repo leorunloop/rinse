@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rinse_core::{EntryKind, Panel, Risk, TargetSpec};
+use rinse_core::{EntryKind, Panel, Risk, RiskOverride, TargetSpec};
 
 use crate::paths::library_subpath;
 
@@ -32,6 +32,8 @@ struct TargetRow {
     risk: Risk,
     panels: &'static [Panel],
     note: &'static str,
+    /// 子项级升险例外；空表示整个目标同风险。
+    overrides: &'static [(&'static str, Risk)],
 }
 
 impl TargetRow {
@@ -45,6 +47,14 @@ impl TargetRow {
             path,
             panels: self.panels.to_vec(),
             note: self.note.to_owned(),
+            risk_overrides: self
+                .overrides
+                .iter()
+                .map(|(relative_path, risk)| RiskOverride {
+                    relative_path: (*relative_path).to_owned(),
+                    risk: *risk,
+                })
+                .collect(),
         }
     }
 }
@@ -56,7 +66,30 @@ const USER_CACHES: TargetRow = TargetRow {
     risk: Risk::Safe,
     panels: EVERY_PANEL,
     note: "应用缓存，按定义可重建；四个面板都覆盖的主战场",
+    overrides: CACHE_RISK_OVERRIDES,
 };
+
+/// `~/Library/Caches` 下「删了要付代价」的子项，命中即从 `Safe` 升为 `Caution`。
+///
+/// 判据是「移出后是否需要手动执行安装命令、是否影响离线装包或丢掉硬链接共享块」，
+/// 而不是「它在不在 Caches 目录里」。浏览器网页缓存、更新残留、`go-build`
+/// 移出后都会自动静默重建，因此不在此列。
+const CACHE_RISK_OVERRIDES: &[(&str, Risk)] = &[
+    // 浏览器运行时二进制：移出后 e2e 测试直接报「浏览器未安装」，要重新 bootstrap。
+    ("ms-playwright", Risk::Caution),
+    ("puppeteer", Risk::Caution),
+    ("Cypress", Risk::Caution),
+    // pnpm 全局内容寻址仓库：移出后离线无法装包，且已装依赖靠硬链接共享块，不省空间。
+    ("pnpm/store", Risk::Caution),
+    // Go 构建缓存：移出后所有包要重新编译，一次全量构建可能几十分钟。
+    // 实测是 `~/Library/Caches` 里最大的一项（常达数十 GB），最容易被「安全缓存」误伤。
+    ("go-build", Risk::Caution),
+    // 其他开发工具链的构建 / 索引缓存：同理，删了要重新分析或重新下载。
+    ("gopls", Risk::Caution),
+    ("node-gyp", Risk::Caution),
+    ("electron", Risk::Caution),
+    ("Codex", Risk::Caution),
+];
 
 const APP_SUPPORT_CACHES: TargetRow = TargetRow {
     id: "app-support-caches",
@@ -65,6 +98,7 @@ const APP_SUPPORT_CACHES: TargetRow = TargetRow {
     risk: Risk::Safe,
     panels: STANDARD_AND_HEAVY,
     note: "应用自建的 Cache/Caches 目录；可重建",
+    overrides: &[],
 };
 
 const USER_LOGS: TargetRow = TargetRow {
@@ -74,6 +108,7 @@ const USER_LOGS: TargetRow = TargetRow {
     risk: Risk::Safe,
     panels: EVERY_PANEL,
     note: "崩溃日志与诊断日志；系统不会自动回收，需要清理",
+    overrides: &[],
 };
 
 const SAVED_STATE: TargetRow = TargetRow {
@@ -83,6 +118,7 @@ const SAVED_STATE: TargetRow = TargetRow {
     risk: Risk::Caution,
     panels: STANDARD_AND_HEAVY,
     note: "应用窗口恢复状态；删除不影响应用本体，但下次启动会丢恢复窗口",
+    overrides: &[],
 };
 
 const XCODE_DERIVED: TargetRow = TargetRow {
@@ -92,6 +128,7 @@ const XCODE_DERIVED: TargetRow = TargetRow {
     risk: Risk::Safe,
     panels: STANDARD_AND_HEAVY,
     note: "构建产物与索引；删除后下次编译会重建（首次编译变慢）",
+    overrides: &[],
 };
 
 const XCODE_ARCHIVES: TargetRow = TargetRow {
@@ -101,6 +138,7 @@ const XCODE_ARCHIVES: TargetRow = TargetRow {
     risk: Risk::Caution,
     panels: HEAVY_ONLY,
     note: "归档产物与 dSYM；删除后已发布版本的符号文件无法再生成，只进强力洗",
+    overrides: &[],
 };
 
 const IOS_DEVICE_SUPPORT: TargetRow = TargetRow {
@@ -110,6 +148,7 @@ const IOS_DEVICE_SUPPORT: TargetRow = TargetRow {
     risk: Risk::Caution,
     panels: HEAVY_ONLY,
     note: "真机调试的符号缓存；重新插设备会重建，代价是需要重新处理",
+    overrides: &[],
 };
 
 const SIMULATOR_CACHES: TargetRow = TargetRow {
@@ -119,6 +158,7 @@ const SIMULATOR_CACHES: TargetRow = TargetRow {
     risk: Risk::Caution,
     panels: STANDARD_AND_HEAVY,
     note: "模拟器运行时缓存；重建可能涉及下载运行时，因此不降为 Safe",
+    overrides: &[],
 };
 
 const HOMEBREW_CACHE: TargetRow = TargetRow {
@@ -128,6 +168,7 @@ const HOMEBREW_CACHE: TargetRow = TargetRow {
     risk: Risk::Safe,
     panels: UNATTENDED_PANELS,
     note: "Homebrew 下载缓存；物理嵌套在 user-caches 内，由 planner 做嵌套去重",
+    overrides: &[],
 };
 
 const PKG_MANAGER_CACHES: TargetRow = TargetRow {
@@ -137,6 +178,10 @@ const PKG_MANAGER_CACHES: TargetRow = TargetRow {
     risk: Risk::Safe,
     panels: UNATTENDED_PANELS,
     note: "可重新下载的包缓存（Cargo / npm / pnpm）",
+    // `~/Library/pnpm/store` 是 pnpm 的全局内容寻址仓库（硬链接源头），
+    // 与 `~/.cargo/registry/cache`、`~/.npm/_cacache` 这类纯下载缓存不同：
+    // 移出后离线装不了包、且已装依赖的硬链接共享块不会因此释放。
+    overrides: &[("store", Risk::Caution)],
 };
 
 const TRASH: TargetRow = TargetRow {
@@ -146,6 +191,7 @@ const TRASH: TargetRow = TargetRow {
     risk: Risk::High,
     panels: NO_PANEL,
     note: "废纸篓内容属于用户数据，M1 永不扫描、不处理",
+    overrides: &[],
 };
 
 /// 构建 M1 的目标表。

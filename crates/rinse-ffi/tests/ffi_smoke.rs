@@ -14,7 +14,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use rinse_core::SCHEMA_VERSION;
-use rinse_ffi::{rinse_sample_json, rinse_scan_json, rinse_status_json, rinse_string_free};
+use rinse_ffi::{
+    rinse_apply_json, rinse_rollback_json, rinse_sample_json, rinse_scan_json, rinse_status_json,
+    rinse_string_free,
+};
 use rinse_testkit::FixtureHome;
 use serde_json::Value;
 
@@ -62,10 +65,11 @@ fn scan_request(home: &Path, panel: &str) -> String {
 }
 
 #[test]
-fn abi_version_is_two() {
-    // ABI 2 是因为新增了 rinse_sample_json；它与 JSON 的 schema_version 各自演进。
-    assert_eq!(rinse_ffi::rinse_abi_version(), 2);
-    assert_eq!(rinse_ffi::RINSE_ABI_VERSION, 2);
+fn abi_version_is_three() {
+    // 2 新增了 rinse_sample_json；3 新增了 rinse_apply_json 与 rinse_rollback_json。
+    // ABI 版本与 JSON 的 schema_version 各自演进。
+    assert_eq!(rinse_ffi::rinse_abi_version(), 3);
+    assert_eq!(rinse_ffi::RINSE_ABI_VERSION, 3);
 }
 
 #[test]
@@ -225,5 +229,125 @@ fn sample_reports_cpu_only_from_the_second_call() {
         second["disk"]["total_bytes"]
             .as_u64()
             .is_some_and(|n| n > 0)
+    );
+}
+
+// ── ABI 3：清理与撤销 ─────────────────────────────────────────────────────
+
+/// 造一份「可清理」的夹具：一个够大的缓存目录，plan 会把它选进 selected。
+fn cleanable_home() -> FixtureHome {
+    let home = FixtureHome::empty();
+    home.write_file("Library/Caches/Google/blob.bin", 2 * 1024 * 1024);
+    home
+}
+
+fn apply_request(home: &Path, finding_id: &str, path: &Path, risk: &str) -> String {
+    serde_json::json!({
+        "home": home.to_str().expect("home 是 UTF-8"),
+        "scope_label": "全部",
+        "allow_caution": false,
+        "items": [{
+            "finding_id": finding_id,
+            "path": path.to_str().expect("path 是 UTF-8"),
+            "bytes": 2_097_152_u64,
+            "risk": risk,
+            "action": "move_to_trash",
+        }],
+    })
+    .to_string()
+}
+
+#[test]
+fn apply_and_rollback_round_trip_through_the_abi() {
+    let home = cleanable_home();
+    let target = home.path().join("Library/Caches/Google");
+
+    let report = call(
+        rinse_apply_json,
+        Some(&apply_request(
+            home.path(),
+            "user-caches-xyz",
+            &target,
+            "safe",
+        )),
+    )
+    .expect("合法清理请求应返回 JSON");
+
+    assert_eq!(report["schema_version"], SCHEMA_VERSION);
+    assert_eq!(
+        report["trashed_count"], 1,
+        "outcomes: {}",
+        report["outcomes"]
+    );
+    assert_eq!(report["skipped_count"], 0);
+    assert_eq!(report["failed_count"], 0);
+    assert!(!target.exists(), "目标应已被移入废纸篓");
+
+    let batch_id = report["batch_id"].as_str().expect("batch_id").to_owned();
+    assert!(!batch_id.is_empty());
+    assert!(
+        report["journal_path"]
+            .as_str()
+            .expect("journal_path")
+            .contains("Rinse/journals"),
+        "journal 应落在约定目录"
+    );
+
+    // 撤销：逆序放回，JSON 往返闭环。
+    let rollback_request = serde_json::json!({
+        "home": home.path().to_str().expect("home 是 UTF-8"),
+        "batch_id": batch_id,
+    })
+    .to_string();
+    let rolled = call(rinse_rollback_json, Some(&rollback_request)).expect("应返回 JSON");
+
+    assert_eq!(rolled["schema_version"], SCHEMA_VERSION);
+    assert_eq!(rolled["restored_count"], 1);
+    assert_eq!(rolled["skipped_count"], 0);
+    assert!(target.exists(), "文件应已放回原路径");
+    assert!(target.join("blob.bin").exists());
+}
+
+#[test]
+fn apply_refuses_high_risk_items_without_failing_the_call() {
+    let home = cleanable_home();
+    let target = home.path().join("Library/Caches/Google");
+
+    let report = call(
+        rinse_apply_json,
+        Some(&apply_request(home.path(), "trash-item", &target, "high")),
+    )
+    .expect("High 项是被跳过，不是整批失败");
+
+    assert_eq!(report["trashed_count"], 0);
+    assert_eq!(report["skipped_count"], 1);
+    assert!(target.exists(), "High 项绝不能被动过");
+}
+
+#[test]
+fn rollback_rejects_a_traversing_batch_id() {
+    let home = cleanable_home();
+    let request = serde_json::json!({
+        "home": home.path().to_str().expect("home 是 UTF-8"),
+        "batch_id": "../escape",
+    })
+    .to_string();
+
+    assert!(
+        call(rinse_rollback_json, Some(&request)).is_none(),
+        "含 ../ 的批次 id 必须返回空指针"
+    );
+}
+
+#[test]
+fn apply_rejects_malformed_requests() {
+    assert!(call(rinse_apply_json, None).is_none(), "空指针应失败");
+    assert!(call(rinse_apply_json, Some("不是 JSON")).is_none());
+    let missing_home =
+        serde_json::json!({ "scope_label": "全部", "allow_caution": false, "items": [] })
+            .to_string();
+    assert!(
+        call(rinse_apply_json, Some(&missing_home)).is_none(),
+        "缺 home 应失败"
     );
 }

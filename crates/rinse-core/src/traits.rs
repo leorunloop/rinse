@@ -104,6 +104,28 @@ pub struct TargetSpec {
     pub panels: Vec<Panel>,
     /// 给人看的说明：这里放的是什么、删了有什么代价。
     pub note: String,
+    /// 同一次遍历内按子项名升险的例外（见 [`RiskOverride`]）。空表示整个目标同风险。
+    ///
+    /// 为什么需要它：`~/Library/Caches` 这一个目标下既躺着删了无感的浏览器缓存，
+    /// 也躺着删了就要重装工具链的 `ms-playwright`。风险若只能按目标定，
+    /// 一键清理就必然误伤其中一个方向，所以风险必须能精确到子项。
+    pub risk_overrides: Vec<RiskOverride>,
+}
+
+/// 一条「子项名命中则升为更高风险」的例外规则。
+///
+/// 只允许**升险**，不允许降险：目标表把 `~/Library/Caches` 定为 `Safe`，
+/// 子项里出现 `ms-playwright` 就提升为 `Caution`。反过来（目标定 `Caution`、
+/// 某个子项降回 `Safe`）不给做的口子——那是最容易被误用成「偷偷放宽」的方向。
+#[derive(Debug, Clone)]
+pub struct RiskOverride {
+    /// 相对目标根的路径片段（`/` 分隔），命中即生效。
+    ///
+    /// 匹配规则是用 `/` 连接的整段相等或前缀，不做通配符、不区分大小写
+    /// （macOS 默认文件系统大小写不敏感）。
+    pub relative_path: String,
+    /// 命中后生效的风险等级。必须高于目标本身的 `risk`，否则该规则不生效。
+    pub risk: Risk,
 }
 
 impl TargetSpec {
@@ -112,6 +134,41 @@ impl TargetSpec {
     pub fn participates(&self, panel: Panel) -> bool {
         self.panels.contains(&panel)
     }
+
+    /// 把一条候选项（相对目标根的子路径）解析成它的最终风险。
+    ///
+    /// 命中多条规则时取**最高**风险，避免规则顺序影响结果。
+    #[must_use]
+    pub fn risk_for(&self, relative: &Path) -> Risk {
+        let mut risk = self.risk;
+        for rule in &self.risk_overrides {
+            if rule.risk > risk && relative_matches(relative, &rule.relative_path) {
+                risk = rule.risk;
+            }
+        }
+        risk
+    }
+}
+
+/// 子路径是否命中规则片段：整段相等，或以 `片段/` 开头。
+///
+/// 逐段比较而非字符串前缀，避免 `pnpm` 规则误命中 `pnpm-cache` 这类兄弟目录。
+fn relative_matches(relative: &Path, rule: &str) -> bool {
+    let rule_segments: Vec<&str> = rule.split('/').filter(|s| !s.is_empty()).collect();
+    if rule_segments.is_empty() {
+        return false;
+    }
+    let actual: Vec<String> = relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    if actual.len() < rule_segments.len() {
+        return false;
+    }
+    rule_segments
+        .iter()
+        .zip(actual.iter())
+        .all(|(expected, got)| expected.eq_ignore_ascii_case(got))
 }
 
 /// 遍历失败。

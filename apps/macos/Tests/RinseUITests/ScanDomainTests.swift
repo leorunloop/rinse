@@ -85,7 +85,8 @@ import Testing
                 kind: kind,
                 bytes: 1_000,
                 risk: .safe,
-                ageDays: 1
+                ageDays: 1,
+                note: "12 个文件"
             )
             #expect(ScanDomain.classify(finding, home: Self.home) == expected, "\(kind) 归类不符")
         }
@@ -114,7 +115,8 @@ import Testing
                 kind: .unknown,
                 bytes: 1_000,
                 risk: .safe,
-                ageDays: 1
+                ageDays: 1,
+                note: "12 个文件"
             )
             #expect(ScanDomain.classify(finding, home: Self.home) == expected, "\(prefix) 归域不符")
         }
@@ -122,11 +124,11 @@ import Testing
         // user-caches 是「路径敏感」的一支：普通缓存与应用缓存同域，嵌套包管理器要提升。
         let plainCache = Finding(
             id: "user-caches-abc", path: "/Users/alice/Library/Caches/go-build",
-            kind: .cache, bytes: 1, risk: .safe, ageDays: 1
+            kind: .cache, bytes: 1, risk: .safe, ageDays: 1, note: "12 个文件"
         )
         let nestedBrew = Finding(
             id: "user-caches-brew", path: "/Users/alice/Library/Caches/Homebrew",
-            kind: .cache, bytes: 1, risk: .safe, ageDays: 1
+            kind: .cache, bytes: 1, risk: .safe, ageDays: 1, note: "12 个文件"
         )
         #expect(ScanDomain.classify(plainCache, home: Self.home) == .domain(.appCaches))
         #expect(ScanDomain.classify(nestedBrew, home: Self.home) == .domain(.pkgCaches))

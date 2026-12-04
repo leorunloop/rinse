@@ -45,6 +45,7 @@ fn target(id: &str, path: &str, kind: EntryKind, panels: Vec<Panel>) -> TargetSp
         path: PathBuf::from(path),
         panels,
         note: "说明".to_owned(),
+        risk_overrides: Vec::new(),
     }
 }
 

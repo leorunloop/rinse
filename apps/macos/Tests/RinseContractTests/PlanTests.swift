@@ -22,7 +22,8 @@ import Testing
                     kind: .cache,
                     bytes: 9_699_635_335,
                     risk: .safe,
-                    ageDays: 0
+                    ageDays: 0,
+                    note: "366674 个文件"
                 ),
                 Finding(
                     id: "saved-state-9ae2c5f10b3d8a77",
@@ -30,7 +31,8 @@ import Testing
                     kind: .savedState,
                     bytes: 8_388_608,
                     risk: .caution,
-                    ageDays: nil
+                    ageDays: nil,
+                    note: "3 个文件"
                 ),
             ]
         )

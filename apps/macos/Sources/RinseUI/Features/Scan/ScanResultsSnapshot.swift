@@ -13,6 +13,10 @@ package struct ScanFindingRowItem: Identifiable, Equatable, Sendable {
     package let skipReason: String?
     /// 相对当前列表最大体积的比例（0…1），驱动行内体积微光底宽度。
     package let relativeShare: Double
+    /// 用户是否勾选了要清理这一条。
+    package let isChecked: Bool
+    /// 这一条是否已经被移入废纸篓（置灰、禁止再次勾选）。
+    package let isCleaned: Bool
 
     package var id: String { finding.id }
 }
@@ -50,9 +54,20 @@ package struct ScanResultsSnapshot: Equatable, Sendable {
     package let hasSortableSkipped: Bool
     /// 当前列表的体积极值；仅在列表为空时为 0。
     package let maxBytes: UInt64
+    /// 当前左栏范围下「已勾选且尚未清理」的条目数与字节合计。
+    package let pendingCount: Int
+    package let pendingBytes: UInt64
+    /// 全部已勾选待清理项对应的 ``ApplyItem``，顺序即执行顺序。
+    package let pendingItems: [ApplyItem]
+    /// 当前左栏范围下是否还有可勾选的 `Safe` 项（表头「全选」按钮用）。
+    package let canSelectAllSafe: Bool
+    /// 当前范围下 `Safe` 项是否已经全被勾上。
+    package let allSafeAreChecked: Bool
 
     package var hasFindings: Bool { !findingRows.isEmpty }
     package var hasSkippedRows: Bool { !skippedRows.isEmpty }
+    /// 有没有东西可清理。
+    package var hasPending: Bool { pendingCount > 0 }
 }
 
 /// 一条已完成域归类的发现：归类与入选状态在归一化时只算一次，之后所有统计复用它。

@@ -43,6 +43,10 @@ package struct Finding: Decodable, Equatable, Identifiable, Sendable {
     package let risk: Risk
     /// 距最后一次变动的天数；无法得知时为 `nil`。
     package let ageDays: UInt64?
+    /// 内核写的补充说明。子项多为「N 个文件」，目标根是这一类的用途说明。
+    ///
+    /// 它**不参与任何逻辑判断**：只用来告诉用户「这一堆是什么、删了会怎样」。
+    package let note: String
 }
 
 /// 计划里入选的一项。

@@ -18,9 +18,13 @@ final class FakeEngine: RinseEngine {
         var sampleResult: Result<StatusReport, FakeEngineFailure> = .success(.fixture())
         var statusResult: Result<StatusReport, FakeEngineFailure> = .success(.fixture())
         var scanResult: Result<Plan, FakeEngineFailure> = .success(.fixture())
+        var applyResult: Result<ApplyReport, FakeEngineFailure> = .success(.fixture())
+        var rollbackResult: Result<RollbackReport, FakeEngineFailure> = .success(.fixture())
         var sampleCallCount = 0
         var statusCallCount = 0
         var scanRequests: [ScanRequest] = []
+        var applyRequests: [ApplyRequest] = []
+        var rollbackRequests: [RollbackRequest] = []
         var isHoldingScans = false
         var heldScan: CheckedContinuation<Void, Never>?
     }
@@ -46,6 +50,14 @@ final class FakeEngine: RinseEngine {
         state.withLock { $0.scanResult = result }
     }
 
+    func setApplyResult(_ result: Result<ApplyReport, FakeEngineFailure>) {
+        state.withLock { $0.applyResult = result }
+    }
+
+    func setRollbackResult(_ result: Result<RollbackReport, FakeEngineFailure>) {
+        state.withLock { $0.rollbackResult = result }
+    }
+
     /// 之后的扫描停在半路，直到调用 ``releaseHeldScan()``。
     func holdScans() {
         state.withLock { $0.isHoldingScans = true }
@@ -65,6 +77,8 @@ final class FakeEngine: RinseEngine {
     var sampleCallCount: Int { state.withLock { $0.sampleCallCount } }
     var statusCallCount: Int { state.withLock { $0.statusCallCount } }
     var scanRequests: [ScanRequest] { state.withLock { $0.scanRequests } }
+    var applyRequests: [ApplyRequest] { state.withLock { $0.applyRequests } }
+    var rollbackRequests: [RollbackRequest] { state.withLock { $0.rollbackRequests } }
     var hasHeldScan: Bool { state.withLock { $0.heldScan != nil } }
 
     // MARK: RinseEngine
@@ -102,5 +116,21 @@ final class FakeEngine: RinseEngine {
             }
         }
         return try state.withLock { $0.scanResult }.get()
+    }
+
+    func apply(_ request: ApplyRequest) async throws -> ApplyReport {
+        try state.withLock { state in
+            state.applyRequests.append(request)
+            return state.applyResult
+        }
+        .get()
+    }
+
+    func rollback(_ request: RollbackRequest) async throws -> RollbackReport {
+        try state.withLock { state in
+            state.rollbackRequests.append(request)
+            return state.rollbackResult
+        }
+        .get()
     }
 }

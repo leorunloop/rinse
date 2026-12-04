@@ -166,6 +166,21 @@ extension ScanResultsView {
                 .foregroundStyle(Theme.textSecondary)
                 .monospacedDigit()
 
+            // 全选快捷开关：只在真有可勾选的 Safe 项时出现，避免占位却点不动。
+            if snapshot.canSelectAllSafe {
+                Button(snapshot.allSafeAreChecked ? "取消全选" : "全选安全项") {
+                    toggleAllSafeChecks()
+                }
+                .buttonStyle(.plain)
+                .font(Theme.fontMicro)
+                .foregroundStyle(Theme.accent)
+                .help(
+                    snapshot.allSafeAreChecked
+                        ? "取消勾选当前范围内所有安全项"
+                        : "勾选当前范围内所有安全项（谨慎项仍需手动勾选）"
+                )
+            }
+
             Spacer(minLength: Theme.spacing6)
 
             if snapshot.hasFindings {

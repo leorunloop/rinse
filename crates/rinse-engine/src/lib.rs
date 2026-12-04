@@ -4,17 +4,25 @@
 //! 把结果序列化出去，不直接依赖 `rinse-macos` 与 `rinse-ai`。同一个用例的行为因此
 //! 只有一份实现，两个入口不会各改各的。
 //!
-//! 全部只读：这里没有任何写盘动作，也不向 stdout / stderr 打印——
+//! 扫描用例全部只读；写路径只有 [`apply_plan_items`] 与 [`rollback_batch`] 两个
+//! 清理用例，它们把落盘与废纸篓都委托给 `rinse-macos`。任何用例都不向 stdout / stderr 打印——
 //! 降级与失败都通过返回值交给调用方决定怎么呈现。
 
 #![forbid(unsafe_code)]
 
+mod clean;
 mod dispatch;
 mod error;
 mod scan;
 mod system;
 
+pub use clean::{apply_plan_items, apply_with, rollback_batch, rollback_with};
+// 协议外壳（CLI / C ABI）只经由本层取契约类型：分层规则要求外壳不直接依赖 core。
 pub use error::EngineError;
+pub use rinse_core::{
+    ApplyItem, ApplyOutcome, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus, CleanAction,
+    RollbackOutcome, RollbackReport, RollbackRequest, RollbackStatus,
+};
 pub use rinse_macos::PlatformError;
 pub use scan::{PanelChoice, ScanRequest, WalkerChoice, plan_scan};
 pub use system::{
