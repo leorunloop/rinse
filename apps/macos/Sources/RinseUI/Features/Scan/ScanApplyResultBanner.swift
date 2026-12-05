@@ -1,13 +1,15 @@
 import RinseContract
 import SwiftUI
 
-/// 清理完成后的结果条：诚实三分类 + 撤销 + 打开废纸篓 + 失败明细。
+/// 清理完成后的结果条：一行说清结果 + 撤销/废纸篓入口 + 未移出明细的入口。
 ///
 /// 措辞上有一条硬规矩：**绝不说「已释放 X GB 磁盘空间」**。
 /// 文件只是移进了废纸篓，磁盘空间要等用户清空废纸篓才真正释放。
+///
+/// 版面上也有一条硬规矩：**结果条只占一行摘要**。十几条未移出明细一旦铺在页面里，
+/// 就会把下方的工作台整个顶出屏幕；明细属于 [`ScanApplyProblemSheet`]。
 struct ScanApplyResultBanner: View {
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 清理完成：展示三分类计数与撤销入口。
     let report: ApplyReport?
@@ -19,12 +21,10 @@ struct ScanApplyResultBanner: View {
     let isBusy: Bool
     let onRollback: () -> Void
     let onOpenTrash: () -> Void
-    let onRescan: () -> Void
     let onDismiss: () -> Void
 
-    /// 有未移出项时默认展开明细：用户点完清理最想知道的就是「为什么没清掉」，
-    /// 让他再点一次才看到原因，等于把答案藏起来。
-    @State private var showsProblems: Bool
+    /// 未移出/未恢复明细面板是否可见。
+    @State private var isShowingProblems = false
 
     init(
         report: ApplyReport?,
@@ -33,7 +33,6 @@ struct ScanApplyResultBanner: View {
         isBusy: Bool,
         onRollback: @escaping () -> Void,
         onOpenTrash: @escaping () -> Void,
-        onRescan: @escaping () -> Void,
         onDismiss: @escaping () -> Void
     ) {
         self.report = report
@@ -42,34 +41,85 @@ struct ScanApplyResultBanner: View {
         self.isBusy = isBusy
         self.onRollback = onRollback
         self.onOpenTrash = onOpenTrash
-        self.onRescan = onRescan
         self.onDismiss = onDismiss
-        let problems = (report?.skippedCount ?? 0) + (report?.failedCount ?? 0)
-        let rollbackProblems = (rollback?.skippedCount ?? 0) + (rollback?.failedCount ?? 0)
-        self._showsProblems = State(initialValue: problems + rollbackProblems > 0)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            content
-                .padding(.horizontal, Theme.spacing16)
-                .padding(.vertical, Theme.spacing12)
-
-            if showsProblems, !problemRows.isEmpty {
-                Hairline(color: Theme.borderSubtle)
-
-                problemList
-                    .padding(.horizontal, Theme.spacing16)
-                    .padding(.vertical, Theme.spacing12)
+        Group {
+            if let report, usesSuccessStrip {
+                successStrip(report)
+            } else {
+                content
             }
         }
+        .padding(.horizontal, Theme.spacing16)
+        .padding(.vertical, usesSuccessStrip ? Theme.spacing8 : Theme.spacing12)
         .background(Theme.surfaceSubtle)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
                 .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false), lineWidth: Theme.hairlineWidth)
         )
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: showsProblems)
+        .sheet(isPresented: $isShowingProblems) {
+            ScanApplyProblemSheet(
+                title: problemSheetTitle,
+                subtitle: problemSheetSubtitle,
+                labelHeader: rollback == nil ? "占用应用 / 原因" : "原因",
+                pathTitle: rollback == nil ? "未移出路径" : "未恢复路径",
+                rows: problemRows
+            )
+        }
+    }
+
+    /// 清理成功且有实际移出时，结果条只留一行「已清理 + 撤销」。
+    ///
+    /// 摘要、废纸篓与未移出明细都在独立的 ``ScanApplySuccessPage`` 里；
+    /// 关掉成功面板之后，主页面只需要保留撤销这条安全退路。
+    private var usesSuccessStrip: Bool {
+        report != nil && rollback == nil && failure == nil && (report?.trashedCount ?? 0) > 0
+    }
+
+    private func successStrip(_ report: ApplyReport) -> some View {
+        HStack(spacing: Theme.spacing8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(Theme.fontInlineIcon)
+                .foregroundStyle(Theme.safe)
+                .accessibilityHidden(true)
+
+            Text(
+                "已清理 \(DisplayFormat.groupedCount(report.trashedCount)) 项"
+                    + "（约 \(DisplayFormat.byteCount(report.trashedBytes))）"
+            )
+            .font(Theme.fontCaption)
+            .foregroundStyle(Theme.textSecondary)
+            .monospacedDigit()
+
+            Spacer(minLength: Theme.spacing8)
+
+            Button("撤销") {
+                onRollback()
+            }
+            .buttonStyle(.plain)
+            .font(Theme.fontCaption)
+            .foregroundStyle(Theme.accent)
+            .disabled(isBusy)
+            .help(isBusy ? "正在处理，请稍候" : "按清理日志逆序把文件放回原路径")
+
+            closeButton
+        }
+    }
+
+    private var closeButton: some View {
+        Button {
+            onDismiss()
+        } label: {
+            Image(systemName: "xmark")
+                .font(Theme.fontInlineIcon)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
+        }
+        .buttonStyle(.plain)
+        .help("收起结果条")
+        .accessibilityLabel("收起结果条")
     }
 
     private var content: some View {
@@ -91,15 +141,6 @@ struct ScanApplyResultBanner: View {
             }
 
             Spacer(minLength: Theme.spacing8)
-
-            if !problemRows.isEmpty {
-                Button(showsProblems ? "收起明细" : "查看 \(problemRows.count) 项未移出") {
-                    showsProblems.toggle()
-                }
-                .buttonStyle(.plain)
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textSecondary)
-            }
 
             actions
         }
@@ -149,14 +190,12 @@ struct ScanApplyResultBanner: View {
         return "已将 \(trashed) 项（约 \(size)）移入废纸篓"
     }
 
-    /// 归类后的跳过原因，供摘要与详情共用。
-    ///
-    /// 只有清理结果会用到它：撤销态的标题与补充说明都改由 `rollback` 自成一套文案。
+    /// 归类后的跳过原因，供摘要与明细面板共用。
     private var skipDigest: [ApplySkipDigest.Category] {
         ApplySkipDigest.digest(of: report?.outcomes ?? [])
     }
 
-    /// 补充说明：跳过/失败的数量与原因概览。
+    /// 补充说明：一行说清未移出的规模与主要对象，具体原因交给明细面板。
     private var detail: String? {
         if failure != nil { return nil }
         if let rollback {
@@ -169,19 +208,67 @@ struct ScanApplyResultBanner: View {
             return "可撤销，或前往废纸篓清空以真正释放磁盘空间"
         }
 
-        // 把内核的逐条原因聚合成一句能照着做的话。
         let digest = skipDigest
         guard let first = digest.first else {
             return "其中 \(problems) 项未移出，展开明细可以看到具体原因"
         }
         if first.affected.isEmpty {
-            return first.advice
+            return "\(problems) 项未移出，展开明细可以看到具体原因"
         }
-        return "涉及：\(first.affected.joined(separator: "、"))。\(first.advice)"
+        return "\(problems) 项未移出，涉及 \(summarized(first.affected))。"
+    }
+
+    /// 顶部摘要只列前四个应用名，其余折成「等 N 个应用」。
+    ///
+    /// 完整名单在明细面板的右栏逐行给出：顶部再铺二十个名字只会把说明撑成三行。
+    private func summarized(_ names: [String]) -> String {
+        let limit = 4
+        guard names.count > limit else { return names.joined(separator: "、") }
+        return "\(names.prefix(limit).joined(separator: "、")) 等 \(names.count) 个应用"
+    }
+
+    /// 明细面板的标题与说明：撤销态与清理态各用一套文案。
+    private var problemSheetTitle: String {
+        if rollback != nil {
+            return "未能恢复的 \(problemRows.count) 项"
+        }
+        return "未移出的 \(problemRows.count) 项"
+    }
+
+    private var problemSheetSubtitle: String {
+        if rollback != nil {
+            return "未恢复的多为原路径已被应用重新创建。为避免覆盖用户的新数据，这些条目已安全跳过。"
+        }
+        let digest = skipDigest
+        guard let first = digest.first else {
+            return "逐条查看每项的完整原因。"
+        }
+        // 多种原因混在一起时，只给某一类的建议会误导：让右栏逐条说明。
+        if digest.count > 1 {
+            return "这些项目在动手前被安全校验拦下，逐条原因见右栏。"
+        }
+        return first.advice
     }
 
     private var actions: some View {
         HStack(spacing: Theme.spacing8) {
+            if !problemRows.isEmpty {
+                Button {
+                    isShowingProblems = true
+                } label: {
+                    HStack(spacing: Theme.spacing4) {
+                        Text(problemTitle)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+                .help("查看每项的完整原因")
+            }
+
             if let report, report.canRollback {
                 Button("撤销本次清理") {
                     onRollback()
@@ -197,52 +284,23 @@ struct ScanApplyResultBanner: View {
             .buttonStyle(CapsuleSecondaryButtonStyle())
             .disabled(isBusy)
 
-            Button("重新扫描") {
-                onRescan()
-            }
-            .buttonStyle(CapsuleSecondaryButtonStyle())
-            .disabled(isBusy)
-
-            Button {
-                onDismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(Theme.fontInlineIcon)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-            }
-            .buttonStyle(.plain)
-            .help("收起结果条")
-            .accessibilityLabel("收起结果条")
+            closeButton
         }
     }
 
-    /// 未移出/未恢复的条目及其原因，逐条列出。
-    private var problemRows: [(path: String, reason: String)] {
+    /// 「查看 N 项未移出 / 未恢复」。
+    private var problemTitle: String {
+        if rollback != nil {
+            return "查看 \(problemRows.count) 项未恢复"
+        }
+        return "查看 \(problemRows.count) 项未移出"
+    }
+
+    private var problemRows: [ApplyProblemRow] {
         if let rollback {
-            return rollback.problemOutcomes.map { ($0.path, $0.reason ?? "未能恢复") }
+            return ApplyProblemRow.rows(for: rollback)
         }
         guard let report else { return [] }
-        return report.problemOutcomes.map { ($0.path, $0.reason ?? "未移出") }
-    }
-
-    private var problemList: some View {
-        VStack(alignment: .leading, spacing: Theme.spacing6) {
-            ForEach(Array(problemRows.enumerated()), id: \.offset) { _, row in
-                HStack(alignment: .top, spacing: Theme.spacing8) {
-                    Text(row.path)
-                        .font(Theme.fontCaptionMono)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    Spacer(minLength: Theme.spacing8)
-
-                    Text(row.reason)
-                        .font(Theme.fontMicro)
-                        .foregroundStyle(Theme.textTertiary(for: contrast))
-                        .lineLimit(1)
-                }
-            }
-        }
+        return ApplyProblemRow.rows(for: report)
     }
 }

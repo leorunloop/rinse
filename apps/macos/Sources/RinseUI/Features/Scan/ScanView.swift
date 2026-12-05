@@ -9,6 +9,8 @@ struct ScanView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObserveInjection private var inject
     @State private var isViewingPreviousResults = false
+    /// 清理结果页是否在场：顶栏标题与唯一的返回入口都跟着它切换。
+    @State private var isShowingCleanResult = false
 
     let model: AppModel
     let isFullScreen: Bool
@@ -20,8 +22,15 @@ struct ScanView: View {
                 scanStartedAt: model.scanStartedAt,
                 lastScan: model.lastScan,
                 isViewingPreviousResults: isViewingPreviousResults,
+                isShowingCleanResult: isShowingCleanResult,
                 isFullScreen: isFullScreen,
-                onBack: { model.openOverview() }
+                onBack: {
+                    if isShowingCleanResult {
+                        isShowingCleanResult = false
+                    } else {
+                        model.openOverview()
+                    }
+                }
             )
 
             stageBody
@@ -32,10 +41,14 @@ struct ScanView: View {
             if newPhase == .scanning || newPhase == .done {
                 isViewingPreviousResults = false
             }
+            if newPhase == .scanning {
+                isShowingCleanResult = false
+            }
         }
         .onChange(of: model.route) { _, newRoute in
             if newRoute == .overview {
                 isViewingPreviousResults = false
+                isShowingCleanResult = false
             }
         }
         .enableInjection()
@@ -98,6 +111,7 @@ struct ScanView: View {
             cleanedFindingIDs: model.cleanedFindingIDs,
             cleanPhase: model.cleanPhase,
             lastBatch: model.lastBatch,
+            showsResultPage: $isShowingCleanResult,
             onRescan: { Task { await model.scan() } },
             onApply: { scopeLabel, items in
                 Task { await model.applyClean(scopeLabel: scopeLabel, items: items) }
@@ -143,6 +157,7 @@ private struct ScanHeaderBar: View {
     let scanStartedAt: Date?
     let lastScan: CompletedScan?
     let isViewingPreviousResults: Bool
+    let isShowingCleanResult: Bool
     let isFullScreen: Bool
     let onBack: () -> Void
 
@@ -161,8 +176,8 @@ private struct ScanHeaderBar: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
-            .help("返回概览 (Esc)")
-            .accessibilityLabel("返回概览")
+            .help(isShowingCleanResult ? "返回扫描结果 (Esc)" : "返回概览 (Esc)")
+            .accessibilityLabel(isShowingCleanResult ? "返回扫描结果" : "返回概览")
             .onHover { hovering in
                 isBackHovered = hovering
             }
@@ -185,6 +200,14 @@ private struct ScanHeaderBar: View {
     }
 
     @ViewBuilder private var leadingTitle: some View {
+        if isShowingCleanResult {
+            titleText("清理结果")
+        } else {
+            phaseTitle
+        }
+    }
+
+    @ViewBuilder private var phaseTitle: some View {
         switch scanPhase {
         case .scanning:
             titleText("正在扫描")

@@ -21,6 +21,16 @@ struct ScanResultsView: View {
     @State var snapshot: ScanResultsSnapshot
     /// 确认弹层是否可见。
     @State private var isConfirmingClean = false
+    /// 清理结果页是否接管整页。状态由 `ScanView` 持有，顶栏标题与返回路由要跟着它切换。
+    @Binding var showsResultPage: Bool
+    /// 清理动效的起算时间：让水线舞台从点击清理那一刻开始流动。
+    @State private var cleaningStartedAt = Date()
+    /// 动效至少完整露出的时长，避免「点完瞬间就跳结果页」。
+    private static let minimumCleanStageSeconds: TimeInterval = 0.8
+    @State private var holdsCleanStage = false
+    @State private var cleanStageHoldTask: Task<Void, Never>?
+    @State private var cleaningItemCount = 0
+    @State private var cleaningBytes: UInt64 = 0
 
     let scan: CompletedScan
     let isShowingStaleFromFailure: Bool
@@ -40,6 +50,7 @@ struct ScanResultsView: View {
         cleanedFindingIDs: Set<String>,
         cleanPhase: AppModel.CleanPhase,
         lastBatch: ApplyReport?,
+        showsResultPage: Binding<Bool>,
         onRescan: @escaping () -> Void,
         onApply: @escaping (_ scopeLabel: String, _ items: [ApplyItem]) -> Void,
         onRollback: @escaping () -> Void,
@@ -57,10 +68,17 @@ struct ScanResultsView: View {
         self.cleanedFindingIDs = cleanedFindingIDs
         self.cleanPhase = cleanPhase
         self.lastBatch = lastBatch
+        self._showsResultPage = showsResultPage
         self.onRescan = onRescan
         self.onApply = onApply
         self.onRollback = onRollback
         self.onDismissResult = onDismissResult
+    }
+
+    /// 正在把文件移入废纸篓：整页交给清理动效舞台。
+    private var isApplying: Bool {
+        if case .applying = cleanPhase { return true }
+        return false
     }
 
     /// 清理是否正在进行：期间锁住勾选、重扫与撤销，防止并发重入。
@@ -72,6 +90,99 @@ struct ScanResultsView: View {
     }
 
     var body: some View {
+        Group {
+            if isApplying || holdsCleanStage {
+                ScanCleanProgressView(
+                    itemCount: cleaningItemCount,
+                    bytes: cleaningBytes,
+                    startedAt: cleaningStartedAt
+                )
+                .transition(.opacity)
+            } else if showsResultPage, let report = appliedReport {
+                ScanApplyResultPage(
+                    report: report,
+                    home: scan.home,
+                    onRetry: retrySkippedItems,
+                    onRollback: onRollback,
+                    onOpenTrash: openTrash,
+                    onDone: { showsResultPage = false }
+                )
+                .transition(.opacity)
+            } else {
+                scanPage
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isApplying)
+        .onChange(of: scan) { _, newScan in
+            query.reconcile(with: newScan)
+            rebuildSnapshot(for: newScan)
+        }
+        .onChange(of: cleanedFindingIDs) { _, newIDs in
+            // 清理或撤销后，列表要立刻反映「已移入废纸篓」的置灰与勾选禁用。
+            query.cleanedFindingIDs = newIDs
+            query.checkedFindingIDs.subtract(newIDs)
+            rebuildSnapshot()
+        }
+        .onChange(of: cleanPhase) { _, phase in
+            cleanStageHoldTask?.cancel()
+            cleanStageHoldTask = nil
+
+            // 清理一开始就切入水线舞台，让用户看到「正在移入废纸篓」而不是一个静止页面。
+            if case .applying = phase {
+                cleaningStartedAt = Date()
+                cleaningItemCount = snapshot.pendingItems.count
+                cleaningBytes = snapshot.pendingItems.reduce(UInt64(0)) {
+                    $0.saturatingAdding($1.bytes)
+                }
+                holdsCleanStage = true
+                showsResultPage = false
+                return
+            }
+
+            // 只要这批留下了结果（移出了文件，或至少有一条被拦下），就进入结果页。
+            // 「一项都没移出」同样需要解释，不能把用户直接丢回扫描页看横幅。
+            if case .applied(let report) = phase,
+                report.trashedCount > 0 || report.skippedCount + report.failedCount > 0
+            {
+                let remaining =
+                    Self.minimumCleanStageSeconds
+                    - Date().timeIntervalSince(cleaningStartedAt)
+                if holdsCleanStage, remaining > 0 {
+                    // 清理很快时也把动效完整露出，再切结果页。
+                    cleanStageHoldTask = Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(remaining))
+                        guard !Task.isCancelled else { return }
+                        holdsCleanStage = false
+                        showsResultPage = true
+                    }
+                } else {
+                    holdsCleanStage = false
+                    showsResultPage = true
+                }
+            } else {
+                holdsCleanStage = false
+                showsResultPage = false
+            }
+        }
+        .sheet(isPresented: $isConfirmingClean) {
+            ScanApplyConfirmSheet(
+                items: snapshot.pendingItems,
+                selectedCategory: query.selectedCategory,
+                onConfirm: {
+                    onApply(scan.plan.resultsHeroTitle.isEmpty ? "全部" : scopeLabel, snapshot.pendingItems)
+                }
+            )
+        }
+        .enableInjection()
+        .onDisappear {
+            cleanStageHoldTask?.cancel()
+        }
+    }
+
+    /// 扫描工作台本体。清理结束后由 ``ScanApplyResultPage`` 整页接管。
+    private var scanPage: some View {
         // 紧凑摘要头收窄后，顶部区与下方双栏工作台之间也收紧一档，把省下的高度还给列表。
         VStack(alignment: .leading, spacing: Theme.spacing12) {
             ScanSummaryHero(
@@ -98,7 +209,6 @@ struct ScanResultsView: View {
                     isBusy: isCleaning,
                     onRollback: onRollback,
                     onOpenTrash: openTrash,
-                    onRescan: onRescan,
                     onDismiss: onDismissResult
                 )
             }
@@ -106,26 +216,6 @@ struct ScanResultsView: View {
             workbench
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: scan) { _, newScan in
-            query.reconcile(with: newScan)
-            rebuildSnapshot(for: newScan)
-        }
-        .onChange(of: cleanedFindingIDs) { _, newIDs in
-            // 清理或撤销后，列表要立刻反映「已移入废纸篓」的置灰与勾选禁用。
-            query.cleanedFindingIDs = newIDs
-            query.checkedFindingIDs.subtract(newIDs)
-            rebuildSnapshot()
-        }
-        .sheet(isPresented: $isConfirmingClean) {
-            ScanApplyConfirmSheet(
-                items: snapshot.pendingItems,
-                selectedCategory: query.selectedCategory,
-                onConfirm: {
-                    onApply(scan.plan.resultsHeroTitle.isEmpty ? "全部" : scopeLabel, snapshot.pendingItems)
-                }
-            )
-        }
-        .enableInjection()
     }
 
     /// 结果条在「有结果可讲」或「正在执行但上一批还可撤销」时出现。
@@ -134,7 +224,9 @@ struct ScanResultsView: View {
     /// 而按钮置灰才能表达「现在不能点，但这件事还在」。
     private var showsResultBanner: Bool {
         switch cleanPhase {
-        case .applied, .rolledBack, .failed: return true
+        // 空结果已经有独立结果页解释过，回到列表时不再挂一条同义横幅。
+        case .applied(let report): return report.trashedCount > 0
+        case .rolledBack, .failed: return true
         case .applying, .rollingBack: return lastBatch != nil
         case .idle: return false
         }
@@ -162,6 +254,26 @@ struct ScanResultsView: View {
     /// 确认卡的默认作用域名。
     private var scopeLabel: String {
         query.selectedCategory?.title ?? "全部"
+    }
+
+    /// 直接重试本批未移出的条目。
+    ///
+    /// 风险等级从扫描计划里按 `finding_id` 取回：`ApplyOutcome` 只带结果，不带请求端的风险；
+    /// 找不到时退回 `safe`（内核仍会独立复核，不会因为这里的默认值放宽限制）。
+    private func retrySkippedItems() {
+        guard let report = appliedReport else { return }
+        let risks = Dictionary(uniqueKeysWithValues: scan.plan.findings.map { ($0.id, $0.risk) })
+        let items = report.problemOutcomes.map { outcome in
+            ApplyItem(
+                findingID: outcome.findingID,
+                path: outcome.path,
+                bytes: outcome.bytes,
+                risk: risks[outcome.findingID] ?? .safe
+            )
+        }
+        guard !items.isEmpty else { return }
+        showsResultPage = false
+        onApply(scopeLabel, items)
     }
 
     /// 打开系统废纸篓。

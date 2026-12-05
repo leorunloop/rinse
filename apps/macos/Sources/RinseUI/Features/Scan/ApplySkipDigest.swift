@@ -10,9 +10,17 @@ import RinseContract
 /// 文案是给人看的，措辞随时可以改，归类和计数不该跟着变。
 /// 没有跳过码（旧内核、系统失败）或遇到不认识的取值时，安全落入「其他原因」。
 enum ApplySkipDigest {
+    /// 聚合原因的强类型分类，供界面按枚举分支展示标题与建议，不依赖字符串字面量。
+    enum Kind: String, Equatable, Sendable {
+        case inUse = "in-use"
+        case vanished
+        case symlink
+        case other
+    }
+
     /// 一类原因：一句话说明 + 涉及的条目数，可附带需要用户处理的对象（进程名/路径）。
     struct Category: Identifiable, Equatable {
-        let id: String
+        let kind: Kind
         /// 「3 项正在被应用写入」这样的短语。
         let headline: String
         /// 需要用户先处理的对象，比如 `ChatGPT、Raycast`。
@@ -20,6 +28,8 @@ enum ApplySkipDigest {
         /// 建议的下一步。
         let advice: String
         let count: Int
+
+        var id: String { kind.rawValue }
     }
 
     /// 从一次清理的结果里归纳出可以照着做的一句话。
@@ -62,7 +72,7 @@ enum ApplySkipDigest {
                 : "\(inUseNames.count) 个应用正在写这些目录"
             categories.append(
                 Category(
-                    id: "in-use",
+                    kind: .inUse,
                     headline: headline,
                     affected: inUseNames.sorted(),
                     advice: "退出上述应用后重试即可清理；应用运行时日志在持续写入，此时移走可能让它出错。",
@@ -73,7 +83,7 @@ enum ApplySkipDigest {
         if missing > 0 {
             categories.append(
                 Category(
-                    id: "vanished",
+                    kind: .vanished,
                     headline: "\(missing) 项在扫描后已经不存在",
                     affected: [],
                     advice: "多半是应用自己清理了，无需处理。",
@@ -84,7 +94,7 @@ enum ApplySkipDigest {
         if symlink > 0 {
             categories.append(
                 Category(
-                    id: "symlink",
+                    kind: .symlink,
                     headline: "\(symlink) 项已变成符号链接",
                     affected: [],
                     advice: "为安全起见不跟随链接，可跳过。",
@@ -95,7 +105,7 @@ enum ApplySkipDigest {
         if other > 0 {
             categories.append(
                 Category(
-                    id: "other",
+                    kind: .other,
                     headline: "\(other) 项因其他原因未移出",
                     affected: [],
                     advice: "展开明细可以看到每一项的具体原因。",
