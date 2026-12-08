@@ -59,6 +59,95 @@ package struct RustEngine: RinseEngine {
         }
     }
 
+    /// 枚举第三方已安装应用。
+    package func listInstalledApps(home: String) async throws -> [InstalledApp] {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            let response = home.withCString { rinse_list_apps_json($0) }
+            return try Self.take(
+                response,
+                as: [InstalledApp].self,
+                from: "rinse_list_apps_json",
+                versioned: false
+            )
+        }
+    }
+
+    /// 扫描一个 `.app` 的彻底卸载计划。
+    package func scanAppUninstall(appPath: String, home: String) async throws -> UninstallPlanReport {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            let request = UninstallScanRequest(home: home, appPath: appPath)
+            let json = String(decoding: try ContractCodec.encode(request), as: UTF8.self)
+            let response = json.withCString { rinse_uninstall_scan_json($0) }
+            return try Self.take(response, as: UninstallPlanReport.self, from: "rinse_uninstall_scan_json")
+        }
+    }
+
+    /// 扫描孤立残留。
+    package func scanOrphanResidues(home: String) async throws -> OrphanScanReport {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            let response = home.withCString { rinse_orphans_scan_json($0) }
+            return try Self.take(response, as: OrphanScanReport.self, from: "rinse_orphans_scan_json")
+        }
+    }
+
+    /// 执行一次卸载。
+    package func applyUninstall(_ request: UninstallApplyRequest) async throws -> UninstallApplyReport {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            let json = String(decoding: try ContractCodec.encode(request), as: UTF8.self)
+            let response = json.withCString { rinse_uninstall_apply_json($0) }
+            let report = try Self.take(
+                response,
+                as: UninstallApplyReport.self,
+                from: "rinse_uninstall_apply_json"
+            )
+            return report
+        }
+    }
+
+    /// 合并一次性提权执行结果。
+    package func recordUninstallPrivileged(
+        _ request: RecordPrivilegedRequest
+    ) async throws -> UninstallApplyReport {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            let json = String(decoding: try ContractCodec.encode(request), as: UTF8.self)
+            let response = json.withCString { rinse_uninstall_record_privileged_json($0) }
+            return try Self.take(
+                response,
+                as: UninstallApplyReport.self,
+                from: "rinse_uninstall_record_privileged_json"
+            )
+        }
+    }
+
+    /// 撤销一次卸载。
+    package func rollbackUninstall(home: String, batchID: String) async throws -> UninstallRollbackReport {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            let request = RollbackRequest(home: home, batchID: batchID)
+            let json = String(decoding: try ContractCodec.encode(request), as: UTF8.self)
+            let response = json.withCString { rinse_uninstall_rollback_json($0) }
+            return try Self.take(
+                response,
+                as: UninstallRollbackReport.self,
+                from: "rinse_uninstall_rollback_json"
+            )
+        }
+    }
+
+    /// 合并系统域提权放回结果。
+    package func recordUninstallPrivilegedRollback(
+        _ request: RecordPrivilegedRollbackRequest
+    ) async throws -> UninstallRollbackReport {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            let json = String(decoding: try ContractCodec.encode(request), as: UTF8.self)
+            let response = json.withCString { rinse_uninstall_record_privileged_rollback_json($0) }
+            return try Self.take(
+                response,
+                as: UninstallRollbackReport.self,
+                from: "rinse_uninstall_record_privileged_rollback_json"
+            )
+        }
+    }
+
     /// 在 `queue` 上执行一段阻塞的调用，把结果交回 Swift 并发。
     ///
     /// 这些 C 函数会阻塞线程（扫描可达数十秒），所以交给 GCD，不占用 Swift 并发的协作线程池。
@@ -79,13 +168,16 @@ package struct RustEngine: RinseEngine {
     private static func take<Payload: Decodable>(
         _ pointer: UnsafeMutablePointer<CChar>?,
         as type: Payload.Type,
-        from function: String
+        from function: String,
+        versioned: Bool = true
     ) throws -> Payload {
         guard let pointer else { throw BridgeError.noResponse(function: function) }
         defer { rinse_string_free(pointer) }
         // 先拷贝成 `Data` 再解码：指针在本函数返回时就被释放。
         let json = Data(bytes: pointer, count: strlen(pointer))
-        return try ContractCodec.decode(type, from: json)
+        return versioned
+            ? try ContractCodec.decode(type, from: json)
+            : try ContractCodec.decodeUnversioned(type, from: json)
     }
 }
 

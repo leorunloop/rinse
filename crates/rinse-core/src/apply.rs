@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::model::Risk;
+use crate::uninstall_model::UninstallCategory;
 
 /// 一条待执行的清理项。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,6 +212,23 @@ pub struct JournalRecord {
     pub updated_at_unix: u64,
     /// 本次批次的全部计划项，顺序与请求一致。
     pub items: Vec<JournalItem>,
+    /// 批次类型；旧版 M2 journal 没有该字段，按清理批次解码。
+    #[serde(default)]
+    pub kind: JournalKind,
+    /// 需要向用户诚实说明的附加信息（例如已 bootout 的服务）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+/// journal 批次类型。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum JournalKind {
+    /// 一键清理。
+    #[default]
+    Clean,
+    /// 软件卸载。
+    Uninstall,
 }
 
 /// journal 里的一条：计划 + 逐条执行与回滚记录。
@@ -238,6 +256,12 @@ pub struct JournalItem {
     /// 占用目标的进程名（与结果里的同名字段一致）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blocking_processes: Vec<String>,
+    /// 卸载类别；清理批次为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uninstall_category: Option<UninstallCategory>,
+    /// 卸载时是否需要管理员权限；清理批次为 `false`。
+    #[serde(default)]
+    pub requires_admin: bool,
     /// 回滚结果；未回滚过为 `None`。
     pub rollback_status: Option<RollbackStatus>,
     /// 回滚跳过/失败原因。
@@ -259,6 +283,8 @@ impl JournalItem {
             reason: None,
             skip_code: None,
             blocking_processes: Vec::new(),
+            uninstall_category: None,
+            requires_admin: false,
             rollback_status: None,
             rollback_reason: None,
         }

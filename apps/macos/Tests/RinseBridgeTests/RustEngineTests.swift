@@ -94,4 +94,10 @@ import Testing
         )
         #expect(BridgeError.noResponse(function: "rinse_scan_json").localizedDescription.contains("rinse_scan_json"))
     }
+    @Test func listAppsDecodesTheBareArrayPayload() async throws {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let apps = try await engine.listInstalledApps(home: home)
+        #expect(apps.allSatisfy { !$0.bundleID.isEmpty && $0.path.hasSuffix(".app") })
+    }
+
 }

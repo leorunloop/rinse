@@ -244,3 +244,18 @@ pub fn check_within_batch(seen: &[PathBuf], path: &Path) -> ItemCheck {
     }
     ItemCheck::Ready(path.to_path_buf())
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cross_device_target_is_skipped() {
+        let home = std::env::temp_dir();
+        let check = check_same_device(&home, Path::new("/dev/null"));
+        match check {
+            ItemCheck::Skip(skip) => assert_eq!(skip.code, ApplySkipCode::CrossDevice),
+            ItemCheck::Ready(_) => panic!("/dev 与临时目录不应在同一设备"),
+        }
+    }
+}

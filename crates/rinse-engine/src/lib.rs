@@ -15,17 +15,29 @@ mod dispatch;
 mod error;
 mod scan;
 mod system;
+mod uninstall;
 
 pub use clean::{apply_plan_items, apply_with, rollback_batch, rollback_with};
 // 协议外壳（CLI / C ABI）只经由本层取契约类型：分层规则要求外壳不直接依赖 core。
 pub use error::EngineError;
 pub use rinse_core::{
-    ApplyItem, ApplyOutcome, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus, CleanAction,
-    RollbackOutcome, RollbackReport, RollbackRequest, RollbackStatus,
+    AppSource, ApplyItem, ApplyOutcome, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus,
+    CleanAction, InstalledApp, MatchConfidence, OrphanGroup, OrphanScanReport, PrivilegedAction,
+    PrivilegedOutcomeItem, PrivilegedRestoreAction, PrivilegedRollbackOutcomeItem,
+    RecordPrivilegedRequest, RecordPrivilegedRollbackRequest, RollbackOutcome, RollbackReport,
+    RollbackRequest, RollbackStatus, RunningAppProcess, UninstallApplyReport,
+    UninstallApplyRequest, UninstallCategory, UninstallExecuteItem, UninstallItem,
+    UninstallPlanReport, UninstallRollbackReport, UninstallScanRequest,
 };
 pub use rinse_macos::PlatformError;
 pub use scan::{PanelChoice, ScanRequest, WalkerChoice, plan_scan};
 pub use system::{
     LiveSample, LiveSampler, MIN_CPU_WINDOW, UninstallTarget, current_home, memory_report, status,
     status_with_cpu, uninstall_report,
+};
+pub use uninstall::{
+    apply_uninstall, apply_uninstall_with, list_installed_apps, record_uninstall_privileged,
+    record_uninstall_privileged_rollback, record_uninstall_privileged_rollback_with,
+    record_uninstall_privileged_with, rollback_uninstall, rollback_uninstall_with,
+    scan_app_uninstall, scan_orphan_residues,
 };

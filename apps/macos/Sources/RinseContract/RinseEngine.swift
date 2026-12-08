@@ -29,4 +29,41 @@ package protocol RinseEngine: Sendable {
     ///
     /// 原路径若已被应用重建，内核会安全跳过而不覆盖。
     func rollback(_ request: RollbackRequest) async throws -> RollbackReport
+
+    /// 枚举第三方已安装应用。
+    ///
+    /// - Parameter home: 允许域根。
+    /// - Returns: 已安装应用列表。
+    /// - Throws: 内核无法读取应用目录时抛出。
+    func listInstalledApps(home: String) async throws -> [InstalledApp]
+
+    /// 扫描一个 `.app` 的彻底卸载计划。
+    ///
+    /// - Parameters:
+    ///   - appPath: 目标 `.app` 绝对路径。
+    ///   - home: 允许域根。
+    /// - Returns: 单应用卸载计划。
+    /// - Throws: 目标越出安全域或扫描失败时抛出。
+    func scanAppUninstall(appPath: String, home: String) async throws -> UninstallPlanReport
+
+    /// 扫描孤立残留。
+    ///
+    /// - Parameter home: 允许域根。
+    /// - Returns: 孤立残留分组。
+    /// - Throws: 扫描失败时抛出。
+    func scanOrphanResidues(home: String) async throws -> OrphanScanReport
+
+    /// 执行一次卸载；系统域项会以 `pendingPrivileged` 返回，等待一次性提权。
+    func applyUninstall(_ request: UninstallApplyRequest) async throws -> UninstallApplyReport
+
+    /// 合并一次性提权执行结果。
+    func recordUninstallPrivileged(_ request: RecordPrivilegedRequest) async throws -> UninstallApplyReport
+
+    /// 撤销一次卸载；系统域项会以 `pendingPrivilegedRestore` 返回。
+    func rollbackUninstall(home: String, batchID: String) async throws -> UninstallRollbackReport
+
+    /// 合并 Swift 侧一次性提权放回的系统域回滚结果，写入同一份 journal。
+    func recordUninstallPrivilegedRollback(
+        _ request: RecordPrivilegedRollbackRequest
+    ) async throws -> UninstallRollbackReport
 }

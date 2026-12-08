@@ -24,6 +24,9 @@ package struct RootView: View {
             case .scan:
                 ScanView(model: model, isFullScreen: isFullScreen)
                     .transition(reduceMotion ? .identity : .opacity)
+            case .uninstall:
+                UninstallView(model: model, isFullScreen: isFullScreen)
+                    .transition(reduceMotion ? .identity : .opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: model.route)

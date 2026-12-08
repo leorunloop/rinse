@@ -15,8 +15,11 @@ use std::time::Duration;
 
 use rinse_core::SCHEMA_VERSION;
 use rinse_ffi::{
-    rinse_apply_json, rinse_rollback_json, rinse_sample_json, rinse_scan_json, rinse_status_json,
-    rinse_string_free,
+    rinse_apply_json, rinse_list_apps_json, rinse_orphans_scan_json, rinse_rollback_json,
+    rinse_sample_json, rinse_scan_json, rinse_status_json, rinse_string_free,
+    rinse_uninstall_apply_json, rinse_uninstall_record_privileged_json,
+    rinse_uninstall_record_privileged_rollback_json, rinse_uninstall_rollback_json,
+    rinse_uninstall_scan_json,
 };
 use rinse_testkit::FixtureHome;
 use serde_json::Value;
@@ -65,11 +68,10 @@ fn scan_request(home: &Path, panel: &str) -> String {
 }
 
 #[test]
-fn abi_version_is_three() {
-    // 2 新增了 rinse_sample_json；3 新增了 rinse_apply_json 与 rinse_rollback_json。
-    // ABI 版本与 JSON 的 schema_version 各自演进。
-    assert_eq!(rinse_ffi::rinse_abi_version(), 3);
-    assert_eq!(rinse_ffi::RINSE_ABI_VERSION, 3);
+fn abi_version_is_four() {
+    // 2：sample；3：apply/rollback；4：软件卸载 6 个入口。
+    assert_eq!(rinse_ffi::rinse_abi_version(), 4);
+    assert_eq!(rinse_ffi::RINSE_ABI_VERSION, 4);
 }
 
 #[test]
@@ -350,4 +352,92 @@ fn apply_rejects_malformed_requests() {
         call(rinse_apply_json, Some(&missing_home)).is_none(),
         "缺 home 应失败"
     );
+}
+
+// ── ABI 4：软件卸载 ───────────────────────────────────────────────────────
+
+#[test]
+fn uninstall_entries_reject_null_and_invalid_json() {
+    for entry in [
+        rinse_uninstall_scan_json as JsonEntry,
+        rinse_uninstall_apply_json,
+        rinse_uninstall_record_privileged_json,
+        rinse_uninstall_rollback_json,
+        rinse_uninstall_record_privileged_rollback_json,
+    ] {
+        assert!(call(entry, None).is_none(), "空指针必须返回 null");
+        assert!(
+            call(entry, Some("不是 JSON")).is_none(),
+            "非法 JSON 必须返回 null"
+        );
+    }
+    assert!(
+        call(rinse_list_apps_json, None).is_some(),
+        "空 home 表示当前用户"
+    );
+    assert!(
+        call(rinse_orphans_scan_json, None).is_some(),
+        "空 home 表示当前用户"
+    );
+}
+
+#[test]
+fn uninstall_apply_record_and_rollback_round_trip() {
+    let home = FixtureHome::empty();
+    let target = home.create_dir("Library/Caches/com.example.uninstall");
+    let request = serde_json::json!({
+        "home": home.path().to_string_lossy(),
+        "scope_label": "Demo",
+        "items": [{
+            "item_id": "uninstall-caches-demo",
+            "path": target.to_string_lossy(),
+            "category": "caches",
+            "bytes": 1_u64,
+            "requires_admin": false,
+            "confidence": "exact",
+        }],
+        "pkg_receipt_ids": [],
+    })
+    .to_string();
+    let report = call(rinse_uninstall_apply_json, Some(&request)).expect("卸载请求应成功");
+    assert_eq!(report["schema_version"], SCHEMA_VERSION);
+    assert_eq!(report["trashed_count"], 1);
+    assert_eq!(
+        report["pending_privileged"].as_array().expect("数组").len(),
+        0
+    );
+    assert!(!target.exists());
+
+    let batch_id = report["batch_id"].as_str().expect("batch_id").to_owned();
+    let record = serde_json::json!({
+        "home": home.path().to_string_lossy(),
+        "batch_id": batch_id,
+        "outcomes": [],
+    })
+    .to_string();
+    let merged =
+        call(rinse_uninstall_record_privileged_json, Some(&record)).expect("合并空提权结果应成功");
+    assert_eq!(merged["trashed_count"], 1);
+
+    let rollback = serde_json::json!({
+        "home": home.path().to_string_lossy(),
+        "batch_id": batch_id,
+    })
+    .to_string();
+    let rolled = call(rinse_uninstall_rollback_json, Some(&rollback)).expect("回滚应成功");
+    assert_eq!(rolled["restored_count"], 1);
+    assert!(target.exists(), "目录应被放回");
+
+    let record_rb = serde_json::json!({
+        "home": home.path().to_string_lossy(),
+        "batch_id": batch_id,
+        "outcomes": [],
+    })
+    .to_string();
+    let merged_rb = call(
+        rinse_uninstall_record_privileged_rollback_json,
+        Some(&record_rb),
+    )
+    .expect("合并空提权回滚结果应成功");
+    assert_eq!(merged_rb["restored_count"], 1);
 }

@@ -133,3 +133,230 @@ pub fn ensure_under_home(home: &Path, path: &Path) -> Result<PathBuf, ScopeError
     }
     Ok(normalized)
 }
+
+// ── 软件卸载的独立安全域（阶段 1，只读） ────────────────────────────────────
+//
+// `ensure_under_home` 继续是**一键清理**的唯一允许域，一个字都不改。
+// 软件卸载需要 `/Applications` 与 `/Library` 的明确子项，因此单独定义这一套白名单；
+// 两套域互不调用，避免「为了卸载方便而放宽清理」。
+
+/// 卸载域硬编码禁止的绝对前缀（`/` 单独判断）。
+const FORBIDDEN_UNINSTALL_PREFIXES: &[&str] = &[
+    "/System",
+    "/Library/Apple",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/dev",
+    "/etc",
+    "/cores",
+    "/Volumes",
+    "/private/etc",
+    "/private/var/vm",
+];
+
+/// 直接位于 `$HOME` 下、但绝不允许整体移走的隐藏目录。
+///
+/// 它们本身是用户配置/凭据的容器，只能通过更具体的白名单根（如 `~/.config/<name>`）
+/// 处理其中的子项；`~/.ssh` 这类则完全不允许作为卸载目标。
+const PROTECTED_HOME_DOT_ENTRIES: &[&str] = &[
+    ".ssh", ".gnupg", ".aws", ".kube", ".docker", ".config", ".cache", ".local", ".Trash",
+];
+
+/// 连子项也不允许作为卸载目标的隐藏目录（凭据与废纸篓）。
+const PROTECTED_HOME_SUBTREES: &[&str] = &[".ssh", ".gnupg", ".aws", ".kube", ".docker", ".Trash"];
+
+/// 卸载安全域的失败原因。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UninstallScopeError {
+    /// 路径不是绝对路径。
+    #[error("卸载目标必须是绝对路径：{0}")]
+    RelativePath(PathBuf),
+    /// 目标就是 `$HOME` 本身。
+    #[error("不允许把 $HOME 本身作为卸载目标：{0}")]
+    HomeItself(PathBuf),
+    /// 落在硬编码禁止区域。
+    #[error("路径位于卸载禁止区域：{0}")]
+    Forbidden(PathBuf),
+    /// Rinse 自身、自身数据目录，或受保护的隐藏凭据目录。
+    #[error("路径属于受保护对象：{0}")]
+    Protected(PathBuf),
+    /// 等于某个白名单根目录本身。
+    #[error("不允许删除白名单根目录本身：{0}")]
+    RootItself(PathBuf),
+    /// 不在任何卸载白名单根之下。
+    #[error("路径不在卸载白名单内：{0}")]
+    OutsideAllowedRoot(PathBuf),
+}
+
+/// 校验一个卸载目标，返回纯词法归一化后的路径。
+///
+/// 规则：
+/// 1. 纯词法归一化，不跟随符号链接；
+/// 2. 先拦 `/`、`/System`、`/usr` 等硬红线与 Rinse 自身/自身数据目录；
+/// 3. 仅放行白名单根之下的**严格子项**，或不在 `/System` 下的第三方 `.app`；
+/// 4. 白名单根本身一律拒绝（包括 `~/Library/Application Support`、`/Library/LaunchDaemons`）。
+pub fn ensure_uninstall_target(
+    home: &Path,
+    path: &Path,
+    self_bundle_path: Option<&Path>,
+) -> Result<PathBuf, UninstallScopeError> {
+    if !path.is_absolute() {
+        return Err(UninstallScopeError::RelativePath(path.to_path_buf()));
+    }
+
+    let home = normalize_lexical(home);
+    if !is_sane_home(&home) {
+        return Err(UninstallScopeError::Forbidden(home));
+    }
+    let normalized = normalize_lexical(path);
+
+    if normalized == Path::new("/") || is_forbidden_uninstall_prefix(&normalized) {
+        return Err(UninstallScopeError::Forbidden(normalized));
+    }
+    if normalized == home {
+        return Err(UninstallScopeError::HomeItself(normalized));
+    }
+
+    let rinse_data = home.join("Library/Application Support/Rinse");
+    if is_same_or_descendant(&normalized, &rinse_data) {
+        return Err(UninstallScopeError::Protected(normalized));
+    }
+    if let Some(self_bundle) = self_bundle_path {
+        let self_bundle = normalize_lexical(self_bundle);
+        if is_same_or_descendant(&normalized, &self_bundle) {
+            return Err(UninstallScopeError::Protected(normalized));
+        }
+    }
+
+    if PROTECTED_HOME_SUBTREES
+        .iter()
+        .any(|entry| is_same_or_descendant(&normalized, &home.join(entry)))
+    {
+        return Err(UninstallScopeError::Protected(normalized));
+    }
+
+    let roots = uninstall_roots(&home);
+    if roots.contains(&normalized) {
+        return Err(UninstallScopeError::RootItself(normalized));
+    }
+
+    // 第三方 `.app` 本体可以整体移走；`/System` 等已在上面拦掉。
+    if normalized.extension().is_some_and(|ext| ext == "app") {
+        return Ok(normalized);
+    }
+
+    if roots
+        .iter()
+        .any(|root| is_strict_descendant(&normalized, root))
+    {
+        return Ok(normalized);
+    }
+
+    if is_home_dot_target(&home, &normalized) {
+        return Ok(normalized);
+    }
+
+    if is_var_temp_cache(&normalized) {
+        return Ok(normalized);
+    }
+
+    Err(UninstallScopeError::OutsideAllowedRoot(normalized))
+}
+
+/// 全部卸载白名单根：用户域 + 系统域。
+fn uninstall_roots(home: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![
+        home.join("Library/Application Support"),
+        home.join("Library/Caches"),
+        home.join("Library/Preferences"),
+        home.join("Library/Preferences/ByHost"),
+        home.join("Library/Containers"),
+        home.join("Library/Group Containers"),
+        home.join("Library/Saved Application State"),
+        home.join("Library/Logs"),
+        home.join("Library/LaunchAgents"),
+        home.join("Library/HTTPStorages"),
+        home.join("Library/WebKit"),
+        home.join("Library/Application Scripts"),
+        home.join("Library/Cookies"),
+        home.join("Library/SyncedPreferences"),
+        home.join("Library/PreferencePanes"),
+        home.join("Library/Services"),
+        home.join("Library/QuickLook"),
+        home.join(".config"),
+        home.join(".cache"),
+        home.join(".local/share"),
+    ];
+    for root in [
+        "/Library/Application Support",
+        "/Library/Caches",
+        "/Library/Preferences",
+        "/Library/LaunchAgents",
+        "/Library/LaunchDaemons",
+        "/Library/PrivilegedHelperTools",
+        "/Library/Logs",
+        "/Library/PreferencePanes",
+        "/Library/SystemExtensions",
+        "/Users/Shared",
+        "/private/var/db/receipts",
+    ] {
+        roots.push(PathBuf::from(root));
+    }
+    roots
+}
+
+/// 是否落在硬编码禁止前缀内。
+fn is_forbidden_uninstall_prefix(path: &Path) -> bool {
+    FORBIDDEN_UNINSTALL_PREFIXES
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+}
+
+/// 路径等于 `root` 或位于其下。
+fn is_same_or_descendant(path: &Path, root: &Path) -> bool {
+    path == root || path.starts_with(root)
+}
+
+/// 路径是 `root` 的严格子项（不等于根）。
+fn is_strict_descendant(path: &Path, root: &Path) -> bool {
+    path != root && path.starts_with(root)
+}
+
+/// `$HOME` 下直接隐藏项：允许作为卸载目标，但凭据/基础容器除外。
+fn is_home_dot_target(home: &Path, path: &Path) -> bool {
+    if path.parent() != Some(home) {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    name.starts_with('.')
+        && name != "."
+        && name != ".."
+        && !PROTECTED_HOME_DOT_ENTRIES.contains(&name)
+}
+
+/// `/private/var/folders/<xx>/<yy>/C/<bundle>` 的严格子项。
+fn is_var_temp_cache(path: &Path) -> bool {
+    let Some(rest) = path.strip_prefix("/private/var/folders").ok() else {
+        return false;
+    };
+    let mut components = rest.components();
+    let Some(bucket) = components.next() else {
+        return false;
+    };
+    let Some(hash) = components.next() else {
+        return false;
+    };
+    let Some(cache) = components.next() else {
+        return false;
+    };
+    let Some(child) = components.next() else {
+        return false;
+    };
+    !bucket.as_os_str().is_empty()
+        && !hash.as_os_str().is_empty()
+        && cache.as_os_str() == "C"
+        && !child.as_os_str().is_empty()
+}

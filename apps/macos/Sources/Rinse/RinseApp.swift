@@ -24,7 +24,10 @@ struct RinseApp: App {
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @AppStorage(CompletionChime.preferenceKey) private var isCompletionChimeEnabled = true
-    @State private var model = AppModel(engine: RustEngine())
+    @State private var model = AppModel(
+        engine: RustEngine(),
+        uninstallSystem: MacUninstallSystemService()
+    )
 
     var body: some Scene {
         WindowGroup("Rinse") {
@@ -44,6 +47,17 @@ struct RinseApp: App {
             // 单窗口工具，不需要「新建」。
             CommandGroup(replacing: .newItem) {}
             CommandMenu("操作") {
+                Button("概览") { model.openOverview() }
+                    .keyboardShortcut("1", modifiers: [.command])
+
+                Button("清理") { model.openScanResults() }
+                    .keyboardShortcut("2", modifiers: [.command])
+
+                Button("卸载") { model.openUninstall() }
+                    .keyboardShortcut("3", modifiers: [.command])
+
+                Divider()
+
                 Button("开始扫描") {
                     Task { await model.startOrOpenScan() }
                 }

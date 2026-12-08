@@ -200,9 +200,13 @@ fn rollback_refuses_tampered_paths_outside_home() {
                 reason: None,
                 skip_code: None,
                 blocking_processes: Vec::new(),
+                uninstall_category: None,
+                requires_admin: false,
                 rollback_status: None,
                 rollback_reason: None,
             }],
+            kind: rinse_core::apply::JournalKind::Clean,
+            notes: Vec::new(),
         };
         journals.write_batch(&home, &record).expect("写入伪造批次");
 

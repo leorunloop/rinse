@@ -18,6 +18,8 @@ pub mod scope;
 pub mod telemetry;
 pub mod text;
 pub mod traits;
+pub mod uninstall_apply;
+pub mod uninstall_model;
 pub mod write_ports;
 
 pub use apply::{
@@ -42,5 +44,15 @@ pub use telemetry::{
 };
 pub use traits::{
     ChildSummary, RiskOverride, TargetSpec, WalkError, WalkOptions, WalkSummary, Walker,
+};
+pub use uninstall_apply::{
+    PrivilegedAction, PrivilegedOutcomeItem, PrivilegedRestoreAction,
+    PrivilegedRollbackOutcomeItem, RecordPrivilegedRequest, RecordPrivilegedRollbackRequest,
+    UninstallApplyReport, UninstallApplyRequest, UninstallExecuteItem, UninstallRollbackReport,
+    UninstallScanRequest,
+};
+pub use uninstall_model::{
+    AppSource, InstalledApp, MatchConfidence, OrphanGroup, OrphanScanReport, RunningAppProcess,
+    UninstallCategory, UninstallItem, UninstallPlanReport, stable_id, stable_path_id,
 };
 pub use write_ports::{JournalStore, PathUsageProbe, TrashMover};

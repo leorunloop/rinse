@@ -19,4 +19,6 @@ mod stats;
 mod support;
 mod targets;
 mod uninstall;
+mod uninstall_fixture;
+mod uninstall_scan;
 mod walkers;

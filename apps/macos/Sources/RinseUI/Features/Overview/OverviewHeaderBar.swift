@@ -21,6 +21,21 @@ struct OverviewHeaderBar: View {
             trailingStatus
         }
         .pageHeaderChrome(isFullScreen: isFullScreen)
+        .overlay(alignment: .center) {
+            TopNavPill(
+                selection: model.route,
+                isScanning: model.scanPhase == .scanning
+            ) { route in
+                switch route {
+                case .overview:
+                    model.openOverview()
+                case .scan:
+                    model.openScanResults()
+                case .uninstall:
+                    model.openUninstall()
+                }
+            }
+        }
         .enableInjection()
     }
 

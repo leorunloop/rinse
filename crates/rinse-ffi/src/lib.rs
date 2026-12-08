@@ -38,7 +38,8 @@ use serde::{Deserialize, Serialize};
 ///
 /// - `2`：新增 `rinse_sample_json`。
 /// - `3`：新增 `rinse_apply_json` 与 `rinse_rollback_json`（M2 写路径）。
-pub const RINSE_ABI_VERSION: u32 = 3;
+/// - `4`：新增软件卸载的列表/扫描/执行/提权回写/回滚入口。
+pub const RINSE_ABI_VERSION: u32 = 4;
 
 /// 桌面端轮询 [`rinse_sample_json`] 的预期节奏；用来识别「隔了太久」的样本。
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -77,7 +78,7 @@ enum FfiError {
     NulInResponse,
 }
 
-/// 返回本库的 C ABI 版本（当前为 3）。
+/// 返回本库的 C ABI 版本（当前为 4）。
 ///
 /// 调用方应在启动时检查一次：与编译时假定的版本不一致，说明链接到了别的库或别的头文件。
 ///
@@ -274,13 +275,13 @@ pub unsafe extern "C" fn rinse_rollback_json(request_json: *const c_char) -> *mu
     })
 }
 
-/// 释放 [`rinse_scan_json`] / [`rinse_status_json`] / [`rinse_sample_json`] 返回的字符串。
+/// 释放任意 `rinse_*_json` 返回的字符串。
 ///
 /// 对空指针是安全的空操作。线程安全：可以在任意线程释放。
 ///
 /// # Safety
 ///
-/// `string` 必须是空指针，或上述三个函数之一返回且尚未释放的指针。同一指针只能释放一次，
+/// `string` 必须是空指针，或某个 `rinse_*_json` 返回且尚未释放的指针。同一指针只能释放一次，
 /// 释放后不得再使用。不能改用 `free()`：Rust 与 C 的分配器不保证相同。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rinse_string_free(string: *mut c_char) {
@@ -374,3 +375,7 @@ unsafe fn borrow_c_str<'a>(
 fn log_failure(entry: &str, detail: &dyn Display) {
     eprintln!("rinse-ffi: {entry}：{detail}");
 }
+
+mod uninstall_ffi;
+
+pub use uninstall_ffi::*;

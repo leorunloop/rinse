@@ -90,6 +90,8 @@ fn new_record(request: &ApplyRequest, batch_id: &str, now: u64) -> JournalRecord
         started_at_unix: now,
         updated_at_unix: now,
         items: request.items.iter().map(JournalItem::planned).collect(),
+        kind: crate::apply::JournalKind::Clean,
+        notes: Vec::new(),
     }
 }
 

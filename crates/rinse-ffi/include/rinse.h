@@ -17,13 +17,14 @@
 //
 // - `2`：新增 `rinse_sample_json`。
 // - `3`：新增 `rinse_apply_json` 与 `rinse_rollback_json`（M2 写路径）。
-#define RINSE_ABI_VERSION 3
+// - `4`：新增软件卸载的列表/扫描/执行/提权回写/回滚入口。
+#define RINSE_ABI_VERSION 4
 
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
 
-// 返回本库的 C ABI 版本（当前为 3）。
+// 返回本库的 C ABI 版本（当前为 4）。
 //
 // 调用方应在启动时检查一次：与编译时假定的版本不一致，说明链接到了别的库或别的头文件。
 //
@@ -164,15 +165,98 @@ char *rinse_apply_json(const char *request_json);
 // 修改的内存。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
 char *rinse_rollback_json(const char *request_json);
 
-// 释放 [`rinse_scan_json`] / [`rinse_status_json`] / [`rinse_sample_json`] 返回的字符串。
+// 释放任意 `rinse_*_json` 返回的字符串。
 //
 // 对空指针是安全的空操作。线程安全：可以在任意线程释放。
 //
 // # Safety
 //
-// `string` 必须是空指针，或上述三个函数之一返回且尚未释放的指针。同一指针只能释放一次，
+// `string` 必须是空指针，或某个 `rinse_*_json` 返回且尚未释放的指针。同一指针只能释放一次，
 // 释放后不得再使用。不能改用 `free()`：Rust 与 C 的分配器不保证相同。
 void rinse_string_free(char *string);
+
+// 枚举第三方已安装应用，返回 `InstalledApp[]` JSON。
+//
+// `home`：空指针或空字符串表示当前用户 home，否则必须是绝对路径。
+//
+// 失败返回空指针。阻塞：会遍历 `/Applications` 与 `~/Applications`，应在后台队列调用。
+//
+// # Safety
+//
+// `home` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被修改的内存。
+char *rinse_list_apps_json(const char *home);
+
+// 扫描一个 `.app` 的彻底卸载计划，返回 `UninstallPlanReport` JSON。
+//
+// 请求体：`{ "home": "/Users/alice", "app_path": "/Applications/Foo.app" }`。
+//
+// 失败返回空指针。阻塞：需要遍历应用关联目录，应在后台队列调用。
+//
+// # Safety
+//
+// `request_json` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被修改的
+// 内存。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
+char *rinse_uninstall_scan_json(const char *request_json);
+
+// 扫描孤立残留，返回 `OrphanScanReport` JSON。
+//
+// `home`：空指针或空字符串表示当前用户 home，否则必须是绝对路径。
+//
+// 失败返回空指针。阻塞：会遍历用户与系统残留目录，应在后台队列调用。
+//
+// # Safety
+//
+// `home` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被修改的内存。
+char *rinse_orphans_scan_json(const char *home);
+
+// 执行一次卸载，返回 `UninstallApplyReport` JSON。
+//
+// 请求体是 `UninstallApplyRequest`。普通权限项当场移入废纸篓；系统域项不直接写盘，
+// 而是放进 `pending_privileged` 交给 Swift 一次性管理员授权执行。
+//
+// 失败返回空指针。阻塞：会真实移动文件，必须后台调用。
+//
+// # Safety
+//
+// `request_json` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被修改的
+// 内存。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
+char *rinse_uninstall_apply_json(const char *request_json);
+
+// 合并 Swift 回报的提权结果，返回更新后的 `UninstallApplyReport` JSON。
+//
+// 请求体是 `RecordPrivilegedRequest`。`batch_id` 必须对应同一份卸载 journal。
+//
+// 失败返回空指针。阻塞：会写 journal，必须后台调用。
+//
+// # Safety
+//
+// `request_json` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被修改的
+// 内存。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
+char *rinse_uninstall_record_privileged_json(const char *request_json);
+
+// 逆序撤销一次卸载，返回 `UninstallRollbackReport` JSON。
+//
+// 请求体复用 `RollbackRequest`：`{ "home": "...", "batch_id": "..." }`。
+//
+// 失败返回空指针。阻塞：会真实移动文件，必须后台调用。
+//
+// # Safety
+//
+// `request_json` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被修改的
+// 内存。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
+char *rinse_uninstall_rollback_json(const char *request_json);
+
+// 合并 Swift 回报的系统域提权放回结果，返回更新后的 `UninstallRollbackReport` JSON。
+//
+// 请求体是 `RecordPrivilegedRollbackRequest`。`batch_id` 必须对应同一份卸载 journal。
+//
+// 失败返回空指针。阻塞：会写 journal，必须后台调用。
+//
+// # Safety
+//
+// `request_json` 必须是空指针，或指向一段以 NUL 结尾、在本次调用结束前保持有效且不被修改的
+// 内存。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
+char *rinse_uninstall_record_privileged_rollback_json(const char *request_json);
 
 #ifdef __cplusplus
 }  // extern "C"

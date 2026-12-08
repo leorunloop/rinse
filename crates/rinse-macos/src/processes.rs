@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use rinse_core::ProcessEntry;
+use rinse_core::{ProcessEntry, RunningAppProcess};
 
 use crate::cpu::logical_cores;
 
@@ -101,6 +102,7 @@ struct RawProcess {
     name: String,
     total_cpu_ticks: u64,
     memory_bytes: u64,
+    executable_path: Option<PathBuf>,
 }
 
 type StartKey = (u64, u64);
@@ -332,16 +334,17 @@ fn read_one_process(pid: i32) -> Option<RawProcess> {
     // SAFETY: `path_buf` 满足 `PROC_PIDPATHINFO_MAXSIZE`（4096 字节）长度要求。
     let got_path =
         unsafe { proc_pidpath(pid, path_buf.as_mut_ptr().cast(), PROC_PIDPATHINFO_MAXSIZE) };
-    let path_name = if got_path > 0 {
-        c_bytes_to_string(&path_buf).and_then(|full_path| {
-            std::path::Path::new(&full_path)
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .filter(|s| !s.is_empty())
-        })
+    let executable_path = if got_path > 0 {
+        c_bytes_to_string(&path_buf).map(PathBuf::from)
     } else {
         None
     };
+    let path_name = executable_path.as_ref().and_then(|full_path| {
+        full_path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+    });
 
     let mut name_buf = [0_u8; 256];
     let name_len = u32::try_from(name_buf.len()).ok()?;
@@ -360,7 +363,39 @@ fn read_one_process(pid: i32) -> Option<RawProcess> {
         name,
         total_cpu_ticks: task.pti_total_user.saturating_add(task.pti_total_system),
         memory_bytes: task.pti_resident_size,
+        executable_path,
     })
+}
+
+/// 全部运行中的、属于某个 `.app` 包的进程（主进程、Helper、XPC 均在内）。
+///
+/// 卸载前需要先退出这些进程；这里只读枚举，不发送任何信号。
+#[must_use]
+pub fn running_app_processes() -> Vec<RunningAppProcess> {
+    collect_raw_processes()
+        .into_iter()
+        .filter_map(|process| {
+            let executable_path = process.executable_path?;
+            // 独立守护进程（如 `/Library/PrivilegedHelperTools/<id>`）不在 `.app` 内，
+            // 不能因为找不到 `.app` 祖先就丢弃；`bundle_id` 留空，交给卸载扫描按路径/文件名匹配。
+            let bundle_id = app_bundle_ancestor(&executable_path)
+                .and_then(|app| crate::bundles::bundle_info(&app).ok())
+                .map(|info| info.id);
+            Some(RunningAppProcess {
+                pid: u32::try_from(process.pid).ok()?,
+                name: process.name,
+                bundle_id,
+                executable_path,
+            })
+        })
+        .collect()
+}
+
+/// 可执行文件所在的最内层 `.app` 包。
+fn app_bundle_ancestor(path: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .find(|candidate| candidate.extension().is_some_and(|ext| ext == "app"))
+        .map(Path::to_path_buf)
 }
 
 fn c_bytes_to_string(buf: &[u8]) -> Option<String> {

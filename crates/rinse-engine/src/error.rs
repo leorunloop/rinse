@@ -13,9 +13,18 @@ pub enum EngineError {
     /// 允许域根不健全（`/`、`/System` 这类本身危险的位置）。
     #[error("允许域根不可用：{}", .0.display())]
     UnusableHome(PathBuf),
+    /// 非 `home` 的路径参数不是绝对路径。
+    #[error("路径必须是绝对路径：{}", .0.display())]
+    RelativePath(PathBuf),
+    /// 卸载目标越出独立卸载安全域。
+    #[error("{0}")]
+    UninstallScope(String),
     /// 清理/回滚执行失败。
     #[error("{0}")]
     Clean(String),
+    /// 软件卸载执行/回滚失败。
+    #[error("{0}")]
+    Uninstall(String),
     /// 平台层采集失败。
     #[error(transparent)]
     Platform(#[from] PlatformError),

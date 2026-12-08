@@ -18,6 +18,8 @@ mod apply;
 mod checks;
 mod clock;
 mod rollback;
+mod uninstall;
+mod uninstall_rollback;
 
 use std::path::Path;
 
@@ -27,6 +29,8 @@ pub use apply::{apply, make_batch_id};
 pub use checks::{is_valid_batch_id, sanitized_trash_dir};
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use rollback::rollback;
+pub use uninstall::{apply_uninstall, record_privileged};
+pub use uninstall_rollback::{record_privileged_rollback, rollback_uninstall};
 
 /// 把计划翻译成待执行的操作清单（纯映射，不产生 IO）。
 #[must_use]

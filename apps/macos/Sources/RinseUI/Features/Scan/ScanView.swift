@@ -24,6 +24,13 @@ struct ScanView: View {
                 isViewingPreviousResults: isViewingPreviousResults,
                 isShowingCleanResult: isShowingCleanResult,
                 isFullScreen: isFullScreen,
+                onNavigate: { route in
+                    switch route {
+                    case .overview: model.openOverview()
+                    case .scan: model.openScanResults()
+                    case .uninstall: model.openUninstall()
+                    }
+                },
                 onBack: {
                     if isShowingCleanResult {
                         isShowingCleanResult = false
@@ -159,6 +166,7 @@ private struct ScanHeaderBar: View {
     let isViewingPreviousResults: Bool
     let isShowingCleanResult: Bool
     let isFullScreen: Bool
+    let onNavigate: (AppRoute) -> Void
     let onBack: () -> Void
 
     var body: some View {
@@ -197,6 +205,15 @@ private struct ScanHeaderBar: View {
             trailingStatus
         }
         .pageHeaderChrome(isFullScreen: isFullScreen)
+        .overlay(alignment: .center) {
+            if !isShowingCleanResult {
+                TopNavPill(
+                    selection: .scan,
+                    isScanning: scanPhase == .scanning,
+                    onSelect: onNavigate
+                )
+            }
+        }
     }
 
     @ViewBuilder private var leadingTitle: some View {

@@ -80,7 +80,7 @@ package struct ApplyRequest: Encodable, Equatable, Sendable {
 }
 
 /// 单条清理结果的状态。
-package enum ApplyStatus: String, Decodable, Sendable {
+package enum ApplyStatus: String, Codable, Sendable {
     /// 已移入废纸篓。
     case trashed
     /// 因安全校验未通过或已被移出而跳过。

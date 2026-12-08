@@ -6,6 +6,7 @@ import RinseContract
 package enum AppRoute: Equatable, Sendable {
     case overview
     case scan
+    case uninstall
 }
 
 /// 界面状态：系统读数（每秒一帧），以及扫描（同一时刻只有一个在跑）。
@@ -101,6 +102,8 @@ package final class AppModel {
     package private(set) var lastBatch: ApplyReport?
 
     private let engine: any RinseEngine
+    /// 卸载页状态机；只通过独立协议消费系统动作，不直接触碰 AppKit。
+    package let uninstall: UninstallModel
     /// 内核接口对不上时的说明；对得上为 `nil`。对不上就不再调用内核的任何入口。
     private let engineIncompatibility: String?
 
@@ -118,8 +121,16 @@ package final class AppModel {
     @ObservationIgnored private var shouldDiscardNextCPUSample = false
     @ObservationIgnored private var recentCPUSamples = CPUSampleWindow()
 
-    package init(engine: any RinseEngine) {
+    package init(
+        engine: any RinseEngine,
+        uninstallSystem: any UninstallSystemService = NoopUninstallSystemService()
+    ) {
         self.engine = engine
+        uninstall = UninstallModel(
+            engine: engine,
+            system: uninstallSystem,
+            home: { [engine] in try await engine.status().home }
+        )
         do {
             try engine.checkCompatibility()
             engineIncompatibility = nil
@@ -128,6 +139,11 @@ package final class AppModel {
         }
         // 接口对不上时先把话说清楚，否则界面只会一直停在「读取中」。
         statusError = engineIncompatibility
+        uninstall.onCompleted = { [weak self] in
+            guard let self else { return }
+            await self.refreshStatus()
+            await self.uninstall.reloadInstalledApps()
+        }
     }
 
     // MARK: 系统读数
@@ -291,6 +307,11 @@ package final class AppModel {
     /// 切到独立扫描页展示最近一次扫描结果（或当前状态）。
     package func openScanResults() {
         route = .scan
+    }
+
+    /// 切到软件卸载页；不会打断后台扫描。
+    package func openUninstall() {
+        route = .uninstall
     }
 
     /// 切到独立扫描页；若未在扫描且内核兼容则触发扫描，若已在扫描中则仅切回扫描页。

@@ -20,6 +20,26 @@ final class FakeEngine: RinseEngine {
         var scanResult: Result<Plan, FakeEngineFailure> = .success(.fixture())
         var applyResult: Result<ApplyReport, FakeEngineFailure> = .success(.fixture())
         var rollbackResult: Result<RollbackReport, FakeEngineFailure> = .success(.fixture())
+        var listAppsResult: Result<[InstalledApp], FakeEngineFailure> = .success([])
+        var uninstallScanResult: Result<UninstallPlanReport, FakeEngineFailure> =
+            .failure(FakeEngineFailure("未配置卸载扫描结果"))
+        var orphanScanResult: Result<OrphanScanReport, FakeEngineFailure> =
+            .failure(FakeEngineFailure("未配置孤立残留结果"))
+        var uninstallApplyResult: Result<UninstallApplyReport, FakeEngineFailure> =
+            .failure(FakeEngineFailure("未配置卸载执行结果"))
+        var recordPrivilegedResult: Result<UninstallApplyReport, FakeEngineFailure> =
+            .failure(FakeEngineFailure("未配置提权结果"))
+        var uninstallRollbackResult: Result<UninstallRollbackReport, FakeEngineFailure> =
+            .failure(FakeEngineFailure("未配置卸载回滚结果"))
+        var recordPrivilegedRollbackResult: Result<UninstallRollbackReport, FakeEngineFailure> =
+            .failure(FakeEngineFailure("未配置提权回滚结果"))
+        var uninstallScanRequests: [(String, String)] = []
+        var orphanScanHomes: [String] = []
+        var uninstallApplyRequests: [UninstallApplyRequest] = []
+        var recordPrivilegedRequests: [RecordPrivilegedRequest] = []
+        var uninstallRollbackRequests: [(String, String)] = []
+        var recordPrivilegedRollbackRequests: [RecordPrivilegedRollbackRequest] = []
+        var uninstallEvents: [String] = []
         var sampleCallCount = 0
         var statusCallCount = 0
         var scanRequests: [ScanRequest] = []
@@ -58,6 +78,36 @@ final class FakeEngine: RinseEngine {
         state.withLock { $0.rollbackResult = result }
     }
 
+    func setListAppsResult(_ result: Result<[InstalledApp], FakeEngineFailure>) {
+        state.withLock { $0.listAppsResult = result }
+    }
+
+    func setUninstallScanResult(_ result: Result<UninstallPlanReport, FakeEngineFailure>) {
+        state.withLock { $0.uninstallScanResult = result }
+    }
+
+    func setOrphanScanResult(_ result: Result<OrphanScanReport, FakeEngineFailure>) {
+        state.withLock { $0.orphanScanResult = result }
+    }
+
+    func setUninstallApplyResult(_ result: Result<UninstallApplyReport, FakeEngineFailure>) {
+        state.withLock { $0.uninstallApplyResult = result }
+    }
+
+    func setRecordPrivilegedResult(_ result: Result<UninstallApplyReport, FakeEngineFailure>) {
+        state.withLock { $0.recordPrivilegedResult = result }
+    }
+
+    func setUninstallRollbackResult(_ result: Result<UninstallRollbackReport, FakeEngineFailure>) {
+        state.withLock { $0.uninstallRollbackResult = result }
+    }
+
+    func setRecordPrivilegedRollbackResult(
+        _ result: Result<UninstallRollbackReport, FakeEngineFailure>
+    ) {
+        state.withLock { $0.recordPrivilegedRollbackResult = result }
+    }
+
     /// 之后的扫描停在半路，直到调用 ``releaseHeldScan()``。
     func holdScans() {
         state.withLock { $0.isHoldingScans = true }
@@ -79,6 +129,21 @@ final class FakeEngine: RinseEngine {
     var scanRequests: [ScanRequest] { state.withLock { $0.scanRequests } }
     var applyRequests: [ApplyRequest] { state.withLock { $0.applyRequests } }
     var rollbackRequests: [RollbackRequest] { state.withLock { $0.rollbackRequests } }
+    var uninstallScanRequests: [(String, String)] { state.withLock { $0.uninstallScanRequests } }
+    var orphanScanHomes: [String] { state.withLock { $0.orphanScanHomes } }
+    var uninstallApplyRequests: [UninstallApplyRequest] {
+        state.withLock { $0.uninstallApplyRequests }
+    }
+    var recordPrivilegedRequests: [RecordPrivilegedRequest] {
+        state.withLock { $0.recordPrivilegedRequests }
+    }
+    var uninstallRollbackRequests: [(String, String)] {
+        state.withLock { $0.uninstallRollbackRequests }
+    }
+    var recordPrivilegedRollbackRequests: [RecordPrivilegedRollbackRequest] {
+        state.withLock { $0.recordPrivilegedRollbackRequests }
+    }
+    var uninstallEvents: [String] { state.withLock { $0.uninstallEvents } }
     var hasHeldScan: Bool { state.withLock { $0.heldScan != nil } }
 
     // MARK: RinseEngine
@@ -132,5 +197,59 @@ final class FakeEngine: RinseEngine {
             return state.rollbackResult
         }
         .get()
+    }
+
+    func listInstalledApps(home: String) async throws -> [InstalledApp] {
+        try state.withLock { $0.listAppsResult }.get()
+    }
+
+    func scanAppUninstall(appPath: String, home: String) async throws -> UninstallPlanReport {
+        try state.withLock { state in
+            state.uninstallScanRequests.append((appPath, home))
+            return state.uninstallScanResult
+        }.get()
+    }
+
+    func scanOrphanResidues(home: String) async throws -> OrphanScanReport {
+        try state.withLock { state in
+            state.orphanScanHomes.append(home)
+            return state.orphanScanResult
+        }.get()
+    }
+
+    func applyUninstall(_ request: UninstallApplyRequest) async throws -> UninstallApplyReport {
+        try state.withLock { state in
+            state.uninstallApplyRequests.append(request)
+            state.uninstallEvents.append("apply")
+            return state.uninstallApplyResult
+        }.get()
+    }
+
+    func recordUninstallPrivileged(
+        _ request: RecordPrivilegedRequest
+    ) async throws -> UninstallApplyReport {
+        try state.withLock { state in
+            state.recordPrivilegedRequests.append(request)
+            state.uninstallEvents.append("recordPrivileged")
+            return state.recordPrivilegedResult
+        }.get()
+    }
+
+    func rollbackUninstall(home: String, batchID: String) async throws -> UninstallRollbackReport {
+        try state.withLock { state in
+            state.uninstallRollbackRequests.append((home, batchID))
+            state.uninstallEvents.append("rollback")
+            return state.uninstallRollbackResult
+        }.get()
+    }
+
+    func recordUninstallPrivilegedRollback(
+        _ request: RecordPrivilegedRollbackRequest
+    ) async throws -> UninstallRollbackReport {
+        try state.withLock { state in
+            state.recordPrivilegedRollbackRequests.append(request)
+            state.uninstallEvents.append("recordPrivilegedRollback")
+            return state.recordPrivilegedRollbackResult
+        }.get()
     }
 }

@@ -23,6 +23,22 @@ package enum ContractCodec {
         }
     }
 
+    /// 把不带 `schema_version` 的数组载荷解码成模型。
+    ///
+    /// 列表接口（例如已安装应用）没有顶层版本字段；格式版本由调用入口保证。
+    package static func decodeUnversioned<Payload: Decodable>(
+        _ type: Payload.Type,
+        from json: Data
+    ) throws -> Payload {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do {
+            return try decoder.decode(type, from: json)
+        } catch {
+            throw ContractError.undecodablePayload(error)
+        }
+    }
+
     /// 把请求编码成 JSON。
     ///
     /// - Throws: ``ContractError``。
