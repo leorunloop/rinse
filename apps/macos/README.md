@@ -1,9 +1,11 @@
 # Rinse 桌面端（SwiftUI 外壳）
 
-**状态：已可运行。** 一个原生 macOS 窗口：看板读数 + 面板选档 + 只读扫描结果表。
-数据全部来自 Rust 内核（`rinse-core` / `rinse-macos`），Swift 侧不重复实现任何扫描或判断逻辑。
+**状态：已可运行，含写路径。** 一个原生 macOS 窗口：概览读数、清理（扫描 + 移入废纸篓）、
+卸载（应用本体与关联文件）与孤立残留审阅，执行后可撤销。
+数据与判断全部来自 Rust 内核（`rinse-core` / `rinse-macos` / `rinse-engine`），
+Swift 侧不重复实现任何扫描、归类或删除决策。
 
-![Rinse 桌面端](screenshot.png)
+![Rinse 概览](../../assets/screenshots/overview.png)
 
 ## 怎么跑
 
@@ -47,17 +49,19 @@ apps/macos/
 │   ├── CRinse/              # rinse.h 的 Clang 模块（只有一个 modulemap，指向 cbindgen 生成的那份头文件）
 │   ├── RinseBridge/         # RustEngine：经由 C ABI 调用内核。唯一 import CRinse、唯一接触裸指针的模块
 │   ├── RinseUI/
-│   │   ├── State/           # AppModel（界面状态）、3 秒 CPU 滑动平均与 60 秒趋势历史
+│   │   ├── State/           # AppModel / UninstallModel / OrphanModel：界面状态与执行编排
 │   │   ├── Wording/         # 给人看的写法：数字格式、契约枚举的中文说法、由数据拼出来的说明
-│   │   ├── DesignSystem/    # Theme（设计令牌）与通用组件，一个组件一个文件
+│   │   ├── DesignSystem/    # Theme（设计令牌）、四档按钮与通用组件，一个组件一个文件
 │   │   └── Features/
-│   │       ├── Overview/    # 首页与扫描结果抽屉：OverviewView、OverviewHeaderBar、OverviewLiveColumns、OverviewIOAndPowerColumn、OverviewProcessesBand、CapacityGauge、CPUTrendView、NetworkTrendView、ScanResultsSheet
+│   │       ├── Overview/    # 概览：存储主卡、CPU/内存/网络三列、进程榜
+│   │       ├── Scan/        # 清理：扫描舞台、结果表、二次确认、结果页与撤销横幅
+│   │       ├── Uninstall/   # 卸载：应用列表、关联文件、孤立残留、确认与结果页
 │   │       └── Dashboard/   # 窗口容器与生命周期：RootView、LiveUpdateLifecycle
 │   └── Rinse/               # 入口：把 RustEngine 接到 RootView 上
 └── Tests/
     ├── RinseContractTests/  # 对着 `ContractSamples` 里的载荷示例解码；格式版本的核对；派生量的公式
-    ├── RinseBridgeTests/    # 经由真实的 C ABI 调用链接进来的 Rust 库（扫描只对着临时目录）
-    └── RinseUITests/        # 用假内核驱动 AppModel；数字与文案的写法
+    ├── RinseBridgeTests/    # 经由真实 C ABI 调用链接进来的 Rust 库（扫描只对着临时目录）
+    └── RinseUITests/        # 用假内核驱动 AppModel / UninstallModel；数字、文案与状态机
 ```
 
 - `RinseUI` 不依赖 `RinseBridge`：界面拿不到 C 函数，只认识 `RinseEngine` 协议，测试里换成假内核；
@@ -72,11 +76,25 @@ apps/macos/
 ## 调用的 FFI
 
 ```c
-uint32_t rinse_abi_version(void);                    // 当前 = 2
-char    *rinse_scan_json(const char *request_json);  // → Plan JSON
-char    *rinse_status_json(const char *home);        // → StatusReport JSON（瞬时，cpu 恒为 null）
-char    *rinse_sample_json(const char *home);        // → StatusReport JSON + CPU（1 Hz 轮询用）
-void     rinse_string_free(char *s);
+uint32_t rinse_abi_version(void);   // 当前 = 4
+
+// 读数与只读扫描
+char *rinse_scan_json(const char *request_json);        // → Plan JSON
+char *rinse_status_json(const char *home);              // → StatusReport JSON（瞬时，cpu 恒为 null）
+char *rinse_sample_json(const char *home);              // → StatusReport JSON + CPU（1 Hz 轮询用）
+
+// 清理：写路径，移入废纸篓 + journal 回滚
+char *rinse_apply_json(const char *request_json);
+char *rinse_rollback_json(const char *request_json);
+
+// 卸载与孤立残留（ABI 4）
+char *rinse_uninstall_scan_json(const char *request_json);
+char *rinse_uninstall_apply_json(const char *request_json);
+char *rinse_uninstall_record_privileged_json(const char *request_json);
+char *rinse_uninstall_rollback_json(const char *request_json);
+char *rinse_uninstall_record_privileged_rollback_json(const char *request_json);
+
+void  rinse_string_free(char *s);
 ```
 
 - 跨语言只传 UTF-8 JSON，`schema_version = 2`，与 `rinse plan --json` / `rinse status --json` 完全一致；
@@ -134,16 +152,20 @@ void     rinse_string_free(char *s);
 - 无 FDA 或时限内没扫完时，hero 数字写成 **「至少约」** 并注明原因（不可读目录数、按时限提前收尾），
   不把下界当全量；
 - 系统状态读取失败时，读数面板底部写明原因，明细行显示「读取失败」，不停在「读取中」；
-- **M1 只读**：界面明确写「只扫描与预览，不会删除任何文件」，没有任何删除按钮；
+- **只进废纸篓**：所有清理与卸载都走 `NSFileManager` 的 `trashItem`，界面写明
+  「不会永久删除、完成后可一键撤销」，代码里没有永久删除路径；
+- **默认保守勾选**：默认勾选只覆盖面板判定的建议清理项；谨慎项要满足更严条件（强力洗 + 满 30 天）
+  才算；废纸篓等高危目标从不参与扫描；孤立残留默认全不勾；
 - 内存/swap 只报告，不做「释放」承诺（macOS 没有公开的系统级释放 API）；
 - Swap 行有 ⓘ：点开说明「swap 是磁盘上的备用内存、总量按需增长、清理工具无法直接释放」，
   避免用户把它当成可清理项。
 
-## 已知限制（属于 M2/M4）
+## 已知限制（属于 M3/M4）
 
-- 没有写路径：`apply` / 移入废纸篓 / 卸载动作都在 M2；
-- 没有图标与「叮」完成音：图标规格见 [`design/icon-spec.md`](../../design/icon-spec.md)；
-- 没有签名与公证：当前 ad-hoc 签名（`codesign --force --sign -`），分发给他人需要 M4 的 Developer ID + 公证；
+- 仍缺的体验项：「叮」完成音、完全磁盘访问引导页、状态与扫描的增量更新；
+- 没有签名与公证：当前 ad-hoc 签名（`codesign --force --sign -`）。从网上下载的副本会被
+  Gatekeeper 拦成「已损坏」，需要 `xattr -dr com.apple.quarantine`；正式分发要等 M4 的
+  Developer ID + 公证；
 - 首次运行需要手动在「系统设置 → 隐私与安全性 → 完全磁盘访问」里授权，否则 `~/Library/Mail`
   等目录不可读，界面会显示「至少约」与不可读目录数；
 - 单架构（arm64）；通用二进制在 M4。

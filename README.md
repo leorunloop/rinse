@@ -1,144 +1,174 @@
 # Rinse
 
-Rinse 是一个用 Rust 写的 macOS 清理工具：先把「哪里占了空间、能回收多少」看清楚，再谈删。
-当前里程碑 M1 只做只读扫描——计划可预览，全程不写盘，没有 `apply`，也没有删除。
+**macOS 上先看清、再动手的清理与卸载工具。** 磁盘占用、缓存、日志、开发构建产物都先列成清单，
+默认只勾安全项；卸载应用时连 `.plist`、`Application Support`、`LaunchAgents`、
+`Saved Application State` 一起找出来；所有删除都进系统废纸篓，随时可以撤销。
 
-Rinse is a macOS cleanup tool written in Rust. The current milestone (M1) is a read-only
-scanner: it reports what occupies disk space and what could be reclaimed, and writes nothing
-at all. No apply, no deletion, no daemon, no telemetry.
+原生 SwiftUI 界面，数据全部来自 Rust 内核；不联网、不上传、没有遥测。
 
 [![CI](https://github.com/leorunloop/rinse/actions/workflows/ci.yml/badge.svg)](https://github.com/leorunloop/rinse/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/leorunloop/rinse?label=release)](https://github.com/leorunloop/rinse/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey.svg)](#下载与安装)
 
-## 为什么叫 Rinse
+> Rinse is a native macOS cleaner and uninstaller: it shows what takes up space, cleans only
+> what you tick, moves everything to the system Trash (undoable), and never phones home.
+> The app UI is in Chinese; this README is Chinese-first.
 
-漂洗是洗衣机流程里唯一不靠「删」的动作：用清水把残留冲走，衣物本身不动。
-清理软件缺的正是这个动作——卸载只是把应用主体剪掉，`.plist`、`LaunchAgents`、
-`Application Support`、`Saved Application State` 这些残留还挂在系统里。
-面板语义因此直接借用洗衣机（快洗 / 标准洗 / 强力洗 / 轻柔洗 / 脱水 / 排水），
-而不是再造一套「清理 / 加速 / 优化」。卸载不是结束，冲净才算。
+<img src="assets/screenshots/overview.png" width="900" alt="Rinse 概览：可用空间、CPU、内存、网络与 I/O">
 
-## 当前状态
+## 它能做什么
 
-**M1 已完成：只读扫描闭环。** 五个子命令全部只读，仓库里没有任何删除、移动或写入
-`Trash` 的代码路径。明确没有做的事：
+<table>
+<tr>
+<td width="50%"><img src="assets/screenshots/cleanup.png" alt="清理：扫描结果按分类列出，默认只勾安全项"></td>
+<td width="50%"><img src="assets/screenshots/uninstall.png" alt="卸载：应用本体与关联文件分组列出"></td>
+</tr>
+<tr>
+<td><b>扫出可清理的占用</b><br>
+缓存、日志、包管理器缓存（npm / pnpm / Homebrew…）、构建产物分门别类列出，
+按体积与「多久没变动」排序。安全项默认勾选，谨慎项默认不勾，扫不到就说扫不到。</td>
+<td><b>卸载应用，连残留一起</b><br>
+左侧应用列表、右侧关联文件分组。应用本体、支持数据、缓存、偏好、启动项逐组列出，
+默认勾选强关联项，弱关联（厂商共享目录等）留给你判断。</td>
+</tr>
+<tr>
+<td width="50%"><img src="assets/screenshots/orphans.png" alt="孤立残留：已卸载应用留在系统里的目录"></td>
+<td width="50%"><img src="assets/screenshots/uninstall-confirm.png" alt="二次确认：移入废纸篓，可撤销"></td>
+</tr>
+<tr>
+<td><b>找出已卸载应用留下的残骸</b><br>
+反查 `Application Support`、`Caches`、`Containers`、`LaunchAgents` 等目录，
+把没有对应应用的分组列出来，默认一个都不勾，逐组核对后再决定。</td>
+<td><b>每一步都可撤销</b><br>
+执行前有二次确认，写清条数、体积和「移入废纸篓而非永久删除」；
+执行后可在结果页一键撤销，按日志逆序放回原路径。</td>
+</tr>
+</table>
 
-- 没有 `apply` 子命令，也没有删除或移动文件的实现；
-- 没有 `Trash` 写入、没有配置持久化、没有常驻进程；
-- 没有 AI 模型调用——`rinse-ai` 是确定性规则，不是模型；
-- 没有代码签名与公证：桌面端目前是 ad-hoc 签名，只保证本机运行。
+## 下载与安装
 
-## 快速开始
+1. 到 [Releases](https://github.com/leorunloop/rinse/releases/latest) 下载最新的
+   `Rinse-<tag>-macos-arm64.zip`（例如 `Rinse-v0.1.0-macos-arm64.zip`）。
+2. 解压，把 `Rinse.app` 拖进 `/Applications`。
+3. 首次打开：在 Finder 里 **右键 → 打开**（或在「系统设置 → 隐私与安全性」里点「仍要打开」）。
 
-要求 macOS 与 Rust 1.97 及以上（edition 2024）。命令行只依赖 Rust 工具链；
-桌面端额外需要 Swift 6 工具链（Xcode 16 及以上）。
+**如果提示「Rinse 已损坏，无法打开」**：这是 macOS 对未经公证的下载文件的默认拦截，
+不是文件损坏。执行一次即可：
 
 ```bash
-# 磁盘 / 内存 / swap 与完全磁盘访问（FDA）状态
-cargo run -p rinse-cli -- status --json
-
-# 按面板只读扫描：--panel 省略等价 auto，由规则按磁盘与内存状态选档
-cargo run -p rinse-cli -- scan --panel quick --progress
-cargo run -p rinse-cli -- scan --panel standard --json
-
-# 扫描 + 面板裁定 + 嵌套去重，预览将会执行的操作（预览而已，不执行）
-cargo run -p rinse-cli -- plan --panel heavy --json
-
-# 卸载残留探测：只查存在性与大小；内存与 swap 只报告不释放
-cargo run -p rinse-cli -- spin --bundle-id com.apple.Safari --json
-cargo run -p rinse-cli -- drain
+xattr -dr com.apple.quarantine /Applications/Rinse.app
 ```
 
-退出码：`0` 成功，`2` 参数非法（由 clap 给出），其余错误为 `1` 并在 stderr 打一行
-`rinse: ...`。`--json` 输出英文键，人类输出为中文。
+然后再打开。当前版本是 **ad-hoc 签名、未公证**，只发布 **Apple Silicon（arm64）** 构建；
+Intel Mac 或想要通用二进制，需要按下面的「从源码构建」自行编译。
 
-## 桌面端
+首次使用请在 **系统设置 → 隐私与安全性 → 完全磁盘访问** 里勾选 Rinse，
+否则 `~/Library/Mail` 等目录读不到，界面会把数字写成「至少约」并注明原因。
 
-`apps/macos/` 是一个 SwiftPM 包（没有 `.xcodeproj`），界面用 SwiftUI。数据全部来自
-Rust 内核，Swift 侧不重复实现任何扫描或判断逻辑；内核以静态库链接进 `.app`，
-跨语言只传 UTF-8 JSON。
+## 上手三步
+
+1. **概览**：看一眼可用空间和内存占用，点右上角 **开始扫描**（⌘R）。
+2. **清理**：扫描完成后逐类核对，勾掉不想动的项，点 **一键清理** → 确认。
+3. **卸载**：切到「卸载」，左侧选应用（或把 `.app` 拖进窗口），右侧核对关联文件，
+   点 **彻底卸载** → 确认；完成后可在结果页撤销。
+
+`Esc` 返回上一级。所有耗时操作都有进度反馈，可以随时切换页面查看别的读数。
+
+## 安全边界
+
+- **只进废纸篓，不永久删除**：写路径只有 `NSFileManager` 的 `trashItem`/`moveItem`，
+  代码里没有 `rm -rf` 式的永久删除；撤销按 journal 逆序把文件移回原路径。
+- **默认保守勾选**：默认勾选只覆盖面板规则判定的建议清理项——安全项直接入选，谨慎项
+  （包管理器缓存、需要重装或重编译的目录）要满足更严的条件（如强力洗 + 满 30 天未变动）才算；
+  废纸篓这类高危目标从不参与扫描；孤立残留默认一个都不勾。
+- **系统域需要一次授权**：`/Library`、`LaunchDaemons` 这类条目会弹一次系统管理员
+  密码 / Touch ID，一次性执行，不安装常驻守护进程、不 `setuid`。
+- **动作范围有限**：用户域只在 `$HOME` 内；不跟随符号链接；硬链接按
+  `(devid, fileid)` 去重；跨设备即停止，不碰外接盘与网络卷。
+- **读不到就说读不到**：没有完全磁盘访问时，可回收空间写成「至少约」，
+  0 B 条目会标注「可能只是读不到大小」。
+- **不联网**：没有 HTTP 客户端、没有账号、没有遥测；内核是静态链接进 App 的本地库。
+
+命令行部分（`rinse` 二进制）**仍然完全只读**：`status` / `scan` / `plan` / `spin` / `drain`
+五个子命令都不写盘。写路径只存在于桌面端，且只在用户点确认后执行。
+
+## 常见问题
+
+**为什么可释放空间写「至少约」？**
+因为部分目录没有完全磁盘访问权限读不到，或扫描到时间预算上限提前收尾。Rinse 不把下界当全量。
+
+**为什么有些项默认没有勾选？**
+两种情况：一是「谨慎」项（例如 `go-build`、`pnpm`、`ms-playwright` 这类开发缓存），
+删掉要重新编译或重装，只有强力洗且满 30 天未变动时才会被建议；二是孤立残留，它们只是
+「可能没人用」，需要你自己判断。显示 0 B 的条目通常是无权限读取，不是真的空。
+
+**为什么卸载后应用图标还在 Dock 或 Launchpad？**
+系统缓存与 Dock 数据库刷新有延迟，重新登录或等一会儿会消失。Rinse 不去改系统数据库。
+
+**撤销有时间限制吗？**
+没有时间限制，但只能在结果页撤销；关掉结果页后请到废纸篓手动放回。
+
+**为什么弹窗要管理员密码？**
+只有系统域条目（`/Library` 下的支持文件、启动守护进程等）需要。输入一次，执行完即失效。
+
+**Rinse 会上传我的文件列表吗？**
+不会。App 没有网络代码，扫描与判断全部在本机完成。
+
+## 从源码构建
+
+要求：macOS 14+、Xcode 16+（Swift 6）、Rust stable（edition 2024）。
 
 ```bash
-scripts/build-macos-app.sh          # Rust 静态库 + SwiftPM + Rinse.app（ad-hoc 签名）
+scripts/build-macos-app.sh   # Rust 静态库 + SwiftPM → apps/macos/build/Rinse.app
 open apps/macos/build/Rinse.app
-scripts/test-macos-app.sh           # 先构建 debug 静态库，再 swift test
 ```
 
-详见 [apps/macos/README.md](apps/macos/README.md)。
-
-## 架构
-
-| Crate / 目录 | 职责 |
-|---|---|
-| [crates/rinse-core/](crates/rinse-core/) | 纯逻辑：数据模型、walker trait、允许域校验、扫描器、计划器、JSON 报告类型 |
-| [crates/rinse-macos/](crates/rinse-macos/) | 平台层：`getattrlistbulk` 快遍历、walkdir 对照遍历、目标表、系统状态采集、`.app` 解析 |
-| [crates/rinse-ai/](crates/rinse-ai/) | 面板裁定：按磁盘可用率与内核内存压力选档并给出理由，不执行动作 |
-| [crates/rinse-engine/](crates/rinse-engine/) | 用例层：把平台采集、选档规则与核心逻辑串成完整用例，CLI 与 C ABI 共用 |
-| [crates/rinse-ffi/](crates/rinse-ffi/) | C ABI：跨语言只传 JSON 字符串，头文件由 cbindgen 生成 |
-| [crates/rinse-cli/](crates/rinse-cli/) | 二进制 `rinse`：五个子命令 |
-| [crates/rinse-testkit/](crates/rinse-testkit/) | 测试夹具：在临时目录里搭一个假的 `$HOME` |
-| [apps/macos/](apps/macos/README.md) | SwiftUI 桌面端：看板读数、面板选档、只读结果表 |
-
-`rinse-core` 是 `#![forbid(unsafe_code)]`；`unsafe` 只出现在系统调用边界，且每处都带
-`// SAFETY:` 说明。
-
-## 安全模型
-
-- **只在 `$HOME` 内动作**：运行时判定只有一条，路径必须落在 `$HOME` 下，`$HOME` 自身还要
-  通过危险根校验（拒绝 `/`、`/System`、`/Library` 等）。
-- **零写盘**：源码里没有写文件的代码路径，operations 只做纯映射，不碰 IO。
-- **不跟随符号链接**：遍历时读到符号链接直接跳过，不计入文件数与字节数。
-- **硬链接去重**：`nlink > 1` 时按 `(devid, fileid)` 去重，同一份数据只计一次。
-- **跨设备停止**：子项设备号与扫描根不一致时不再下降，外接盘与网络卷不进统计。
-- **不 sudo、不提升权限**：没有 `setuid`，没有 `launchd` 提权，没有 `authorization` 调用。
-- **高风险项默认不动**：`~/.Trash` 标为高风险且不参与任何面板；谨慎项只有强力洗且满 30 天
-  未变动才纳入，年龄门槛不作用于安全项。
-- **读不到就说读不到**：无完全磁盘访问时不把读不到的目录当成空，可回收空间写成「至少约」，
-  时间预算用尽则标记 `partial`。
-
-## 性能
-
-快路径用 `getattrlistbulk(2)` 批量取回目录项，配合 rayon 按子目录并行下探，替代
-「readdir + 每项 lstat」。工程预算（目标 ≤25 s / 硬上限 60 s）已达成。`--max-seconds N`
-是整次扫描的总预算，不是每个目标各 N 秒；测量脚本
-[scripts/measure-scan.sh](scripts/measure-scan.sh) 先构建 release 二进制再计时。
-本机（Apple Silicon）实测：
-
-| 场景 | 结果 |
-|---|---|
-| `~/Library/Caches`，fast | 5.06 s / 647,409 文件 / 31.4 GB |
-| `scan --panel quick`，fast（release） | 5.6 s / 1,051,706 文件 / 38.7 GB 可回收 |
-| 同一棵 `/Applications` 树 | fast 1,587 ms vs portable 8,850 ms（≈5.6×），结果完全一致 |
-
-## 开发
+测试与全部检查：
 
 ```bash
-scripts/dev.sh   # 格式、clippy、测试、依赖准入、规范检查、桌面端测试与打包
+scripts/test-macos-app.sh    # swift test：契约、桥接与界面三层
+scripts/dev.sh               # 格式化、clippy、Rust 测试、依赖准入、规范检查、App 测试与打包
 ```
 
-CI 在 macOS runner 上跑同一组命令：`cargo fmt --all -- --check`、
-`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、
-`cargo deny check`、[scripts/check-standards.sh](scripts/check-standards.sh)、
-[scripts/test-macos-app.sh](scripts/test-macos-app.sh)、
-[scripts/build-macos-app.sh](scripts/build-macos-app.sh)。本地跑需要先装
-`cargo-deny` 与 `cbindgen`。
+```bash
+cargo run -p rinse-cli -- status --json
+cargo run -p rinse-cli -- scan --panel quick --progress
+cargo run -p rinse-cli -- plan --panel heavy --json
+```
 
-规范检查覆盖编译器管不到的部分：单文件规模与函数规模、只读约束、分层边界、
-FFI 头文件与 Rust 声明一致、Swift 格式，以及「只有桥接层可以 `import CRinse`」。
+命令行的 JSON 契约（`schema_version = 2`）与桌面端共用同一份内核，
+跨语言只传 UTF-8 JSON，C ABI 版本为 4。
+
+| 目录 | 职责 |
+|---|---|
+| [crates/rinse-core](crates/rinse-core/) | 纯逻辑：模型、扫描、计划、执行与回滚编排、别名与作用域校验（`#![forbid(unsafe_code)]`） |
+| [crates/rinse-macos](crates/rinse-macos/) | 平台层：`getattrlistbulk` 遍历、目标表、系统读数、`.app` 解析、废纸篓与 journal |
+| [crates/rinse-ai](crates/rinse-ai/) | 面板裁定：按磁盘可用率与内存压力选档并给出理由 |
+| [crates/rinse-engine](crates/rinse-engine/) | 用例层：把采集、裁定与核心逻辑串成完整用例，CLI 与 C ABI 共用 |
+| [crates/rinse-ffi](crates/rinse-ffi/) | C ABI：头文件由 cbindgen 生成 |
+| [crates/rinse-cli](crates/rinse-cli/) | 只读命令 `rinse`：五个子命令 |
+| [crates/rinse-testkit](crates/rinse-testkit/) | 测试夹具：在临时目录里搭一个假的 `$HOME` |
+| [apps/macos](apps/macos/README.md) | SwiftUI 桌面端：概览、清理、卸载与孤立残留 |
+
+架构与安全模型见 [apps/macos/README.md](apps/macos/README.md)；
+界面令牌、模块边界与测试组织也都在那里。
 
 ## 路线图
 
-| 里程碑 | 范围 |
-|---|---|
-| **M1** | 只读扫描闭环：`status` / `scan` / `plan` / `spin` / `drain`，JSON 契约，零写盘 |
-| M2 | `apply` 与写路径（移入废纸篓）、journal 与回滚、常驻进程、配置持久化 |
-| M3 | 桌面端收尾（窗口已可运行）：图标、完成音、完全磁盘访问引导页 |
-| M4 | Developer ID 签名与公证、Sparkle 更新、通用二进制（arm64 + x86_64） |
+| 里程碑 | 范围 | 状态 |
+|---|---|---|
+| M1 | 只读扫描闭环、JSON 契约、零写盘 | 已完成 |
+| M2 | 写路径：移入废纸篓、journal + 回滚、一次性提权 | 已完成（桌面端） |
+| M3 | 桌面端：概览 / 清理 / 卸载 / 孤立残留 | 进行中 |
+| M4 | 分发：Developer ID 签名与公证、通用二进制、自动更新 | 未开始（当前为 ad-hoc 签名 + zip） |
 
-## 贡献
+## 关于名字
 
-Issue 与 PR 都欢迎。提交前请跑一遍 `scripts/dev.sh`，它与 CI 是同一组命令；
-改动行为时请一并补上测试。新增的只读能力请说明它落在用例层还是平台层。
+漂洗是洗衣机流程里唯一不靠「删」的动作：用清水把残留冲走，衣物本身不动。
+卸载只是把应用主体剪掉，`.plist`、`LaunchAgents`、`Application Support` 还挂在系统里——冲净才算。
 
-## 许可
+## 贡献与许可
 
+Issue 与 PR 都欢迎。提交前跑一遍 `scripts/dev.sh`，它和 CI 是同一组命令；改动行为时请一并补测试。
 本项目采用 MIT 许可，详见 [LICENSE](LICENSE)。
