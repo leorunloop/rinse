@@ -39,7 +39,8 @@ use serde::{Deserialize, Serialize};
 /// - `2`：新增 `rinse_sample_json`。
 /// - `3`：新增 `rinse_apply_json` 与 `rinse_rollback_json`（M2 写路径）。
 /// - `4`：新增软件卸载的列表/扫描/执行/提权回写/回滚入口。
-pub const RINSE_ABI_VERSION: u32 = 4;
+/// - `5`：新增内存诊断快照入口 `rinse_memory_drain_snapshot_json`。
+pub const RINSE_ABI_VERSION: u32 = 5;
 
 /// 桌面端轮询 [`rinse_sample_json`] 的预期节奏；用来识别「隔了太久」的样本。
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -376,6 +377,8 @@ fn log_failure(entry: &str, detail: &dyn Display) {
     eprintln!("rinse-ffi: {entry}：{detail}");
 }
 
+mod memory_ffi;
 mod uninstall_ffi;
 
+pub use memory_ffi::*;
 pub use uninstall_ffi::*;

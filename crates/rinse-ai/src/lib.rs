@@ -9,6 +9,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod drain;
+
+pub use drain::{HeuristicDrainPolicy, MemoryDrainPolicy, POLICY_NAME};
+
 use rinse_core::text::{format_bytes, pressure_label};
 use rinse_core::{DiskStat, MemoryStat, Panel};
 

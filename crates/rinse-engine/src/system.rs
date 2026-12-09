@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use rinse_core::memory_drain::{MemoryDrainSnapshotReport, MemoryTrendTracker};
 use rinse_core::{
     DiskIoStat, DiskIoTotals, MemoryReport, NetworkStat, NetworkTotals, StatusReport,
-    UninstallReport,
+    UninstallReport, unix_now,
 };
 use rinse_macos::{CpuSampler, PlatformError, ProcessSampler, disk_io_totals, network_totals};
 
@@ -86,6 +87,8 @@ pub struct LiveSampler {
     processes: ProcessSampler,
     prev_net: Option<(NetworkTotals, Instant)>,
     prev_disk_io: Option<(DiskIoTotals, Instant)>,
+    /// 进程组足迹趋势：10 秒一帧，只在内存里。
+    trend: MemoryTrendTracker,
 }
 
 impl LiveSampler {
@@ -99,6 +102,7 @@ impl LiveSampler {
             processes: ProcessSampler::new(expected_interval),
             prev_net: None,
             prev_disk_io: None,
+            trend: MemoryTrendTracker::new(),
         }
     }
 
@@ -147,7 +151,26 @@ impl LiveSampler {
         let (top_cpu, top_memory) = self.processes.sample();
         report.top_cpu_processes = top_cpu;
         report.top_memory_processes = top_memory;
+
+        // 趋势每 10 秒记一帧：1 Hz 循环里九成的采样直接跳过，几乎不加开销。
+        let now_unix = unix_now();
+        if self.trend.should_record(now_unix)
+            && let Ok(groups) = rinse_macos::collect_memory_groups(Some(&self.trend))
+        {
+            self.trend.record(now_unix, &groups);
+        }
         Ok(LiveSample { report, cpu_error })
+    }
+
+    /// 内存足迹趋势（只读视图）：给内存释放面板复用 30 分钟窗口。
+    #[must_use]
+    pub fn trend(&self) -> &MemoryTrendTracker {
+        &self.trend
+    }
+
+    /// 基于当前趋势生成内存释放报告（会先补一帧最新快照，保证数字是新读的）。
+    pub fn memory_drain_snapshot(&mut self) -> Result<MemoryDrainSnapshotReport, EngineError> {
+        crate::memory::memory_drain_snapshot(Some(&self.trend))
     }
 }
 

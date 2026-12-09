@@ -13,6 +13,7 @@
 mod clean;
 mod dispatch;
 mod error;
+mod memory;
 mod scan;
 mod system;
 mod uninstall;
@@ -20,6 +21,11 @@ mod uninstall;
 pub use clean::{apply_plan_items, apply_with, rollback_batch, rollback_with};
 // 协议外壳（CLI / C ABI）只经由本层取契约类型：分层规则要求外壳不直接依赖 core。
 pub use error::EngineError;
+pub use memory::memory_drain_snapshot;
+pub use rinse_core::memory_drain::{
+    MemoryDrainAdvice, MemoryDrainSnapshotReport, MemoryGrowthSignal, MemoryProcessGroup,
+    MemoryTrendTracker, ProcessGroupKind,
+};
 pub use rinse_core::{
     AppSource, ApplyItem, ApplyOutcome, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus,
     CleanAction, InstalledApp, MatchConfidence, OrphanGroup, OrphanScanReport, PrivilegedAction,

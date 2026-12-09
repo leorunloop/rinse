@@ -7,7 +7,8 @@
 //! - 只在 `$HOME` 内动手：目标表由 [`targets_for`] 生成，护栏测试逐条校验允许域；
 //! - 平台相关能力通过 [`rinse_core::Walker`] trait 注入 core，core 侧零 unsafe；
 //! - unsafe 仅出现在 [`fast_walk`]、[`stats`]、[`cpu`]、[`volume`]、[`usage`]、[`trash`]、
-//!   `cf`、entitlements 与内部的 sysctl 封装这些系统调用边界，逐处写了 `SAFETY:` 注释。
+//!   [`processes`]、`rusage`、`cf`、entitlements 与内部的 sysctl 封装这些系统调用边界，
+//!   逐处写了 `SAFETY:` 注释。
 //!
 //! 数据流：`targets_for` → [`Walker`](rinse_core::Walker) → core 的
 //! `scan` / `build` / `operations`（只读渲染，M1 不执行任何写操作）。
@@ -26,12 +27,14 @@ mod entitlements;
 mod error;
 pub mod fast_walk;
 pub mod journal;
+pub mod memory_snapshot;
 pub mod network;
 pub mod paths;
 mod pkg_receipts;
 pub mod portable_walk;
 pub mod power;
 pub mod processes;
+mod rusage;
 pub mod stats;
 mod sysctl;
 pub mod system_info;
@@ -52,6 +55,9 @@ pub use disk_io::disk_io_totals;
 pub use error::PlatformError;
 pub use fast_walk::FastWalker;
 pub use journal::FileJournalStore;
+pub use memory_snapshot::{
+    MemoryDiskIoBaseline, collect_memory_groups, memory_snapshot, memory_snapshot_with,
+};
 pub use network::network_totals;
 pub use paths::home;
 pub use pkg_receipts::{PkgReceipt, matching_receipts, parse_bom_paths, read_receipts};

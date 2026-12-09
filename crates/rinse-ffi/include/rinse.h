@@ -18,7 +18,8 @@
 // - `2`：新增 `rinse_sample_json`。
 // - `3`：新增 `rinse_apply_json` 与 `rinse_rollback_json`（M2 写路径）。
 // - `4`：新增软件卸载的列表/扫描/执行/提权回写/回滚入口。
-#define RINSE_ABI_VERSION 4
+// - `5`：新增内存诊断快照入口 `rinse_memory_drain_snapshot_json`。
+#define RINSE_ABI_VERSION 5
 
 #ifdef __cplusplus
 extern "C" {
@@ -174,6 +175,25 @@ char *rinse_rollback_json(const char *request_json);
 // `string` 必须是空指针，或某个 `rinse_*_json` 返回且尚未释放的指针。同一指针只能释放一次，
 // 释放后不得再使用。不能改用 `free()`：Rust 与 C 的分配器不保证相同。
 void rinse_string_free(char *string);
+
+// 生成一份内存诊断快照，返回 `MemoryDrainSnapshotReport` JSON。
+//
+// 行为：
+//
+// - 若 [`rinse_sample_json`] 之前已被调用过（界面在轮询读数），复用它的进程内趋势缓冲，
+//   每个分组的 `growth` 是最近 30 分钟的真实增长；
+// - 否则是一次瞬时采集，此时所有 `growth` 为 `null`——没观测过就不编造斜率。
+//
+// 受保护的分组（系统关键进程与 Rinse 自身）始终带 `protected: true`，
+// `advice.recommended_group_ids` 里绝不会出现它们。
+//
+// 失败返回空指针（采集失败）。阻塞：需要枚举全量进程并读取 `.app` 的 `Info.plist`，
+// 应在后台队列调用。
+//
+// # Safety
+//
+// 无参数。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
+char *rinse_memory_drain_snapshot_json(void);
 
 // 枚举第三方已安装应用，返回 `InstalledApp[]` JSON。
 //

@@ -10,6 +10,7 @@
 
 pub mod apply;
 pub mod executor;
+pub mod memory_drain;
 pub mod model;
 pub mod planner;
 pub mod report;
@@ -27,6 +28,12 @@ pub use apply::{
     JournalItem, JournalRecord, RollbackOutcome, RollbackReport, RollbackRequest, RollbackStatus,
 };
 pub use executor::operations;
+pub use memory_drain::{
+    DrainSafetyTier, DrainUserIntent, MemoryDiagnosisSnapshot, MemoryDrainAdvice,
+    MemoryDrainSnapshotReport, MemoryGrowthSignal, MemoryProcessGroup, MemoryTrendTracker,
+    ProcessChildEntry, ProcessGroupKind, RawProcessSample, aggregate_process_groups, attach_growth,
+    filter_drain_targets, system_protected_reason,
+};
 pub use model::{
     Action, ChosenBy, DispatchTrace, EntryKind, FdaState, Finding, Operation, Panel, Plan,
     PressureLevel, Risk, SCHEMA_VERSION, ScanStats, SelectedItem, SkipNote, TargetId, WalkerKind,

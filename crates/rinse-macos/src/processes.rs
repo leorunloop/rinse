@@ -1,4 +1,7 @@
-//! 活跃进程资源快照采集（`libproc`，只读）：Top 内存与 Top CPU 进程榜单。
+//! 活跃进程资源快照采集（`libproc` + `proc_pid_rusage`，只读）。
+//!
+//! 足迹优先取 `ri_phys_footprint`（与活动监视器同口径）；系统进程可能 `EPERM`，
+//! 此时降级为 `PROC_PIDTASKINFO.pti_resident_size` 并标记不精确。
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -95,14 +98,26 @@ unsafe extern "C" {
     fn proc_pidpath(pid: libc::c_int, buffer: *mut c_void, buffersize: u32) -> libc::c_int;
 }
 
+/// 一次 `libproc` 采样到的原始进程读数（未归组）。
 #[derive(Debug, Clone)]
-struct RawProcess {
-    pid: i32,
-    start_key: (u64, u64),
-    name: String,
-    total_cpu_ticks: u64,
-    memory_bytes: u64,
-    executable_path: Option<PathBuf>,
+pub(crate) struct RawProcess {
+    pub(crate) pid: i32,
+    pub(crate) ppid: i32,
+    pub(crate) uid: u32,
+    pub(crate) start_key: (u64, u64),
+    pub(crate) name: String,
+    pub(crate) total_cpu_ticks: u64,
+    /// 物理内存足迹；读不到 `rusage` 时降级为 RSS。
+    pub(crate) memory_bytes: u64,
+    /// 足迹是否来自 `ri_phys_footprint`。
+    pub(crate) footprint_exact: bool,
+    /// 累计读盘字节（用于判断是否正在高 I/O 活跃）。
+    pub(crate) disk_read_bytes: u64,
+    /// 累计写盘字节。
+    pub(crate) disk_written_bytes: u64,
+    pub(crate) executable_path: Option<PathBuf>,
+    /// 进程启动时刻（Unix 秒），用于识别 PID 复用。
+    pub(crate) started_unix: u64,
 }
 
 type StartKey = (u64, u64);
@@ -267,7 +282,8 @@ pub fn top_memory_snapshot() -> Vec<ProcessEntry> {
     mem_entries
 }
 
-fn collect_raw_processes() -> Vec<RawProcess> {
+/// 采集全部活跃进程的原始读数；供跨模块的内存快照复用。
+pub(crate) fn collect_raw_processes() -> Vec<RawProcess> {
     // SAFETY: 传空指针探测全部 PID 所需缓冲区大小。
     let bytes = unsafe { proc_listpids(PROC_ALL_PIDS, 0, std::ptr::null_mut(), 0) };
     if bytes <= 0 {
@@ -321,13 +337,19 @@ fn read_one_process(pid: i32) -> Option<RawProcess> {
     // SAFETY: `bsd` 大小与 `PROC_PIDTBSDINFO` 匹配。
     let bsd_rc =
         unsafe { proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, bsd.as_mut_ptr().cast(), bsd_size) };
-    let (start_key, comm_fallback) = if bsd_rc == bsd_size {
+    let (start_key, comm_fallback, ppid, uid) = if bsd_rc == bsd_size {
         // SAFETY: 内核写满 `ProcBsdInfoRaw`。
         let bsd = unsafe { bsd.assume_init() };
         let comm = c_bytes_to_string(&bsd.pbi_name).or_else(|| c_bytes_to_string(&bsd.pbi_comm));
-        ((bsd.pbi_start_tvsec, bsd.pbi_start_tvusec), comm)
+        let ppid = i32::try_from(bsd.pbi_ppid).unwrap_or(0);
+        (
+            (bsd.pbi_start_tvsec, bsd.pbi_start_tvusec),
+            comm,
+            ppid,
+            bsd.pbi_uid,
+        )
     } else {
-        ((0, 0), None)
+        ((0, 0), None, 0, 0)
     };
 
     let mut path_buf = [0_u8; 4096];
@@ -357,13 +379,31 @@ fn read_one_process(pid: i32) -> Option<RawProcess> {
     };
     let name = path_name.or(short_name).or(comm_fallback)?;
 
+    // 足迹优先走 `rusage`；系统进程可能 `EPERM`，此时降级 RSS 并标注不精确。
+    let residency = crate::rusage::read(pid);
+    let (memory_bytes, footprint_exact, disk_read_bytes, disk_written_bytes) = match residency {
+        Some(sample) => (
+            sample.footprint_bytes,
+            true,
+            sample.disk_read_bytes,
+            sample.disk_written_bytes,
+        ),
+        None => (task.pti_resident_size, false, 0, 0),
+    };
+
     Some(RawProcess {
         pid,
+        ppid,
+        uid,
         start_key,
         name,
         total_cpu_ticks: task.pti_total_user.saturating_add(task.pti_total_system),
-        memory_bytes: task.pti_resident_size,
+        memory_bytes,
+        footprint_exact,
+        disk_read_bytes,
+        disk_written_bytes,
         executable_path,
+        started_unix: start_key.0,
     })
 }
 
