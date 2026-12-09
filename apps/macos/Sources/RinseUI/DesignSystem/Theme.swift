@@ -108,6 +108,20 @@ enum Theme {
     static let accentGlowOpacity = 0.20
     static let accentGlowRadius: CGFloat = 8
     static let accentGlowY: CGFloat = 3
+    static let accentGlowHoverRadius: CGFloat = 10
+    static let accentGlowHoverY: CGFloat = 4
+    static let accentGlowPressedRadius: CGFloat = 2
+    static let accentGlowPressedY: CGFloat = 1
+
+    /// 全站行动按钮统一高度与最小宽度。
+    static let buttonHeight: CGFloat = 32
+    static let buttonHoverOpacity = 0.9
+    static let buttonMinWidth: CGFloat = 68
+    /// 白底次按钮的中性短落影。
+    static let secondaryShadowRadius: CGFloat = 3
+    static let secondaryShadowY: CGFloat = 1
+    static let secondaryShadowHoverRadius: CGFloat = 5
+    static let secondaryShadowHoverY: CGFloat = 2
     static let buttonGradientTopOpacity = 0.94
     static let buttonTopHighlightOpacity = 0.18
     static let topInnerHighlight = Color(hex: 0xFFFFFF, alpha: buttonTopHighlightOpacity)

@@ -186,7 +186,7 @@ struct UninstallResultPage: View {
         HStack(spacing: Theme.spacing12) {
             if rollback == nil {
                 Button("撤销本次卸载") { onRollback() }
-                    .buttonStyle(CapsuleSecondaryButtonStyle())
+                    .buttonStyle(TextButtonStyle())
                     .disabled(isBusy || report.trashedCount == 0)
             }
             Button("打开废纸篓") {
@@ -194,10 +194,10 @@ struct UninstallResultPage: View {
                     URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".Trash")
                 )
             }
-            .buttonStyle(GhostButtonStyle())
+            .buttonStyle(SecondaryButtonStyle())
             Spacer()
             Button("返回应用列表") { onBack() }
-                .buttonStyle(PrimaryButtonStyle(isCapsule: true))
+                .buttonStyle(PrimaryButtonStyle())
         }
         .padding(.top, Theme.spacing8)
     }

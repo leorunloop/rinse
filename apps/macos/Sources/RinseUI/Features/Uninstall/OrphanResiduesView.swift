@@ -76,7 +76,7 @@ struct OrphanResiduesView: View {
                 .accessibilityHidden(true)
         } accessory: {
             Button("重试扫描") { Task { await orphans.scan() } }
-                .buttonStyle(PrimaryButtonStyle(isCapsule: true))
+                .buttonStyle(PrimaryButtonStyle())
         }
     }
 
@@ -91,7 +91,7 @@ struct OrphanResiduesView: View {
                 .accessibilityHidden(true)
         } accessory: {
             Button("重新扫描") { Task { await orphans.scan() } }
-                .buttonStyle(CapsuleSecondaryButtonStyle())
+                .buttonStyle(SecondaryButtonStyle())
         }
     }
 
@@ -363,14 +363,10 @@ struct OrphanResiduesView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .monospacedDigit()
             Spacer()
-            let buttonTitle =
-                orphans.checkedItems.isEmpty
-                ? "移入废纸篓"
-                : "移入废纸篓 · \(UninstallFormat.byteCount(orphans.checkedBytes))"
-            Button(buttonTitle) {
+            Button("移入废纸篓") {
                 onRequestCleanup()
             }
-            .buttonStyle(PrimaryButtonStyle(isCapsule: true, hasGlow: true))
+            .buttonStyle(PrimaryButtonStyle())
             .disabled(orphans.checkedItems.isEmpty)
         }
         .padding(.horizontal, Theme.spacing20)

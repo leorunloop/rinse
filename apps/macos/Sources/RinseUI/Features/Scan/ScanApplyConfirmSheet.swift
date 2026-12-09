@@ -194,7 +194,7 @@ struct ScanApplyConfirmSheet: View {
             Button("取消") {
                 dismiss()
             }
-            .buttonStyle(CapsuleSecondaryButtonStyle())
+            .buttonStyle(SecondaryButtonStyle())
             .keyboardShortcut(.cancelAction)
 
             Button("移入废纸篓") {

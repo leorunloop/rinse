@@ -63,7 +63,7 @@ struct ScanApplyProblemSheet: View {
             Button("完成") {
                 dismiss()
             }
-            .buttonStyle(CapsuleSecondaryButtonStyle())
+            .buttonStyle(SecondaryButtonStyle())
             .keyboardShortcut(.defaultAction)
         }
     }

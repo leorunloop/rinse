@@ -1,24 +1,19 @@
 import SwiftUI
 
-/// 主操作按钮：实心强调色。一屏只有一个；悬停微降不透明度、按下与禁用走统一令牌。
+/// 主行动按钮：一屏最多一个，固定胶囊、32pt 高，海盐青渐变 + 轻投影。
 struct PrimaryButtonStyle: ButtonStyle {
-    private static let hoverOpacity = 0.9
-
-    var isCapsule = false
-    var hasGlow = false
-    var horizontalPadding: CGFloat = Theme.spacing16
-    var verticalPadding: CGFloat = Theme.spacing8
-
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
+        let isPressed = configuration.isPressed && isEnabled
         let fillOpacity: Double =
-            if configuration.isPressed {
+            if isPressed {
                 Theme.pressedOpacity
             } else if isHovered && isEnabled {
-                Self.hoverOpacity
+                Theme.buttonHoverOpacity
             } else {
                 1
             }
@@ -31,53 +26,64 @@ struct PrimaryButtonStyle: ButtonStyle {
             startPoint: .top,
             endPoint: .bottom
         )
+        let shadowRadius: CGFloat =
+            if isPressed {
+                Theme.accentGlowPressedRadius
+            } else if isHovered && isEnabled {
+                Theme.accentGlowHoverRadius
+            } else {
+                Theme.accentGlowRadius
+            }
+        let shadowY: CGFloat =
+            if isPressed {
+                Theme.accentGlowPressedY
+            } else if isHovered && isEnabled {
+                Theme.accentGlowHoverY
+            } else {
+                Theme.accentGlowY
+            }
 
-        let content = configuration.label
+        configuration.label
             .font(Theme.fontAction)
             .foregroundStyle(Theme.onAccent)
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
+            .padding(.horizontal, Theme.spacing16)
+            .frame(
+                minWidth: Theme.buttonMinWidth,
+                minHeight: Theme.buttonHeight,
+                maxHeight: Theme.buttonHeight
+            )
             .background(buttonFill)
             .overlay(alignment: .top) {
                 Rectangle()
                     .fill(Theme.topInnerHighlight)
                     .frame(height: Theme.hairlineWidth)
             }
-
-        Group {
-            if isCapsule {
-                content.clipShape(Capsule())
-            } else {
-                content.clipShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+            .overlay {
+                if contrast == .increased {
+                    Capsule().strokeBorder(Theme.borderHighContrast, lineWidth: Theme.hairlineWidth)
+                }
             }
-        }
-        .shadow(
-            color: (hasGlow && isEnabled) ? Theme.accent.opacity(Theme.accentGlowOpacity) : .clear,
-            radius: Theme.accentGlowRadius,
-            x: 0,
-            y: Theme.accentGlowY
-        )
-        .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? Theme.buttonPressedScale : 1)
-        .opacity(isEnabled ? 1 : Theme.disabledOpacity)
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-            value: isHovered
-        )
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-            value: configuration.isPressed
-        )
-        .onHover { hovering in
-            isHovered = hovering
-        }
+            .shadow(
+                color: isEnabled ? Theme.accent.opacity(Theme.accentGlowOpacity) : .clear,
+                radius: shadowRadius,
+                x: 0,
+                y: shadowY
+            )
+            .scaleEffect(isPressed && !reduceMotion ? Theme.buttonPressedScale : 1)
+            .opacity(isEnabled ? 1 : Theme.disabledOpacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
+                value: configuration.isPressed
+            )
+            .onHover { hovering in isHovered = hovering }
     }
 }
 
-/// 白底微浮胶囊次按钮：与纯白卡片同材质的次操作，靠描边与轻投影浮起，不抢主按钮。
-///
-/// `GhostButtonStyle` 是透明线框，落在暖纸底上够用；但扫描结果页这颗按钮紧邻下方纯白卡片，
-/// 透明底会显得单薄、与卡片的器物语言脱节，所以这里给它「白面 + 微边 + 轻影」三层。
-struct CapsuleSecondaryButtonStyle: ButtonStyle {
+/// 次行动按钮：白底胶囊、32pt 高，与主按钮同高，靠描边与中性短落影浮起。
+struct SecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -85,80 +91,101 @@ struct CapsuleSecondaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let isActive = isHovered && isEnabled
+        let shadowColor: Color =
+            if configuration.isPressed {
+                .clear
+            } else if isActive {
+                Theme.cardShadowHover
+            } else {
+                Theme.cardShadow
+            }
+        let shadowRadius = isActive ? Theme.secondaryShadowHoverRadius : Theme.secondaryShadowRadius
+        let shadowY = isActive ? Theme.secondaryShadowHoverY : Theme.secondaryShadowY
 
         configuration.label
             .font(Theme.fontCaption)
             .foregroundStyle(isActive ? Theme.textPrimary : Theme.textSecondary)
-            .padding(.horizontal, Theme.spacing12)
-            .padding(.vertical, Theme.spacing6)
+            .padding(.horizontal, Theme.spacing16)
+            .frame(
+                minWidth: Theme.buttonMinWidth,
+                minHeight: Theme.buttonHeight,
+                maxHeight: Theme.buttonHeight
+            )
             .background(Theme.surface, in: Capsule())
-            .overlay(
+            .overlay {
                 Capsule().strokeBorder(
                     Theme.cardBorder(for: contrast, isHovered: isActive),
                     lineWidth: Theme.hairlineWidth
                 )
-            )
-            .shadow(
-                color: isActive ? Theme.cardShadowHover : Theme.cardShadow,
-                radius: Theme.segmentedShadowRadius,
-                x: 0,
-                y: Theme.segmentedShadowY
-            )
+            }
+            .contentShape(Capsule())
+            .shadow(color: isEnabled ? shadowColor : .clear, radius: shadowRadius, x: 0, y: shadowY)
             .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? Theme.buttonPressedScale : 1)
             .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
-            .animation(
-                reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-                value: isHovered
-            )
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
             .animation(
                 reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
                 value: configuration.isPressed
             )
-            .onHover { hovering in
-                isHovered = hovering
-            }
+            .onHover { hovering in isHovered = hovering }
     }
 }
 
-/// 次要操作按钮：只有描边，悬停抬升、按下填充、禁用降不透明度。
-struct GhostButtonStyle: ButtonStyle {
+/// 三级弱操作：纯文字、无底色、无描边、无阴影，与主次按钮保持同一 32pt 中线。
+struct TextButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-        let backgroundColor: Color =
-            if configuration.isPressed {
-                Theme.surface
-            } else if isHovered && isEnabled {
-                Theme.surfaceRaised
-            } else {
-                Color.clear
-            }
-        let textColor = (isHovered && isEnabled) ? Theme.textPrimary : Theme.textSecondary
-
         configuration.label
             .font(Theme.fontCaption)
-            .foregroundStyle(textColor)
-            .padding(.horizontal, Theme.spacing12)
-            .padding(.vertical, Theme.spacing8)
-            .background(backgroundColor)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Theme.border(for: contrast), lineWidth: Theme.hairlineWidth))
-            .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? Theme.buttonPressedScale : 1)
-            .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
-            .animation(
-                reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-                value: isHovered
+            .foregroundStyle(
+                (isHovered && isEnabled) || contrast == .increased
+                    ? Theme.textPrimary
+                    : Theme.textSecondary
             )
+            .padding(.horizontal, Theme.spacing8)
+            .frame(minHeight: Theme.buttonHeight, maxHeight: Theme.buttonHeight)
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
             .animation(
                 reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
                 value: configuration.isPressed
             )
-            .onHover { hovering in
-                isHovered = hovering
-            }
+            .onHover { hovering in isHovered = hovering }
+    }
+}
+
+/// 纯图标按钮：固定 28×28 热区、6pt 圆角矩形底，不投影。
+struct IconButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.fontBody)
+            .foregroundStyle(
+                (isHovered && isEnabled) || contrast == .increased
+                    ? Theme.textPrimary
+                    : Theme.textSecondary
+            )
+            .frame(width: Theme.spacing28, height: Theme.spacing28)
+            .background(
+                isHovered && isEnabled ? Theme.surfaceRaised : Color.clear,
+                in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+            .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
+                value: configuration.isPressed
+            )
+            .onHover { hovering in isHovered = hovering }
     }
 }

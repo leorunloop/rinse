@@ -127,13 +127,13 @@ struct UninstallConfirmSheet: View {
         HStack(spacing: Theme.spacing12) {
             Spacer()
             Button("取消") { isPresented = false }
-                .buttonStyle(GhostButtonStyle())
+                .buttonStyle(SecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
             Button(intent == .fullUninstall ? "确认彻底卸载" : "确认仅重置数据") {
                 isPresented = false
                 onConfirm()
             }
-            .buttonStyle(PrimaryButtonStyle(isCapsule: true, hasGlow: true))
+            .buttonStyle(PrimaryButtonStyle())
             .disabled(selected.isEmpty)
         }
     }

@@ -8,9 +8,6 @@ import SwiftUI
 enum ScanStageMetrics {
     // MARK: 扫描页版面与列表行（只服务本模块，跨页面不复用）
 
-    /// 顶栏纯图标返回按钮热区（紧贴右侧状态标题，保持 macOS 原生返回视觉间距）。
-    static let backButtonWidth: CGFloat = 18
-    static let backButtonHeight: CGFloat = 24
     /// 扫描计时刷新节拍（秒）。
     static let timerInterval: TimeInterval = 1.0
     /// 结果行悬停高亮、体积微光洗色与结果态入场收敛位移。

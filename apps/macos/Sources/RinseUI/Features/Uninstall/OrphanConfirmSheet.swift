@@ -94,13 +94,13 @@ struct OrphanConfirmSheet: View {
         HStack(spacing: Theme.spacing12) {
             Spacer()
             Button("取消") { isPresented = false }
-                .buttonStyle(GhostButtonStyle())
+                .buttonStyle(SecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
             Button("确认移入废纸篓") {
                 isPresented = false
                 onConfirm()
             }
-            .buttonStyle(PrimaryButtonStyle(isCapsule: true, hasGlow: true))
+            .buttonStyle(PrimaryButtonStyle())
             .disabled(orphans.checkedItems.isEmpty)
         }
     }

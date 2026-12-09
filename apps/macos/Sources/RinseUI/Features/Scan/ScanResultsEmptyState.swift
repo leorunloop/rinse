@@ -42,10 +42,10 @@ struct ScanResultsEmptyState: View {
             ) {
                 domainIcon(category, color: Theme.textTertiary(for: contrast))
             } accessory: {
-                Button("查看全部发现中的 \(countText) 项") {
+                Button("查看全部发现") {
                     onSwitchTab(.all)
                 }
-                .buttonStyle(GhostButtonStyle())
+                .buttonStyle(SecondaryButtonStyle())
                 .padding(.top, Theme.spacing4)
             }
         } else if tab == .skipped, allCategoryCount > 0 {
@@ -55,10 +55,10 @@ struct ScanResultsEmptyState: View {
             ) {
                 domainIcon(category, color: Theme.accent)
             } accessory: {
-                Button("查看建议清理中的 \(countText) 项") {
+                Button("查看建议清理") {
                     onSwitchTab(.selected)
                 }
-                .buttonStyle(GhostButtonStyle())
+                .buttonStyle(SecondaryButtonStyle())
                 .padding(.top, Theme.spacing4)
             }
         } else if tab == .skipped {
@@ -92,7 +92,7 @@ struct ScanResultsEmptyState: View {
                     Button("查看全部发现") {
                         onSwitchTab(.all)
                     }
-                    .buttonStyle(GhostButtonStyle())
+                    .buttonStyle(SecondaryButtonStyle())
                     .padding(.top, Theme.spacing4)
                 }
             }

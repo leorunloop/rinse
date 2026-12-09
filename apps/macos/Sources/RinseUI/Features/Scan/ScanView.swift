@@ -148,7 +148,7 @@ struct ScanView: View {
                 Button("返回概览") {
                     model.openOverview()
                 }
-                .buttonStyle(GhostButtonStyle())
+                .buttonStyle(SecondaryButtonStyle())
             }
             .padding(.top, Theme.spacing8)
         }
@@ -159,7 +159,6 @@ struct ScanView: View {
 private struct ScanHeaderBar: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isBackHovered = false
     let scanPhase: AppModel.ScanPhase
     let scanStartedAt: Date?
     let lastScan: CompletedScan?
@@ -173,26 +172,11 @@ private struct ScanHeaderBar: View {
         HStack(alignment: .center, spacing: Theme.spacing2) {
             Button(action: onBack) {
                 Image(systemName: "chevron.left")
-                    .font(Theme.fontBody)
-                    .foregroundStyle(isBackHovered ? Theme.textPrimary : Theme.textSecondary)
-                    .frame(width: ScanStageMetrics.backButtonWidth, height: ScanStageMetrics.backButtonHeight)
-                    .background(
-                        RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                            .fill(isBackHovered ? Theme.surfaceRaised : Color.clear)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(IconButtonStyle())
             .keyboardShortcut(.cancelAction)
             .help(isShowingCleanResult ? "返回扫描结果 (Esc)" : "返回概览 (Esc)")
             .accessibilityLabel(isShowingCleanResult ? "返回扫描结果" : "返回概览")
-            .onHover { hovering in
-                isBackHovered = hovering
-            }
-            .animation(
-                reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-                value: isBackHovered
-            )
 
             leadingTitle
                 .animation(
@@ -320,11 +304,11 @@ private struct ScanFailedView: View {
                     .disabled(!canRetry)
 
                 Button("返回概览", action: onBack)
-                    .buttonStyle(GhostButtonStyle())
+                    .buttonStyle(SecondaryButtonStyle())
 
                 if hasPreviousResult {
                     Button("查看上次扫描结果", action: onViewPrevious)
-                        .buttonStyle(GhostButtonStyle())
+                        .buttonStyle(SecondaryButtonStyle())
                 }
             }
             .padding(.top, Theme.spacing8)

@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 /// 软件卸载页：顶栏三段胶囊、双模式入口、拖入扫描、Master-Detail 与结果页。
 struct UninstallView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
     let model: AppModel
     let isFullScreen: Bool
 
@@ -115,10 +114,8 @@ struct UninstallView: View {
                             uninstall.clearDropError()
                         } label: {
                             Image(systemName: "xmark")
-                                .font(Theme.fontInlineIcon)
-                                .foregroundStyle(Theme.textTertiary(for: contrast))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IconButtonStyle())
                         .accessibilityLabel("关闭提示")
                     }
                     .padding(Theme.spacing12)
@@ -270,7 +267,7 @@ struct UninstallView: View {
                 .accessibilityHidden(true)
         } accessory: {
             Button("返回应用列表") { uninstall.dismissExecutionResult() }
-                .buttonStyle(PrimaryButtonStyle(isCapsule: true))
+                .buttonStyle(PrimaryButtonStyle())
         }
     }
 
@@ -328,32 +325,17 @@ private struct UninstallHeaderBar: View {
     let onNavigate: (AppRoute) -> Void
     let onRefresh: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isBackHovered = false
-    @State private var isRefreshHovered = false
-
     var body: some View {
         HStack(spacing: Theme.spacing4) {
             if isResult {
                 Button(action: onBack) {
                     Image(systemName: "chevron.left")
-                        .font(Theme.fontBody)
-                        .foregroundStyle(isBackHovered ? Theme.textPrimary : Theme.textSecondary)
-                        .frame(width: Theme.spacing28, height: Theme.spacing28)
-                        .background(
-                            RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                                .fill(isBackHovered ? Theme.surfaceRaised : Color.clear)
-                        )
-                        .contentShape(
-                            RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                        )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(IconButtonStyle())
                 .keyboardShortcut(.cancelAction)
                 .help(isBusy ? "正在处理，请稍候" : "返回应用列表 (Esc)")
                 .accessibilityLabel("返回应用列表")
                 .disabled(isBusy)
-                .onHover { isBackHovered = $0 }
                 Text(resultTitle)
                     .font(Theme.fontAction)
                     .foregroundStyle(Theme.textPrimary)
@@ -367,29 +349,14 @@ private struct UninstallHeaderBar: View {
             if !isResult {
                 Button(action: onRefresh) {
                     Image(systemName: "arrow.clockwise")
-                        .font(Theme.fontCaption)
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: Theme.spacing28, height: Theme.spacing28)
-                        .background(
-                            RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                                .fill(isRefreshHovered ? Theme.surfaceRaised : Color.clear)
-                        )
-                        .contentShape(
-                            RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                        )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(IconButtonStyle())
                 .help(mode == .installedApps ? "刷新应用列表" : "重新扫描孤立残留")
                 .accessibilityLabel(mode == .installedApps ? "刷新应用列表" : "重新扫描孤立残留")
                 .disabled(
                     mode == .installedApps
                         ? uninstall.appsPhase == .loading
                         : uninstall.orphans.scanPhase == .scanning
-                )
-                .onHover { isRefreshHovered = $0 }
-                .animation(
-                    reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-                    value: isRefreshHovered
                 )
             }
         }

@@ -127,7 +127,7 @@ struct ScanApplyResultPage: View {
                 Button("重试清理") {
                     onRetry()
                 }
-                .buttonStyle(PrimaryButtonStyle(isCapsule: true, hasGlow: true))
+                .buttonStyle(PrimaryButtonStyle())
                 .help("重新尝试清理这些未移出的条目")
 
                 if movedAnything, report.canRollback {
@@ -135,17 +135,13 @@ struct ScanApplyResultPage: View {
                         Button("撤销") {
                             onRollback()
                         }
-                        .buttonStyle(.plain)
-                        .font(Theme.fontMicro)
-                        .foregroundStyle(Theme.accent)
+                        .buttonStyle(TextButtonStyle())
                         .help("按清理日志把已移出的文件放回")
 
                         Button("打开废纸篓") {
                             onOpenTrash()
                         }
-                        .buttonStyle(.plain)
-                        .font(Theme.fontMicro)
-                        .foregroundStyle(Theme.textSecondary)
+                        .buttonStyle(TextButtonStyle())
                         .help("在 Finder 中打开废纸篓")
                     }
                 }
@@ -175,22 +171,20 @@ struct ScanApplyResultPage: View {
                     Button("撤销本次清理") {
                         onRollback()
                     }
-                    .buttonStyle(.plain)
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textSecondary)
+                    .buttonStyle(TextButtonStyle())
                     .help("按清理日志把已移出的文件放回")
                 }
 
                 Button("打开废纸篓") {
                     onOpenTrash()
                 }
-                .buttonStyle(CapsuleSecondaryButtonStyle())
+                .buttonStyle(SecondaryButtonStyle())
                 .help("在 Finder 中打开废纸篓")
 
                 Button("返回结果") {
                     onDone()
                 }
-                .buttonStyle(PrimaryButtonStyle(isCapsule: true, hasGlow: true))
+                .buttonStyle(PrimaryButtonStyle())
             }
             .padding(.top, Theme.spacing8)
         }

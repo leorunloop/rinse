@@ -85,7 +85,7 @@ struct UninstallDetailView: View {
             Button("重试") {
                 Task { await model.scanSelectedApp() }
             }
-            .buttonStyle(CapsuleSecondaryButtonStyle())
+            .buttonStyle(SecondaryButtonStyle())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -215,7 +215,7 @@ struct UninstallDetailView: View {
                 Button("彻底卸载") {
                     onRequestIntent(.fullUninstall)
                 }
-                .buttonStyle(PrimaryButtonStyle(isCapsule: true, hasGlow: true))
+                .buttonStyle(PrimaryButtonStyle())
                 .disabled(model.checkedItems.isEmpty || model.isBusy)
             }
             .padding(.horizontal, Theme.spacing20)

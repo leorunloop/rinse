@@ -133,7 +133,7 @@ private struct MiddleAlertStrip: View {
 
             if let retryAction {
                 Button("重试", action: retryAction)
-                    .buttonStyle(GhostButtonStyle())
+                    .buttonStyle(SecondaryButtonStyle())
             }
         }
         .padding(.horizontal, Theme.spacing16)
@@ -187,14 +187,7 @@ private struct StorageHeroZone: View {
                         Text(isScanning ? "扫描中…" : "开始扫描")
                     }
                 }
-                .buttonStyle(
-                    PrimaryButtonStyle(
-                        isCapsule: true,
-                        hasGlow: true,
-                        horizontalPadding: Theme.spacing24,
-                        verticalPadding: Theme.spacing12
-                    )
-                )
+                .buttonStyle(PrimaryButtonStyle())
                 .disabled(scanDisabled)
                 .help(isScanning ? "查看扫描进度" : "开始只读扫描 (⌘R)")
                 .accessibilityLabel(isScanning ? "正在扫描，点击查看进度" : "开始扫描")
@@ -315,35 +308,26 @@ private struct StorageHeroZone: View {
                 Button("重试") {
                     Task { await model.startOrOpenScan() }
                 }
-                .buttonStyle(GhostButtonStyle())
+                .buttonStyle(SecondaryButtonStyle())
             }
         } else if let plan = lastScan?.plan {
             let amount = DisplayFormat.byteCount(plan.reclaimableBytes)
             let selectedCount = DisplayFormat.groupedCount(UInt64(plan.selected.count))
             let prefix = plan.isLowerBound ? "至少可释放" : "可释放空间"
-            let pillText = "\(prefix) \(amount) · 查看 \(selectedCount) 项 ›"
 
-            Button {
-                model.openScanResults()
-            } label: {
-                Text(pillText)
+            HStack(spacing: Theme.spacing4) {
+                Text("\(prefix) \(amount)")
                     .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.textSecondary)
                     .monospacedDigit()
-                    .padding(.horizontal, Theme.spacing12)
-                    .padding(.vertical, Theme.spacing4)
-                    .background(Theme.accentSubtle)
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule().strokeBorder(
-                            Theme.accent.opacity(Theme.bannerBorderOpacity),
-                            lineWidth: Theme.hairlineWidth
-                        )
-                    )
-                    .contentShape(Capsule())
+
+                Button("查看结果") {
+                    model.openScanResults()
+                }
+                .buttonStyle(TextButtonStyle())
+                .help("查看上次扫描结果，只读不删文件")
+                .accessibilityLabel("查看上次扫描结果，共 \(selectedCount) 项")
             }
-            .buttonStyle(.plain)
-            .help("查看上次扫描结果，只读不删文件")
             .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: Self.pillRevealScale)))
         } else if scanPhase == .scanning {
             Text("扫描中…")

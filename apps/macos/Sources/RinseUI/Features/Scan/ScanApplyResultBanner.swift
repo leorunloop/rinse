@@ -99,9 +99,7 @@ struct ScanApplyResultBanner: View {
             Button("撤销") {
                 onRollback()
             }
-            .buttonStyle(.plain)
-            .font(Theme.fontCaption)
-            .foregroundStyle(Theme.accent)
+            .buttonStyle(TextButtonStyle())
             .disabled(isBusy)
             .help(isBusy ? "正在处理，请稍候" : "按清理日志逆序把文件放回原路径")
 
@@ -114,10 +112,8 @@ struct ScanApplyResultBanner: View {
             onDismiss()
         } label: {
             Image(systemName: "xmark")
-                .font(Theme.fontInlineIcon)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IconButtonStyle())
         .help("收起结果条")
         .accessibilityLabel("收起结果条")
     }
@@ -256,15 +252,9 @@ struct ScanApplyResultBanner: View {
                 Button {
                     isShowingProblems = true
                 } label: {
-                    HStack(spacing: Theme.spacing4) {
-                        Text(problemTitle)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
-                    }
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textSecondary)
+                    Text(problemTitle)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TextButtonStyle())
                 .disabled(isBusy)
                 .help("查看每项的完整原因")
             }
@@ -273,7 +263,7 @@ struct ScanApplyResultBanner: View {
                 Button("撤销本次清理") {
                     onRollback()
                 }
-                .buttonStyle(PrimaryButtonStyle())
+                .buttonStyle(TextButtonStyle())
                 .disabled(isBusy)
                 .help(isBusy ? "正在处理，请稍候" : "按清理日志逆序把文件放回原路径")
             }
@@ -281,19 +271,19 @@ struct ScanApplyResultBanner: View {
             Button("打开废纸篓") {
                 onOpenTrash()
             }
-            .buttonStyle(CapsuleSecondaryButtonStyle())
+            .buttonStyle(SecondaryButtonStyle())
             .disabled(isBusy)
 
             closeButton
         }
     }
 
-    /// 「查看 N 项未移出 / 未恢复」。
+    /// 查看未移出 / 未恢复的问题项。
     private var problemTitle: String {
         if rollback != nil {
-            return "查看 \(problemRows.count) 项未恢复"
+            return "查看未恢复项"
         }
-        return "查看 \(problemRows.count) 项未移出"
+        return "查看未移出项"
     }
 
     private var problemRows: [ApplyProblemRow] {

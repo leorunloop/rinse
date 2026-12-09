@@ -126,19 +126,11 @@ struct ScanSummaryHero: View {
         HStack(spacing: Theme.spacing8) {
             cleanButton
 
-            Button(action: onRescan) {
-                HStack(spacing: Theme.spacing6) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(Theme.fontInlineIcon)
-
-                    Text("重新扫描")
-                        .font(Theme.fontCaption)
-                }
-            }
-            .buttonStyle(CapsuleSecondaryButtonStyle())
-            .disabled(isCleaning)
-            .help("重新扫描 (⌘R)")
-            .accessibilityLabel("重新扫描")
+            Button("重新扫描", action: onRescan)
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(isCleaning)
+                .help("重新扫描 (⌘R)")
+                .accessibilityLabel("重新扫描")
         }
     }
 
@@ -149,17 +141,11 @@ struct ScanSummaryHero: View {
                     ProgressView()
                         .controlSize(.small)
                         .tint(Theme.onAccent)
-                } else {
-                    Image(systemName: "trash")
-                        .font(Theme.fontInlineIcon)
                 }
-
                 Text(cleanTitle)
-                    .font(Theme.fontAction)
-                    .monospacedDigit()
             }
         }
-        .buttonStyle(PrimaryButtonStyle(isCapsule: true, hasGlow: true))
+        .buttonStyle(PrimaryButtonStyle())
         .disabled(pendingCount == 0 || isCleaning)
         .help(cleanHelp)
         .accessibilityLabel(cleanTitle)
@@ -169,15 +155,10 @@ struct ScanSummaryHero: View {
     private var cleanTitle: String {
         if isCleaning { return "清理中…" }
         guard pendingCount > 0 else { return "一键清理" }
-        let scopeName = selectedCategory?.title
-        let size = DisplayFormat.byteCount(pendingBytes)
-
-        // 选了具体分类：说清是哪个分类。
-        if let scopeName {
-            return "清理\(scopeName) · \(size)"
+        if let scopeName = selectedCategory?.title {
+            return "清理\(scopeName)"
         }
-        // 「全部」之下，看默认勾选有没有被动过。
-        return isDefaultSelection ? "一键清理 · \(size)" : "清理已选 · \(size)"
+        return isDefaultSelection ? "一键清理" : "清理已选"
     }
 
     private var cleanHelp: String {
