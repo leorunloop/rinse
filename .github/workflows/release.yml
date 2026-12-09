@@ -1,0 +1,109 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # 手动触发只构建并上传 artifact（不打 tag 就不会创建 Release），用来验证发布链路。
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  APP: apps/macos/build/Rinse.app
+
+jobs:
+  build:
+    name: build / package / publish
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Resolve tag and arch
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+              apps/macos/Resources/Info.plist)"
+            tag="v${version}"
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "arch=$(uname -m)" >> "$GITHUB_OUTPUT"
+
+      - name: Build app
+        run: scripts/build-macos-app.sh
+
+      - name: Stamp version and re-sign
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          version="${TAG#v}"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${version}" \
+            "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER}" \
+            "$APP/Contents/Info.plist"
+          codesign --force --sign - "$APP"
+
+      - name: Verify bundle
+        run: |
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          lipo -archs "$APP/Contents/MacOS/Rinse"
+          /usr/bin/plutil -lint "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+            "$APP/Contents/Info.plist"
+          # ad-hoc 签名没有 Team ID，spctl 会拒绝；这里只记录，不当作失败。
+          spctl --assess --type execute --verbose=2 "$APP" || true
+
+      - name: Package zip
+        id: package
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          ARCH: ${{ steps.meta.outputs.arch }}
+        run: |
+          name="Rinse-${TAG}-macos-${ARCH}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$name"
+          shasum --algorithm 256 "$name" > checksums.txt
+          cat checksums.txt
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rinse-${{ steps.meta.outputs.tag }}-macos-${{ steps.meta.outputs.arch }}
+          path: |
+            ${{ steps.package.outputs.name }}
+            checksums.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Compose release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          ARCH: ${{ steps.meta.outputs.arch }}
+        run: |
+          sed -e "s/__TAG__/${TAG}/g" -e "s/__ARCH__/${ARCH}/g" \
+            .github/release-notes.md > release-notes.md
+          cat release-notes.md
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          gh release create "${TAG}" \
+            "${{ steps.package.outputs.name }}" checksums.txt \
+            --title "Rinse ${TAG}" \
+            --notes-file release-notes.md
