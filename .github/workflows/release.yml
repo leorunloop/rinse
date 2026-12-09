@@ -2,7 +2,9 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    # 仓库沿用纯数字 tag（0.1.0、0.1.5…），也有人习惯写 v 前缀；两种都认，
+    # 否则打 tag 之后 Release 会静默不触发。
+    tags: ["v*", "[0-9]*"]
   # 手动触发只构建并上传 artifact（不打 tag 就不会创建 Release），用来验证发布链路。
   workflow_dispatch:
 
@@ -31,15 +33,19 @@ jobs:
       - name: Resolve tag and arch
         id: meta
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             tag="${GITHUB_REF_NAME}"
+            is_tag=true
           else
+            # 手动触发：用 Info.plist 的版本号拼一个名义 tag，只用来命名产物，不创建 Release。
             version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
               apps/macos/Resources/Info.plist)"
             tag="v${version}"
+            is_tag=false
           fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "arch=$(uname -m)" >> "$GITHUB_OUTPUT"
+          echo "is_tag=${is_tag}" >> "$GITHUB_OUTPUT"
 
       - name: Build app
         run: scripts/build-macos-app.sh
@@ -88,7 +94,7 @@ jobs:
           retention-days: 14
 
       - name: Compose release notes
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.meta.outputs.is_tag == 'true'
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           ARCH: ${{ steps.meta.outputs.arch }}
@@ -98,7 +104,7 @@ jobs:
           cat release-notes.md
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.meta.outputs.is_tag == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
