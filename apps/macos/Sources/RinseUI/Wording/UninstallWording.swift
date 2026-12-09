@@ -91,15 +91,8 @@ extension AppSource {
     }
 }
 
-/// 卸载页路径写法：与 Finder/PearCleaner 一致的面包屑形式。
+/// 卸载页路径写法：自然斜杠，并把 `$HOME` 缩写成 `~`（同时避免在截图里露出用户名）。
 enum UninstallPathFormat {
-    static func breadcrumb(_ path: String) -> String {
-        let components = (path as NSString).pathComponents
-            .filter { $0 != "/" && $0 != "private" }
-        return components.isEmpty ? path : components.joined(separator: " > ")
-    }
-
-    /// 孤立残留条目使用自然斜杠，并把 `$HOME` 缩写成 `~`。
     static func homePath(_ path: String) -> String {
         (path as NSString).abbreviatingWithTildeInPath
     }

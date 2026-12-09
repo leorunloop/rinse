@@ -168,7 +168,7 @@ private struct UninstallItemRow: View {
                             .help("需要管理员权限")
                     }
                 }
-                Text(UninstallPathFormat.breadcrumb(item.path))
+                Text(UninstallPathFormat.homePath(item.path))
                     .font(Theme.fontMicro)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
                     .lineLimit(1)
