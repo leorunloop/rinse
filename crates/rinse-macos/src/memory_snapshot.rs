@@ -31,22 +31,35 @@ const BASELINE_MAX_AGE: Duration = Duration::from_secs(30);
 pub struct MemoryDiskIoBaseline {
     /// 上次采样时刻。
     at: Option<Instant>,
-    /// `pid -> (启动时刻, 累计读, 累计写)`；启动时刻用于识别 PID 复用。
-    per_pid: HashMap<i32, (u64, u64, u64)>,
+    /// `pid -> (启动时刻, 累计读, 累计写, 累计 CPU tick)`；启动时刻用于识别 PID 复用。
+    per_pid: HashMap<i32, (u64, u64, u64, u64)>,
 }
 
 impl MemoryDiskIoBaseline {
-    /// 用当前样本刷新基线，并给出每个 PID 是否处于高 I/O 活跃。
-    fn evaluate(&mut self, now: Instant, raw: &[RawProcess]) -> HashMap<i32, bool> {
+    /// 用当前样本刷新基线，并给出每个 PID 的高 I/O 活跃与 CPU 占比。
+    ///
+    /// 窗口语义与 `ProcessSampler` 完全一致：首次采样只建基线；间隔 < 500 ms 时
+    /// 保留旧基线、本次返回空结果；间隔超过 30 秒视为基线过期，只重建不计算。
+    fn evaluate(
+        &mut self,
+        now: Instant,
+        raw: &[RawProcess],
+    ) -> (HashMap<i32, bool>, HashMap<i32, f64>) {
         let mut active: HashMap<i32, bool> = HashMap::new();
-        let previous_at = self.at.filter(|at| {
-            let elapsed = now.saturating_duration_since(*at);
-            elapsed >= MIN_IO_WINDOW && elapsed <= BASELINE_MAX_AGE
-        });
-        if let Some(before) = previous_at {
-            let elapsed = now.saturating_duration_since(before).as_secs_f64();
+        let mut cpu: HashMap<i32, f64> = HashMap::new();
+        let Some(previous_at) = self.at else {
+            self.rebuild(now, raw);
+            return (active, cpu);
+        };
+        let elapsed = now.saturating_duration_since(previous_at);
+        if elapsed < MIN_IO_WINDOW {
+            // 太快的一帧算不出可信速率：不覆写基线，等下一帧用更长的窗口。
+            return (active, cpu);
+        }
+        if elapsed <= BASELINE_MAX_AGE {
+            let seconds = elapsed.as_secs_f64();
             for process in raw {
-                let Some((started, read, written)) = self.per_pid.get(&process.pid) else {
+                let Some((started, read, written, ticks)) = self.per_pid.get(&process.pid) else {
                     continue;
                 };
                 if *started != process.started_unix {
@@ -56,16 +69,28 @@ impl MemoryDiskIoBaseline {
                     .disk_read_bytes
                     .saturating_sub(*read)
                     .saturating_add(process.disk_written_bytes.saturating_sub(*written));
-                let bytes_per_second = delta as f64 / elapsed;
                 active.insert(
                     process.pid,
-                    bytes_per_second >= DISK_IO_ACTIVE_BYTES_PER_SECOND as f64,
+                    delta as f64 / seconds >= DISK_IO_ACTIVE_BYTES_PER_SECOND as f64,
                 );
+                if process.total_cpu_ticks >= *ticks
+                    && let Some(pct) = crate::processes::ticks_to_machine_percent(
+                        process.total_cpu_ticks - *ticks,
+                        elapsed.as_nanos(),
+                        crate::cpu::logical_cores().max(1),
+                        crate::processes::mach_timebase(),
+                    )
+                {
+                    cpu.insert(process.pid, pct.clamp(0.0, 100.0));
+                }
             }
-        } else {
-            // 没有可信基线：保守填 false，绝不猜测「刚刚很忙」。
-            self.at = Some(now);
         }
+        self.rebuild(now, raw);
+        (active, cpu)
+    }
+
+    /// 用当前样本重建基线。
+    fn rebuild(&mut self, now: Instant, raw: &[RawProcess]) {
         self.per_pid = raw
             .iter()
             .map(|process| {
@@ -75,12 +100,12 @@ impl MemoryDiskIoBaseline {
                         process.started_unix,
                         process.disk_read_bytes,
                         process.disk_written_bytes,
+                        process.total_cpu_ticks,
                     ),
                 )
             })
             .collect();
         self.at = Some(now);
-        active
     }
 }
 
@@ -108,19 +133,32 @@ pub fn collect_memory_groups(
     trend: Option<&MemoryTrendTracker>,
 ) -> Result<Vec<MemoryProcessGroup>, PlatformError> {
     let raw = collect_raw_processes();
-    let mut baseline = DISK_IO
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let disk_active = baseline
-        .get_or_insert_with(MemoryDiskIoBaseline::default)
-        .evaluate(Instant::now(), &raw);
-    drop(baseline);
+    Ok(collect_memory_groups_from_raw(&raw, trend))
+}
+
+/// 用**已经采好**的全量进程读数生成分组。
+///
+/// 这是为了避免 1 Hz 采样器为了 10 秒一帧的趋势再枚举一遍全量进程：`ProcessSampler`
+/// 已经把 `RawProcess` 交出来，这里直接消费。I/O 与 CPU 基线仍在函数内更新一次。
+#[must_use]
+pub fn collect_memory_groups_from_raw(
+    raw: &[RawProcess],
+    trend: Option<&MemoryTrendTracker>,
+) -> Vec<MemoryProcessGroup> {
+    let (disk_active, cpu_by_pid) = {
+        let mut baseline = DISK_IO
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        baseline
+            .get_or_insert_with(MemoryDiskIoBaseline::default)
+            .evaluate(Instant::now(), raw)
+    };
 
     let self_bundle_id = self_bundle_id();
-    let samples = to_samples(&raw, &disk_active);
+    let samples = to_samples(raw, &disk_active, &cpu_by_pid);
     let mut groups = aggregate_process_groups(&samples, current_pid(), self_bundle_id.as_deref());
     attach_growth(&mut groups, trend);
-    Ok(groups)
+    groups
 }
 
 /// 当前进程 PID（换算失败时返回 0，等价于「不排除任何进程」）。
@@ -135,7 +173,11 @@ fn self_bundle_id() -> Option<String> {
 }
 
 /// 把 `libproc` 读数补上 `.app` 归属，转成 core 的样本结构。
-fn to_samples(raw: &[RawProcess], disk_active: &HashMap<i32, bool>) -> Vec<RawProcessSample> {
+fn to_samples(
+    raw: &[RawProcess],
+    disk_active: &HashMap<i32, bool>,
+    cpu_by_pid: &HashMap<i32, f64>,
+) -> Vec<RawProcessSample> {
     // 先解析出每个进程所属的 `.app`，再按包去重读 `Info.plist`：
     // 同一应用的十几个进程只读一次 plist。
     let apps: Vec<Option<PathBuf>> = raw
@@ -175,7 +217,7 @@ fn to_samples(raw: &[RawProcess], disk_active: &HashMap<i32, bool>) -> Vec<RawPr
                 bundle_name: bundle.map(|info| info.name.clone()),
                 footprint_bytes: process.memory_bytes,
                 footprint_exact: process.footprint_exact,
-                cpu_percent: None,
+                cpu_percent: cpu_by_pid.get(&process.pid).copied(),
                 disk_io_active: disk_active.get(&process.pid).copied().unwrap_or(false),
             }
         })
@@ -216,9 +258,67 @@ mod tests {
     fn baseline_needs_two_samples_before_flagging_io() {
         let mut baseline = MemoryDiskIoBaseline::default();
         let now = Instant::now();
-        let first = baseline.evaluate(now, &[]);
+        let (first, first_cpu) = baseline.evaluate(now, &[]);
         assert!(first.is_empty(), "没有基线时不得猜测活跃");
-        let second = baseline.evaluate(now + Duration::from_secs(1), &[]);
+        assert!(first_cpu.is_empty());
+        let (second, second_cpu) = baseline.evaluate(now + Duration::from_secs(1), &[]);
         assert!(second.is_empty());
+        assert!(second_cpu.is_empty());
+    }
+
+    #[test]
+    fn short_window_keeps_the_old_baseline() {
+        let mut baseline = MemoryDiskIoBaseline::default();
+        let start = Instant::now();
+        let mut initial = process(1, 0, 0);
+        initial.disk_read_bytes = 0;
+        let _ = baseline.evaluate(start, std::slice::from_ref(&initial));
+
+        // 100 ms 后的一帧远短于 500 ms：必须保留原基线，而不是把它改写成「刚读过 100 MB」。
+        let mut too_soon = process(1, 0, 0);
+        too_soon.disk_read_bytes = 100 * 1024 * 1024;
+        let (active, cpu) = baseline.evaluate(start + Duration::from_millis(100), &[too_soon]);
+        assert!(active.is_empty(), "短窗口不得给出活跃判定");
+        assert!(cpu.is_empty());
+
+        // 1 秒后累计只读了 10 MB：以原基线算刚好 10 MB/s，若短窗口覆写过就会得出负速率。
+        let mut later = process(1, 0, 0);
+        later.disk_read_bytes = 10 * 1024 * 1024;
+        let (active, _) = baseline.evaluate(start + Duration::from_secs(1), &[later]);
+        assert_eq!(active.get(&1), Some(&true), "短窗口不得污染基线");
+    }
+
+    #[test]
+    fn cpu_percent_is_computed_from_the_same_baseline() {
+        let mut baseline = MemoryDiskIoBaseline::default();
+        let start = Instant::now();
+        let mut before = process(7, 0, 0);
+        before.total_cpu_ticks = 1_000;
+        let (_, cpu) = baseline.evaluate(start, &[before]);
+        assert!(cpu.is_empty(), "首帧没有差值，不能编造 CPU 占用");
+
+        let mut after = process(7, 0, 0);
+        after.total_cpu_ticks = 1_000 + 24_000_000;
+        let (_, cpu) = baseline.evaluate(start + Duration::from_secs(1), &[after]);
+        let percent = cpu.get(&7).copied().expect("第二帧应算出 CPU 占用");
+        assert!((0.0..=100.0).contains(&percent), "CPU 百分比必须夹在 0–100");
+    }
+
+    /// 造一个最小进程样本，用于基线测试。
+    fn process(pid: i32, read_bytes: u64, cpu_ticks: u64) -> RawProcess {
+        RawProcess {
+            pid,
+            ppid: 1,
+            uid: 501,
+            start_key: (1_000, 0),
+            name: "demo".to_owned(),
+            total_cpu_ticks: cpu_ticks,
+            memory_bytes: 1,
+            footprint_exact: true,
+            disk_read_bytes: read_bytes,
+            disk_written_bytes: 0,
+            executable_path: None,
+            started_unix: 1_000,
+        }
     }
 }

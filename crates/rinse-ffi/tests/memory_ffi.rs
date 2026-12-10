@@ -66,20 +66,21 @@ fn current_process_is_protected_and_never_recommended() {
         "受保护必须给出原因"
     );
 
-    let protected: Vec<&str> = groups
-        .iter()
-        .filter(|group| group["protected"] == true)
-        .filter_map(|group| group["id"].as_str())
-        .collect();
     let recommended: Vec<&str> = report["advice"]["recommended_group_ids"]
         .as_array()
         .expect("数组")
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    assert!(!recommended.is_empty() || protected.len() == groups.len());
+    // 干净 CI Runner 可能没有任何 ≥200 MB 的 .app，因此不能断言推荐非空；
+    // 只校验每一条推荐都真实存在、是 .app 且未受保护。
     for id in &recommended {
-        assert!(!protected.contains(id), "受保护分组不得出现在推荐里：{id}");
+        let group = groups
+            .iter()
+            .find(|group| group["id"].as_str() == Some(id))
+            .unwrap_or_else(|| panic!("推荐的分组必须存在：{id}"));
+        assert_eq!(group["kind"], "app_bundle", "只推荐 .app 分组：{id}");
+        assert_eq!(group["protected"], false, "推荐里不得出现受保护分组：{id}");
     }
 }
 

@@ -1,6 +1,8 @@
 //! 内存释放规则层的确定性测试：压力档位、候选筛选与安全护栏。
 
-use rinse_ai::drain::{HeuristicDrainPolicy, MemoryDrainPolicy, POLICY_NAME};
+use rinse_ai::drain::{
+    HIGH_CPU_ACTIVE_PERCENT, HeuristicDrainPolicy, MemoryDrainPolicy, POLICY_NAME,
+};
 use rinse_core::memory_drain::{
     DrainUserIntent, MemoryDiagnosisSnapshot, MemoryProcessGroup, ProcessGroupKind,
 };
@@ -179,4 +181,35 @@ fn recommendation_is_capped_and_sorted_by_footprint() {
         HeuristicDrainPolicy.advise(&snapshot(memory(PressureLevel::Normal, 2), groups), None);
     assert_eq!(advice.recommended_group_ids.len(), 6, "最多推荐 6 个");
     assert_eq!(advice.recommended_group_ids[0], "app:com.example.8");
+}
+
+#[test]
+fn standalone_processes_are_never_recommended() {
+    let mut gopls = app("proc:gopls", "gopls", 800);
+    gopls.kind = ProcessGroupKind::StandaloneProcess;
+    gopls.bundle_id = None;
+    gopls.bundle_path = None;
+    let groups = vec![gopls, app("app:com.example.a", "A", 900)];
+    let advice =
+        HeuristicDrainPolicy.advise(&snapshot(memory(PressureLevel::Warning, 4), groups), None);
+    assert_eq!(
+        advice.recommended_group_ids,
+        vec!["app:com.example.a".to_owned()],
+        "独立 CLI / LSP 不能被当作后台应用推荐"
+    );
+}
+
+#[test]
+fn high_cpu_apps_are_never_recommended() {
+    let mut busy = app("app:com.example.busy", "Busy", 1500);
+    busy.cpu_percent = 12.5;
+    assert!(busy.cpu_percent >= HIGH_CPU_ACTIVE_PERCENT);
+    let groups = vec![busy, app("app:com.example.idle", "Idle", 700)];
+    let advice =
+        HeuristicDrainPolicy.advise(&snapshot(memory(PressureLevel::Warning, 4), groups), None);
+    assert_eq!(
+        advice.recommended_group_ids,
+        vec!["app:com.example.idle".to_owned()],
+        "高 CPU 活跃应用不得进入推荐"
+    );
 }

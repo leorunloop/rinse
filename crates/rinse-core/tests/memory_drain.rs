@@ -54,19 +54,16 @@ fn app_bundle_merges_processes_and_marks_big_helpers() {
     assert_eq!(group.footprint_bytes, 1840 * MB);
     assert_eq!(group.process_count, 4);
     assert_eq!(group.pids, vec![4120, 4128, 4135, 4140]);
-    // 足迹最大的进程（Helper Renderer）成为主进程，其余按足迹降序进 children。
-    assert_eq!(group.primary_pid, 4128);
+    // 主程序仍是 primary_pid；足迹更大的 Helper 必须留在 children 首位并标记可重置。
+    assert_eq!(group.primary_pid, 4120, "主程序不能被膨胀 Helper 顶掉");
     assert_eq!(group.children.len(), 3);
-    assert_eq!(group.children[0].name, "Demo");
+    assert_eq!(group.children[0].name, "Demo Helper (Renderer)");
     assert!(
-        !group.children[0].resettable_subprocess,
-        "主程序本身不是可重置的子进程"
-    );
-    assert_eq!(group.children[1].name, "Demo Helper");
-    assert!(
-        group.children[1].resettable_subprocess,
+        group.children[0].resettable_subprocess,
         "≥256 MB 的 Helper 应可重置"
     );
+    assert_eq!(group.children[1].name, "Demo Helper");
+    assert!(group.children[1].resettable_subprocess);
     assert!(
         !group.children[2].resettable_subprocess,
         "小于 256 MB 的子进程不标记可重置"
@@ -297,4 +294,14 @@ fn tracker_throttles_and_caps_frames() {
         rinse_core::memory_drain::TREND_CAPACITY
     );
     assert!(!tracker.should_record(0), "时间倒退不得再次记录");
+}
+
+#[test]
+fn group_cpu_percent_is_clamped() {
+    let mut first = app_sample(4120, "Demo", 600, "com.example.demo");
+    first.cpu_percent = Some(80.0);
+    let mut second = app_sample(4128, "Demo Helper", 100, "com.example.demo");
+    second.cpu_percent = Some(70.0);
+    let groups = aggregate_process_groups(&[first, second], 9999, None);
+    assert_eq!(groups[0].cpu_percent, 100.0, "组内合计不得越过 100%");
 }

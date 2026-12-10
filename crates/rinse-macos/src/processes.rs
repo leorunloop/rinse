@@ -100,31 +100,43 @@ unsafe extern "C" {
 
 /// 一次 `libproc` 采样到的原始进程读数（未归组）。
 #[derive(Debug, Clone)]
-pub(crate) struct RawProcess {
-    pub(crate) pid: i32,
-    pub(crate) ppid: i32,
-    pub(crate) uid: u32,
-    pub(crate) start_key: (u64, u64),
-    pub(crate) name: String,
-    pub(crate) total_cpu_ticks: u64,
+pub struct RawProcess {
+    /// 进程号。
+    pub pid: i32,
+    /// 父进程号。
+    pub ppid: i32,
+    /// 属主 UID。
+    pub uid: u32,
+    /// 进程启动时刻 `(秒, 微秒)`，用于识别 PID 复用。
+    pub start_key: (u64, u64),
+    /// 进程名（可执行文件名优先）。
+    pub name: String,
+    /// 累计 CPU tick（用户 + 系统）。
+    pub total_cpu_ticks: u64,
     /// 物理内存足迹；读不到 `rusage` 时降级为 RSS。
-    pub(crate) memory_bytes: u64,
+    /// 物理内存足迹；读不到 `rusage` 时降级为 RSS。
+    pub memory_bytes: u64,
     /// 足迹是否来自 `ri_phys_footprint`。
-    pub(crate) footprint_exact: bool,
+    /// 足迹是否来自 `ri_phys_footprint`。
+    pub footprint_exact: bool,
     /// 累计读盘字节（用于判断是否正在高 I/O 活跃）。
-    pub(crate) disk_read_bytes: u64,
+    /// 累计读盘字节（用于判断是否正在高 I/O 活跃）。
+    pub disk_read_bytes: u64,
     /// 累计写盘字节。
-    pub(crate) disk_written_bytes: u64,
-    pub(crate) executable_path: Option<PathBuf>,
+    /// 累计写盘字节。
+    pub disk_written_bytes: u64,
+    /// 可执行文件路径。
+    pub executable_path: Option<PathBuf>,
     /// 进程启动时刻（Unix 秒），用于识别 PID 复用。
-    pub(crate) started_unix: u64,
+    /// 进程启动时刻（Unix 秒），用于识别 PID 复用。
+    pub started_unix: u64,
 }
 
 type StartKey = (u64, u64);
 type ProcessBaseline = (Instant, HashMap<i32, (StartKey, u64)>);
 
 /// 读取本机 `mach_absolute_time` tick 到纳秒的换算分子/分母（Apple Silicon 为 `125/3`）。
-fn mach_timebase() -> (u64, u64) {
+pub(crate) fn mach_timebase() -> (u64, u64) {
     static TIMEBASE: OnceLock<(u64, u64)> = OnceLock::new();
     *TIMEBASE.get_or_init(|| {
         let mut info = MachTimebaseInfoRaw { numer: 1, denom: 1 };
@@ -138,7 +150,7 @@ fn mach_timebase() -> (u64, u64) {
 }
 
 /// 把进程累计 Mach tick 增量折算成相对整机总容量的 CPU 百分比（0–100）。
-fn ticks_to_machine_percent(
+pub(crate) fn ticks_to_machine_percent(
     delta_ticks: u64,
     elapsed_ns: u128,
     cores: u32,
@@ -175,6 +187,14 @@ impl ProcessSampler {
 
     /// 采集并返回 `(top_cpu_processes, top_memory_processes)`。
     pub fn sample(&mut self) -> (Vec<ProcessEntry>, Vec<ProcessEntry>) {
+        let (top_cpu, top_memory, _) = self.sample_with_raw();
+        (top_cpu, top_memory)
+    }
+
+    /// 同 [`Self::sample`]，但把本帧的全量进程读数一并交出。
+    ///
+    /// 给内存趋势用：10 秒一帧的分组可以直接消费这份快照，不必再枚举一遍全量进程。
+    pub fn sample_with_raw(&mut self) -> (Vec<ProcessEntry>, Vec<ProcessEntry>, Vec<RawProcess>) {
         let now = Instant::now();
         let raw = collect_raw_processes();
         let mut cpu_by_pid: HashMap<i32, f64> = HashMap::new();
@@ -256,7 +276,7 @@ impl ProcessSampler {
             Vec::new()
         };
 
-        (top_cpu, mem_entries)
+        (top_cpu, mem_entries, raw)
     }
 }
 

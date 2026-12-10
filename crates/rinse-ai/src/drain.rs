@@ -18,6 +18,8 @@ pub const POLICY_NAME: &str = "heuristic";
 const MIN_RECOMMEND_BYTES: u64 = 200 * 1024 * 1024;
 /// 一次最多推荐多少个组：再多用户也不会逐条读完。
 const MAX_RECOMMENDED: usize = 6;
+/// 高 CPU 活跃阈值：正在编译 / 导出 / 跑模型的应用不该被推荐退出。
+pub const HIGH_CPU_ACTIVE_PERCENT: f64 = 5.0;
 
 /// 释放策略：给定诊断快照（与可选意图）给出建议。
 pub trait MemoryDrainPolicy {
@@ -66,7 +68,8 @@ fn recommendable(
         .filter(|group| {
             !group.protected
                 && !group.disk_io_active
-                && group.kind != ProcessGroupKind::SystemProtected
+                && group.kind == ProcessGroupKind::AppBundle
+                && group.cpu_percent < HIGH_CPU_ACTIVE_PERCENT
                 && group.footprint_bytes >= MIN_RECOMMEND_BYTES
         })
         .filter(|group| {

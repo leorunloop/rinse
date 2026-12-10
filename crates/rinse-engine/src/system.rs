@@ -148,15 +148,15 @@ impl LiveSampler {
             self.prev_disk_io = Some((cur_disk_io, now));
         }
 
-        let (top_cpu, top_memory) = self.processes.sample();
+        let (top_cpu, top_memory, raw) = self.processes.sample_with_raw();
         report.top_cpu_processes = top_cpu;
         report.top_memory_processes = top_memory;
 
-        // 趋势每 10 秒记一帧：1 Hz 循环里九成的采样直接跳过，几乎不加开销。
+        // 趋势每 10 秒记一帧：九成的 1 Hz 采样直接跳过；命中时直接消费本帧的进程读数，
+        // 不再重新枚举一遍全量进程。趋势帧本身不需要 growth（还没有下一帧可比）。
         let now_unix = unix_now();
-        if self.trend.should_record(now_unix)
-            && let Ok(groups) = rinse_macos::collect_memory_groups(Some(&self.trend))
-        {
+        if self.trend.should_record(now_unix) {
+            let groups = rinse_macos::collect_memory_groups_from_raw(&raw, None);
             self.trend.record(now_unix, &groups);
         }
         Ok(LiveSample { report, cpu_error })
@@ -169,7 +169,9 @@ impl LiveSampler {
     }
 
     /// 基于当前趋势生成内存释放报告（会先补一帧最新快照，保证数字是新读的）。
-    pub fn memory_drain_snapshot(&mut self) -> Result<MemoryDrainSnapshotReport, EngineError> {
+    ///
+    /// 只读，因此不需要 `&mut self`。
+    pub fn memory_drain_snapshot(&self) -> Result<MemoryDrainSnapshotReport, EngineError> {
         crate::memory::memory_drain_snapshot(Some(&self.trend))
     }
 }

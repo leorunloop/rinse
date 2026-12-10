@@ -176,25 +176,77 @@ impl Bucket {
         self.samples.push(sample.clone());
     }
 
-    fn finish(self) -> MemoryProcessGroup {
-        let mut ordered = self.samples;
+    /// 选主进程。
+    ///
+    /// `.app` 分组必须选「真实应用主进程」：Helper / Renderer 的足迹常常比主程序大，
+    /// 若按足迹取最大，主程序会被挤进 `children`，甚至被误当成可重置子进程。优先级：
+    /// 主可执行文件路径 → 根进程 → 名字无子进程标记 → PID 升序。
+    /// 非 `.app` 分组按根进程 → 足迹降序 → PID 升序。
+    fn primary_pid(&self, ordered: &[RawProcessSample], pids: &[i32]) -> i32 {
+        let Some(first) = ordered.first() else {
+            return 0;
+        };
+        let mut winner = first;
+        for candidate in ordered.iter().skip(1) {
+            if self.is_better_primary(candidate, winner, pids) {
+                winner = candidate;
+            }
+        }
+        winner.pid
+    }
+
+    fn is_better_primary(
+        &self,
+        candidate: &RawProcessSample,
+        current: &RawProcessSample,
+        pids: &[i32],
+    ) -> bool {
+        let key = |sample: &RawProcessSample| -> (u8, u8, u8, std::cmp::Reverse<u64>, i32) {
+            let main_rank = if self.kind == ProcessGroupKind::AppBundle
+                && is_main_executable(sample, self.bundle_path.as_deref())
+            {
+                0
+            } else {
+                1
+            };
+            let root_rank = if pids.contains(&sample.ppid) { 1 } else { 0 };
+            let helper_rank = if has_child_marker(&sample.name) { 1 } else { 0 };
+            (
+                main_rank,
+                root_rank,
+                helper_rank,
+                std::cmp::Reverse(sample.footprint_bytes),
+                sample.pid,
+            )
+        };
+        key(candidate) < key(current)
+    }
+
+    fn finish(mut self) -> MemoryProcessGroup {
+        let mut ordered = std::mem::take(&mut self.samples);
         ordered.sort_by(|a, b| {
             b.footprint_bytes
                 .cmp(&a.footprint_bytes)
                 .then_with(|| a.pid.cmp(&b.pid))
         });
-        let primary_pid = ordered.first().map_or(0, |sample| sample.pid);
+        let mut pids: Vec<i32> = ordered.iter().map(|sample| sample.pid).collect();
+        pids.sort_unstable();
+        let primary_pid = self.primary_pid(&ordered, &pids);
         let footprint_bytes = ordered.iter().fold(0_u64, |sum, sample| {
             sum.saturating_add(sample.footprint_bytes)
         });
         let footprint_exact = ordered.iter().all(|sample| sample.footprint_exact);
-        let cpu_percent = ordered.iter().filter_map(|sample| sample.cpu_percent).sum();
-        let disk_io_active = ordered.iter().any(|sample| sample.disk_io_active);
-        let mut pids: Vec<i32> = ordered.iter().map(|sample| sample.pid).collect();
-        pids.sort_unstable();
-        let children = ordered
+        let cpu_total = ordered
             .iter()
-            .skip(1)
+            .filter_map(|sample| sample.cpu_percent)
+            .sum::<f64>()
+            .clamp(0.0, 100.0);
+        // `sum::<f64>()` 在没有任何 CPU 读数时可能是 -0.0；JSON 里写成 0.0 更干净。
+        let cpu_percent = if cpu_total == 0.0 { 0.0 } else { cpu_total };
+        let disk_io_active = ordered.iter().any(|sample| sample.disk_io_active);
+        let mut children: Vec<ProcessChildEntry> = ordered
+            .iter()
+            .filter(|sample| sample.pid != primary_pid)
             .map(|sample| ProcessChildEntry {
                 pid: sample.pid,
                 name: sample.name.clone(),
@@ -202,6 +254,11 @@ impl Bucket {
                 resettable_subprocess: is_resettable_child(sample),
             })
             .collect();
+        children.sort_by(|a, b| {
+            b.footprint_bytes
+                .cmp(&a.footprint_bytes)
+                .then_with(|| a.pid.cmp(&b.pid))
+        });
         MemoryProcessGroup {
             id: self.id,
             kind: self.kind,
@@ -221,6 +278,39 @@ impl Bucket {
             children,
         }
     }
+}
+
+/// 可执行文件是否就是 `.app` 的主程序：直接在 `Contents/MacOS/` 下，且不在子组件目录里。
+fn is_main_executable(sample: &RawProcessSample, bundle_path: Option<&str>) -> bool {
+    let Some(bundle_path) = bundle_path else {
+        return false;
+    };
+    let Some(path) = sample.executable_path.as_deref() else {
+        return false;
+    };
+    let prefix = format!("{}/Contents/MacOS/", bundle_path.trim_end_matches('/'));
+    let Some(rest) = path.strip_prefix(&prefix) else {
+        return false;
+    };
+    if rest.contains('/') {
+        return false;
+    }
+    const COMPONENT_DIRS: [&str; 5] = [
+        "/Frameworks/",
+        "/Helpers/",
+        "/XPCServices/",
+        "/PlugIns/",
+        "/Library/",
+    ];
+    !COMPONENT_DIRS.iter().any(|dir| path.contains(dir))
+}
+
+/// 名字里带这些词的多半是 Helper / Renderer，而不是应用主程序。
+fn has_child_marker(name: &str) -> bool {
+    let lowered = name.to_ascii_lowercase();
+    ["helper", "renderer", "gpu", "plugin", "xpc"]
+        .iter()
+        .any(|marker| lowered.contains(marker))
 }
 
 /// 首个样本决定这个桶的 ID、形态与展示名。

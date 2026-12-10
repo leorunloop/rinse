@@ -56,7 +56,8 @@ pub use error::PlatformError;
 pub use fast_walk::FastWalker;
 pub use journal::FileJournalStore;
 pub use memory_snapshot::{
-    MemoryDiskIoBaseline, collect_memory_groups, memory_snapshot, memory_snapshot_with,
+    MemoryDiskIoBaseline, collect_memory_groups, collect_memory_groups_from_raw, memory_snapshot,
+    memory_snapshot_with,
 };
 pub use network::network_totals;
 pub use paths::home;
