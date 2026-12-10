@@ -33,6 +33,8 @@ final class FakeEngine: RinseEngine {
             .failure(FakeEngineFailure("未配置卸载回滚结果"))
         var recordPrivilegedRollbackResult: Result<UninstallRollbackReport, FakeEngineFailure> =
             .failure(FakeEngineFailure("未配置提权回滚结果"))
+        var memoryDrainResult: Result<MemoryDrainSnapshotReport, FakeEngineFailure> =
+            .failure(FakeEngineFailure("未配置内存诊断快照"))
         var uninstallScanRequests: [(String, String)] = []
         var orphanScanHomes: [String] = []
         var uninstallApplyRequests: [UninstallApplyRequest] = []
@@ -106,6 +108,10 @@ final class FakeEngine: RinseEngine {
         _ result: Result<UninstallRollbackReport, FakeEngineFailure>
     ) {
         state.withLock { $0.recordPrivilegedRollbackResult = result }
+    }
+
+    func setMemoryDrainResult(_ result: Result<MemoryDrainSnapshotReport, FakeEngineFailure>) {
+        state.withLock { $0.memoryDrainResult = result }
     }
 
     /// 之后的扫描停在半路，直到调用 ``releaseHeldScan()``。
@@ -251,5 +257,9 @@ final class FakeEngine: RinseEngine {
             state.uninstallEvents.append("recordPrivilegedRollback")
             return state.recordPrivilegedRollbackResult
         }.get()
+    }
+
+    func memoryDrainSnapshot() async throws -> MemoryDrainSnapshotReport {
+        try state.withLock { $0.memoryDrainResult }.get()
     }
 }

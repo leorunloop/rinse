@@ -148,6 +148,17 @@ package struct RustEngine: RinseEngine {
         }
     }
 
+    /// 读取内存诊断快照（ABI 5）。
+    package func memoryDrainSnapshot() async throws -> MemoryDrainSnapshotReport {
+        try await Self.run(on: .global(qos: .userInitiated)) {
+            try Self.take(
+                rinse_memory_drain_snapshot_json(),
+                as: MemoryDrainSnapshotReport.self,
+                from: "rinse_memory_drain_snapshot_json"
+            )
+        }
+    }
+
     /// 在 `queue` 上执行一段阻塞的调用，把结果交回 Swift 并发。
     ///
     /// 这些 C 函数会阻塞线程（扫描可达数十秒），所以交给 GCD，不占用 Swift 并发的协作线程池。

@@ -104,6 +104,8 @@ package final class AppModel {
     private let engine: any RinseEngine
     /// 卸载页状态机；只通过独立协议消费系统动作，不直接触碰 AppKit。
     package let uninstall: UninstallModel
+    /// 内存释放浮层状态机；与 1 Hz 采样完全隔离。
+    package let memoryDrain: MemoryDrainModel
     /// 内核接口对不上时的说明；对得上为 `nil`。对不上就不再调用内核的任何入口。
     private let engineIncompatibility: String?
 
@@ -123,7 +125,8 @@ package final class AppModel {
 
     package init(
         engine: any RinseEngine,
-        uninstallSystem: any UninstallSystemService = NoopUninstallSystemService()
+        uninstallSystem: any UninstallSystemService = NoopUninstallSystemService(),
+        memoryDrainSystem: any MemoryDrainSystemService = NoopMemoryDrainSystemService()
     ) {
         self.engine = engine
         uninstall = UninstallModel(
@@ -131,6 +134,7 @@ package final class AppModel {
             system: uninstallSystem,
             home: { [engine] in try await engine.status().home }
         )
+        memoryDrain = MemoryDrainModel(engine: engine, system: memoryDrainSystem)
         do {
             try engine.checkCompatibility()
             engineIncompatibility = nil
@@ -143,6 +147,9 @@ package final class AppModel {
             guard let self else { return }
             await self.refreshStatus()
             await self.uninstall.reloadInstalledApps()
+        }
+        memoryDrain.onCompleted = { [weak self] in
+            await self?.refreshStatus()
         }
     }
 

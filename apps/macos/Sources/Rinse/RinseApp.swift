@@ -26,7 +26,8 @@ struct RinseApp: App {
     @AppStorage(CompletionChime.preferenceKey) private var isCompletionChimeEnabled = true
     @State private var model = AppModel(
         engine: RustEngine(),
-        uninstallSystem: MacUninstallSystemService()
+        uninstallSystem: MacUninstallSystemService(),
+        memoryDrainSystem: MacMemoryDrainSystemService()
     )
 
     var body: some Scene {

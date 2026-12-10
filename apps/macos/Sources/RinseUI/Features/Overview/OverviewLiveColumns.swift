@@ -27,7 +27,7 @@ struct OverviewLiveColumns: View {
 }
 
 enum LiveTelemetryMetrics {
-    static let headerHeight: CGFloat = 18
+    static let headerHeight: CGFloat = Theme.buttonHeight
     static let valueHeight: CGFloat = 32
     static let barHeight: CGFloat = 10
     static let swapBarHeight: CGFloat = 6
@@ -180,6 +180,7 @@ private struct MemoryLiveColumn: View {
     @ObserveInjection private var inject
 
     let model: AppModel
+    @State private var isShowingDrain = false
 
     var body: some View {
         let memory = model.memory
@@ -199,6 +200,10 @@ private struct MemoryLiveColumn: View {
                 if let memory {
                     pressureBadge(memory.pressure)
                 }
+                Button("释放") { isShowingDrain = true }
+                    .buttonStyle(TextButtonStyle())
+                    .disabled(model.engineIncompatibilityMessage != nil)
+                    .accessibilityLabel("释放内存")
             }
             .frame(height: LiveTelemetryMetrics.headerHeight)
 
@@ -238,6 +243,9 @@ private struct MemoryLiveColumn: View {
             Spacer(minLength: 0)
 
             SwapCompactRow(memory: memory)
+        }
+        .sheet(isPresented: $isShowingDrain) {
+            MemoryDrainSheet(model: model.memoryDrain, isPresented: $isShowingDrain)
         }
         .enableInjection()
     }

@@ -66,4 +66,7 @@ package protocol RinseEngine: Sendable {
     func recordUninstallPrivilegedRollback(
         _ request: RecordPrivilegedRollbackRequest
     ) async throws -> UninstallRollbackReport
+
+    /// 读取一份内存诊断快照（ABI 5）：系统内存、进程分组与规则层建议。
+    func memoryDrainSnapshot() async throws -> MemoryDrainSnapshotReport
 }
