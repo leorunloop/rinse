@@ -201,7 +201,7 @@ private struct MemoryLiveColumn: View {
                     pressureBadge(memory.pressure)
                 }
                 Button("释放") { isShowingDrain = true }
-                    .buttonStyle(TextButtonStyle())
+                    .buttonStyle(TextButtonStyle(tint: releaseTint(memory?.pressure)))
                     .disabled(model.engineIncompatibilityMessage != nil)
                     .accessibilityLabel("释放内存")
             }
@@ -285,6 +285,14 @@ private struct MemoryLiveColumn: View {
                 .monospacedDigit()
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func releaseTint(_ pressure: PressureLevel?) -> Color? {
+        switch pressure {
+        case .warning: Theme.caution
+        case .critical: Theme.danger
+        case .normal, .unknown, .none: nil
+        }
     }
 
     private func pressureBadge(_ pressure: PressureLevel) -> some View {

@@ -39,7 +39,7 @@ struct MemoryDrainRows: View {
                             ? "取消" : "全选"
                     ) {
                         if model.selectedGroupIDs.isSuperset(of: model.recommendedGroups.map(\.id)) {
-                            model.clearSelection()
+                            model.deselectAllRecommended()
                         } else {
                             model.selectAllRecommended()
                         }
@@ -105,11 +105,8 @@ struct MemoryDrainRows: View {
             if isShowingProtected {
                 ForEach(model.protectedGroups) { group in
                     HStack(alignment: .center, spacing: Theme.spacing8) {
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: group.bundlePath ?? ""))
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: Self.iconSize, height: Self.iconSize)
-                            .accessibilityHidden(true)
+                        MemoryDrainIcon(icon: MemoryDrainIconCache.icon(for: group.bundlePath), size: Self.iconSize)
+                            .foregroundStyle(Theme.textTertiary(for: contrast))
                         VStack(alignment: .leading, spacing: Theme.spacing2) {
                             Text(group.name)
                                 .font(Theme.fontBodyMedium)
@@ -152,11 +149,8 @@ private struct MemoryDrainGroupRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel(checked ? "取消勾选 \(group.name)" : "勾选 \(group.name)")
 
-            Image(nsImage: NSWorkspace.shared.icon(forFile: group.bundlePath ?? ""))
-                .resizable()
-                .scaledToFit()
-                .frame(width: Self.iconSize, height: Self.iconSize)
-                .accessibilityHidden(true)
+            MemoryDrainIcon(icon: MemoryDrainIconCache.icon(for: group.bundlePath), size: Self.iconSize)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
 
             VStack(alignment: .leading, spacing: Theme.spacing2) {
                 HStack(spacing: Theme.spacing6) {
@@ -193,6 +187,41 @@ private struct MemoryDrainGroupRow: View {
         }
         .padding(.horizontal, Theme.spacing12)
         .padding(.vertical, Theme.spacing8)
-        .background(Theme.surfaceSubtle, in: RoundedRectangle(cornerRadius: Theme.spacing8, style: .continuous))
+        .background(Theme.surfaceSubtle, in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+    }
+}
+
+/// 应用图标：按路径缓存，空路径直接回退到 SF Symbol。
+@MainActor
+private enum MemoryDrainIconCache {
+    private static var cache: [String: NSImage] = [:]
+
+    static func icon(for path: String?) -> NSImage? {
+        guard let path, !path.isEmpty else { return nil }
+        if let cached = cache[path] { return cached }
+        let image = NSWorkspace.shared.icon(forFile: path)
+        cache[path] = image
+        return image
+    }
+}
+
+/// 有真实图标时显示图标，否则显示中性的齿轮占位。
+private struct MemoryDrainIcon: View {
+    let icon: NSImage?
+    let size: CGFloat
+
+    var body: some View {
+        if let icon {
+            Image(nsImage: icon)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "gearshape")
+                .font(Theme.fontTitle)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
     }
 }

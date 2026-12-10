@@ -133,6 +133,9 @@ struct SecondaryButtonStyle: ButtonStyle {
 
 /// 三级弱操作：纯文字、无底色、无描边、无阴影，与主次按钮保持同一 32pt 中线。
 struct TextButtonStyle: ButtonStyle {
+    /// 可选的强调色；用于压力偏高时的轻量提醒。
+    var tint: Color?
+
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -142,9 +145,10 @@ struct TextButtonStyle: ButtonStyle {
         configuration.label
             .font(Theme.fontCaption)
             .foregroundStyle(
-                (isHovered && isEnabled) || contrast == .increased
-                    ? Theme.textPrimary
-                    : Theme.textSecondary
+                tint
+                    ?? ((isHovered && isEnabled) || contrast == .increased
+                        ? Theme.textPrimary
+                        : Theme.textSecondary)
             )
             .padding(.horizontal, Theme.spacing8)
             .frame(minHeight: Theme.buttonHeight, maxHeight: Theme.buttonHeight)

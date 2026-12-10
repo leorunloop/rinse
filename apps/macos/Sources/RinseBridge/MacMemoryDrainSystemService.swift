@@ -34,7 +34,7 @@ package struct MacMemoryDrainSystemService: MemoryDrainSystemService {
         timeout: Duration,
         pollInterval: Duration
     ) async -> [DrainExitOutcome] {
-        var pending: [DrainQuitTarget] = []
+        var pending: [(DrainQuitTarget, NSRunningApplication)] = []
         var outcomes: [DrainExitOutcome] = []
         let apps = NSWorkspace.shared.runningApplications
 
@@ -52,29 +52,41 @@ package struct MacMemoryDrainSystemService: MemoryDrainSystemService {
                 outcomes.append(outcome(target, status: .failed("应用拒绝退出或无权操作")))
                 continue
             }
-            pending.append(target)
+            pending.append((target, app))
         }
 
         let deadline = ContinuousClock.now + timeout
         while !pending.isEmpty, ContinuousClock.now < deadline {
             try? await Task.sleep(for: pollInterval)
             let running = NSWorkspace.shared.runningApplications
-            var stillPending: [DrainQuitTarget] = []
-            for target in pending {
-                if locate(pid: target.primaryPID, bundleID: target.bundleID, in: running)?
-                    .isTerminated == true
-                {
+            var stillPending: [(DrainQuitTarget, NSRunningApplication)] = []
+            for (target, app) in pending {
+                let stillPresent =
+                    locate(
+                        pid: target.primaryPID,
+                        bundleID: target.bundleID,
+                        in: running
+                    ) != nil
+                if Self.hasExited(appTerminated: app.isTerminated, stillPresent: stillPresent) {
                     outcomes.append(outcome(target, status: .exited))
                 } else {
-                    stillPending.append(target)
+                    stillPending.append((target, app))
                 }
             }
             pending = stillPending
         }
-        for target in pending {
+        for (target, _) in pending {
             outcomes.append(outcome(target, status: .waitingForSave))
         }
         return outcomes
+    }
+
+    /// 判定一个目标是否已经退出：`isTerminated` 为真，或已从运行列表消失。
+    ///
+    /// 单独抽成纯函数，避免轮询里把「对象还在但已终止」和「对象已消失」两种退出路径
+    /// 写成两个容易漏掉的分支。
+    package static func hasExited(appTerminated: Bool, stillPresent: Bool) -> Bool {
+        appTerminated || !stillPresent
     }
 
     @MainActor

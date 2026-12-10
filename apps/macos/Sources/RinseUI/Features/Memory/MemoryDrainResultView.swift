@@ -65,10 +65,10 @@ struct MemoryDrainResultView: View {
         let before = DisplayFormat.byteCount(result.before.usedBytes)
         let after = DisplayFormat.byteCount(result.after.usedBytes)
         if result.freedUsedBytes > 0 {
-            return "已用内存 \(before) → \(after)（释放 \(DisplayFormat.byteCount(result.freedUsedBytes)))"
+            return "已用内存 \(before) → \(after)（释放 \(DisplayFormat.byteCount(result.freedUsedBytes))）"
         }
         if result.usedDeltaBytes < 0 {
-            return "已用内存 \(before) → \(after)（波动 +\(DisplayFormat.byteCount(UInt64(-result.usedDeltaBytes))))"
+            return "已用内存 \(before) → \(after)（波动 +\(DisplayFormat.byteCount(UInt64(-result.usedDeltaBytes)))）"
         }
         return "已用内存 \(before) → \(after)（基本持平）"
     }
@@ -77,10 +77,10 @@ struct MemoryDrainResultView: View {
         let before = DisplayFormat.byteCount(result.before.compressedBytes)
         let after = DisplayFormat.byteCount(result.after.compressedBytes)
         if result.compressedDeltaBytes > 0 {
-            return "压缩内存 \(before) → \(after)（减少 \(DisplayFormat.byteCount(UInt64(result.compressedDeltaBytes))))"
+            return "压缩内存 \(before) → \(after)（减少 \(DisplayFormat.byteCount(UInt64(result.compressedDeltaBytes)))）"
         }
         if result.compressedDeltaBytes < 0 {
-            return "压缩内存 \(before) → \(after)（增加 \(DisplayFormat.byteCount(UInt64(-result.compressedDeltaBytes))))"
+            return "压缩内存 \(before) → \(after)（增加 \(DisplayFormat.byteCount(UInt64(-result.compressedDeltaBytes)))）"
         }
         return "压缩内存 \(before) → \(after)（基本持平）"
     }
@@ -113,7 +113,8 @@ struct MemoryDrainResultView: View {
                 }
                 .padding(.horizontal, Theme.spacing12)
                 .padding(.vertical, Theme.spacing8)
-                .background(Theme.surfaceSubtle, in: RoundedRectangle(cornerRadius: Theme.spacing8, style: .continuous))
+                .background(
+                    Theme.surfaceSubtle, in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
             }
         }
     }

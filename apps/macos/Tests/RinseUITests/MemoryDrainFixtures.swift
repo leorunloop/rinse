@@ -135,7 +135,7 @@ enum MemoryDrainFixtures {
             isRegularApp: true,
             isActiveFrontmost: false,
             isHidden: false,
-            hasVisibleWindow: false
+            hasVisibleWindow: true
         ),
         500: RunningAppOccupancy(
             pid: 500,
@@ -143,7 +143,7 @@ enum MemoryDrainFixtures {
             isRegularApp: true,
             isActiveFrontmost: false,
             isHidden: false,
-            hasVisibleWindow: false
+            hasVisibleWindow: true
         ),
     ]
 }

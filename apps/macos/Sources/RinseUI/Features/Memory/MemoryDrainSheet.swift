@@ -10,7 +10,6 @@ struct MemoryDrainSheet: View {
     private enum Metrics {
         static let width: CGFloat = 580
         static let maxHeight: CGFloat = 560
-        static let contentSpacing: CGFloat = 16
     }
 
     var body: some View {
@@ -25,8 +24,9 @@ struct MemoryDrainSheet: View {
         }
         .frame(width: Metrics.width, height: Metrics.maxHeight)
         .background(Theme.surface)
+        .interactiveDismissDisabled(model.phase == .draining)
         .task {
-            if model.phase == .idle {
+            if model.phase != .draining {
                 await model.load()
             }
         }

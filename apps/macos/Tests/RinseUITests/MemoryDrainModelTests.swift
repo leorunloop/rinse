@@ -59,6 +59,28 @@ import Testing
         #expect(model.selectedFootprintBytes == 500 * MemoryDrainFixtures.mb)
     }
 
+    @Test func deselectingRecommendedKeepsManualSelections() async {
+        let model = await makeReadyModel()
+        model.selectAllRecommended()
+        guard let optional = model.optionalGroups.first(where: { $0.name == "Windowed" }) else {
+            Issue.record("夹具里应有 Windowed")
+            return
+        }
+        model.toggleSelection(optional)
+        model.deselectAllRecommended()
+        #expect(model.selectedGroupIDs == Set([optional.id]))
+        #expect(model.selectedGroups.map(\.name) == ["Windowed"])
+    }
+
+    @Test func highCPUAndHighIOTakePriorityOverVisibleWindow() async {
+        let model = await makeReadyModel()
+        let reasons = Dictionary(
+            uniqueKeysWithValues: model.optionalGroups.map { ($0.name, model.optionalReason(for: $0)) }
+        )
+        #expect(reasons["CPUBusy"] == "高占用活跃中")
+        #expect(reasons["IOBusy"] == "磁盘 I/O 活跃中")
+    }
+
     @Test func executeDrainClosesTheLoopAndReportsHonestFreedBytes() async {
         let model = await makeReadyModel()
         model.selectAllRecommended()

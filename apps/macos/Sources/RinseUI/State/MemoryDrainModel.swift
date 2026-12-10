@@ -108,9 +108,9 @@ package final class MemoryDrainModel {
     /// 使用中的 `.app`：有窗口、前台、高 CPU 或高 I/O，默认不勾。
     package var optionalGroups: [MemoryProcessGroup] {
         guard let snapshot else { return [] }
+        let recommendedIDs = Set(recommendedGroups.map(\.id))
         return snapshot.groups.filter { group in
-            group.kind == .appBundle && !group.protected
-                && !recommendedGroups.contains(where: { $0.id == group.id })
+            group.kind == .appBundle && !group.protected && !recommendedIDs.contains(group.id)
         }
     }
 
@@ -150,6 +150,11 @@ package final class MemoryDrainModel {
         selectedGroupIDs.formUnion(recommendedGroups.map(\.id))
     }
 
+    /// 只取消推荐组的勾选，保留用户手动勾选的使用中应用。
+    package func deselectAllRecommended() {
+        selectedGroupIDs.subtract(recommendedGroups.map(\.id))
+    }
+
     /// 取消当前全部勾选。
     package func clearSelection() {
         selectedGroupIDs.removeAll()
@@ -159,9 +164,9 @@ package final class MemoryDrainModel {
     package func optionalReason(for group: MemoryProcessGroup) -> String {
         guard let state = occupancyState(for: group) else { return "后台驻留" }
         if state.isActiveFrontmost { return "当前前台" }
-        if state.hasVisibleWindow { return "有打开窗口" }
         if group.cpuPercent >= Self.highCPUPercent { return "高占用活跃中" }
         if group.diskIoActive { return "磁盘 I/O 活跃中" }
+        if state.hasVisibleWindow { return "有打开窗口" }
         if !state.isRegularApp { return "非桌面应用" }
         return "手动可选"
     }
