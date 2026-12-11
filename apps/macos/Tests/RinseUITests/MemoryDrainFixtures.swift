@@ -8,6 +8,7 @@ enum MemoryDrainFixtures {
         total: UInt64 = 32_000 * mb,
         app: UInt64 = 8_000 * mb,
         compressed: UInt64 = 4_000 * mb,
+        fileCache: UInt64 = 3_000 * mb,
         pressure: PressureLevel = .normal
     ) -> MemoryStat {
         MemoryStat(
@@ -15,7 +16,7 @@ enum MemoryDrainFixtures {
             appBytes: app,
             wiredBytes: 2_000 * mb,
             compressedBytes: compressed,
-            fileCacheBytes: 3_000 * mb,
+            fileCacheBytes: fileCache,
             swapTotalBytes: 0,
             swapUsedBytes: 0,
             pressure: pressure
@@ -30,7 +31,8 @@ enum MemoryDrainFixtures {
         kind: ProcessGroupKind = .appBundle,
         cpu: Double = 0,
         diskIo: Bool = false,
-        protected: Bool = false
+        protected: Bool = false,
+        children: [ProcessChildEntry] = []
     ) -> MemoryProcessGroup {
         MemoryProcessGroup(
             id: id,
@@ -48,7 +50,21 @@ enum MemoryDrainFixtures {
             protected: protected,
             protectedReason: protected ? "系统关键进程，不可退出" : nil,
             growth: nil,
-            children: []
+            children: children
+        )
+    }
+
+    static func child(
+        pid: Int32,
+        name: String,
+        footprintMB: UInt64,
+        resettable: Bool = true
+    ) -> ProcessChildEntry {
+        ProcessChildEntry(
+            pid: pid,
+            name: name,
+            footprintBytes: footprintMB * mb,
+            resettableSubprocess: resettable
         )
     }
 
@@ -82,7 +98,16 @@ enum MemoryDrainFixtures {
     }
 
     static let standardGroups: [MemoryProcessGroup] = [
-        group(id: "app:recommended", name: "Recommended", pid: 100, footprintMB: 500),
+        group(
+            id: "app:recommended",
+            name: "Recommended",
+            pid: 100,
+            footprintMB: 500,
+            children: [
+                child(pid: 101, name: "Renderer", footprintMB: 250),
+                child(pid: 102, name: "CacheWorker", footprintMB: 50, resettable: false),
+            ]
+        ),
         group(id: "app:window", name: "Windowed", pid: 200, footprintMB: 400),
         group(id: "app:front", name: "Frontmost", pid: 300, footprintMB: 350),
         group(id: "app:cpu", name: "CPUBusy", pid: 400, footprintMB: 300, cpu: 12),
@@ -93,13 +118,21 @@ enum MemoryDrainFixtures {
             pid: 178,
             footprintMB: 900,
             kind: .systemProtected,
-            protected: true
+            protected: true,
+            children: [child(pid: 179, name: "ProtectedHelper", footprintMB: 700)]
         ),
         group(
             id: "proc:gopls",
             name: "gopls",
             pid: 700,
             footprintMB: 800,
+            kind: .standaloneProcess
+        ),
+        group(
+            id: "proc:small",
+            name: "Small",
+            pid: 800,
+            footprintMB: 100,
             kind: .standaloneProcess
         ),
     ]

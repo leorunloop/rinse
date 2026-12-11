@@ -10,6 +10,8 @@ package struct MemoryDrainResult: Equatable, Sendable {
     package let after: MemoryStat
     /// 逐条退出结果。
     package let outcomes: [DrainExitOutcome]
+    /// 可选的系统缓存回收结果；未勾选时为 `nil`。
+    package let cacheReclaimStatus: SystemCacheReclaimStatus?
 
     /// 真实已用内存变化：正数表示下降，负数表示反涨。
     package var usedDeltaBytes: Int64 {
@@ -26,11 +28,22 @@ package struct MemoryDrainResult: Equatable, Sendable {
         usedDeltaBytes > 0 ? UInt64(usedDeltaBytes) : 0
     }
 
+    /// 文件缓存变化：正数表示回收，负数表示回升。
+    package var fileCacheDeltaBytes: Int64 {
+        Int64(clamping: before.fileCacheBytes) - Int64(clamping: after.fileCacheBytes)
+    }
+
     /// 创建结果。
-    package init(before: MemoryStat, after: MemoryStat, outcomes: [DrainExitOutcome]) {
+    package init(
+        before: MemoryStat,
+        after: MemoryStat,
+        outcomes: [DrainExitOutcome],
+        cacheReclaimStatus: SystemCacheReclaimStatus? = nil
+    ) {
         self.before = before
         self.after = after
         self.outcomes = outcomes
+        self.cacheReclaimStatus = cacheReclaimStatus
     }
 }
 
@@ -60,6 +73,12 @@ package final class MemoryDrainModel {
     package private(set) var occupancy: [Int32: RunningAppOccupancy] = [:]
     /// 当前勾选的分组 ID。
     package private(set) var selectedGroupIDs: Set<String> = []
+    /// 正在重置的子进程 PID；`nil` 表示空闲。
+    package private(set) var resettingPID: Int32?
+    /// 子进程重置后的轻量状态提示。
+    package private(set) var resetNotice: String?
+    /// 是否同时回收系统可丢弃缓存；默认不勾。
+    package var includeSystemCacheReclaim = false
     /// 当前阶段。
     package private(set) var phase: Phase = .idle
     /// 执行完成后的回调；由 `AppModel` 接到系统读数刷新。
@@ -69,6 +88,8 @@ package final class MemoryDrainModel {
     private let system: any MemoryDrainSystemService
     /// 最小可推荐足迹：100 MB。
     private static let minRecommendedBytes: UInt64 = 100 * 1024 * 1024
+    /// 独立后台服务进入「膨胀子进程」清单的最小足迹：256 MB。
+    private static let minStandaloneResetBytes: UInt64 = 256 * 1024 * 1024
     /// 推荐时的 CPU 上限。
     private static let highCPUPercent = 5.0
 
@@ -85,6 +106,8 @@ package final class MemoryDrainModel {
             snapshot = report
             occupancy = system.probeRunningApps()
             selectedGroupIDs = []
+            includeSystemCacheReclaim = false
+            resetNotice = nil
             phase = .ready
         } catch {
             phase = .failed(error.localizedDescription)
@@ -102,6 +125,40 @@ package final class MemoryDrainModel {
             else { return false }
             return state.isRegularApp && !state.isActiveFrontmost
                 && (!state.hasVisibleWindow || state.isHidden)
+        }
+    }
+
+    /// 与推荐列表口径一致的顶部诊断摘要。
+    package var diagnosticHeadline: String? {
+        guard let snapshot else { return nil }
+        let memory = snapshot.memory
+        let recommendedCount = recommendedGroups.count
+        let recommendedBytes = recommendedGroups.reduce(UInt64(0)) {
+            $0.saturatingAdd($1.footprintBytes)
+        }
+        let usedPercent = DisplayFormat.percent(memory.usedPercent)
+        let total = DisplayFormat.byteCount(recommendedBytes)
+        let compressed = DisplayFormat.byteCount(memory.compressedBytes)
+        let pressure = memory.pressure.label
+
+        if recommendedGroups.isEmpty {
+            return
+                "当前已用 \(usedPercent)（内存压力\(pressure)），没有可安全释放的无窗口后台应用；压缩内存 \(compressed) 由系统管理。"
+        }
+
+        switch memory.pressure {
+        case .critical:
+            return
+                "内存压力\(pressure)：已用 \(usedPercent)，\(recommendedCount) 个无窗口后台应用合计 \(total)。建议先退出它们，再用「活动监视器」排查异常占用。"
+        case .warning:
+            return
+                "内存压力\(pressure)：已用 \(usedPercent)，\(recommendedCount) 个无窗口后台应用合计 \(total)，温和退出即可回收大部分。"
+        case .normal:
+            return
+                "当前已用 \(usedPercent)（内存压力正常），\(recommendedCount) 个无窗口后台应用合计 \(total)；现在释放只是腾出余量，并非必须。"
+        case .unknown:
+            return
+                "未读到内核内存压力等级（已用 \(usedPercent)）。\(recommendedCount) 个无窗口后台应用合计 \(total)，可作为保守的释放参考。"
         }
     }
 
@@ -123,6 +180,67 @@ package final class MemoryDrainModel {
     package var selectedGroups: [MemoryProcessGroup] {
         guard let snapshot else { return [] }
         return snapshot.groups.filter { selectedGroupIDs.contains($0.id) && !$0.protected }
+    }
+
+    /// 可单独重置的膨胀子进程与独立后台服务。
+    package var resettableSubprocesses: [SubprocessResetTarget] {
+        guard let snapshot else { return [] }
+        var byPID: [Int32: SubprocessResetTarget] = [:]
+
+        for group in snapshot.groups where !group.protected {
+            if group.kind == .appBundle {
+                for child in group.children where child.resettableSubprocess {
+                    byPID[child.pid] = SubprocessResetTarget(
+                        id: "pid:\(child.pid)",
+                        pid: child.pid,
+                        name: child.name,
+                        parentName: group.name,
+                        footprintBytes: child.footprintBytes
+                    )
+                }
+            } else if group.kind == .standaloneProcess,
+                group.footprintBytes >= Self.minStandaloneResetBytes
+            {
+                let childrenBytes = group.children.reduce(UInt64(0)) {
+                    $0.saturatingAdd($1.footprintBytes)
+                }
+                let primaryBytes =
+                    group.footprintBytes >= childrenBytes
+                    ? group.footprintBytes - childrenBytes
+                    : group.footprintBytes
+                if primaryBytes >= Self.minStandaloneResetBytes {
+                    byPID[group.primaryPID] = SubprocessResetTarget(
+                        id: "pid:\(group.primaryPID)",
+                        pid: group.primaryPID,
+                        name: group.name,
+                        parentName: nil,
+                        footprintBytes: primaryBytes
+                    )
+                }
+                for child in group.children
+                where child.footprintBytes >= Self.minStandaloneResetBytes {
+                    byPID[child.pid] = SubprocessResetTarget(
+                        id: "pid:\(child.pid)",
+                        pid: child.pid,
+                        name: child.name,
+                        parentName: nil,
+                        footprintBytes: child.footprintBytes
+                    )
+                }
+            }
+        }
+        return byPID.values.sorted { lhs, rhs in
+            if lhs.footprintBytes != rhs.footprintBytes {
+                return lhs.footprintBytes > rhs.footprintBytes
+            }
+            return lhs.pid < rhs.pid
+        }
+    }
+
+    /// 当前是否可以执行释放：退出应用与系统缓存至少勾选一项。
+    package var canExecuteDrain: Bool {
+        phase == .ready && resettingPID == nil
+            && (!selectedGroups.isEmpty || includeSystemCacheReclaim)
     }
 
     /// 勾选分组的总足迹。
@@ -160,6 +278,11 @@ package final class MemoryDrainModel {
         selectedGroupIDs.removeAll()
     }
 
+    /// 关闭子进程重置后的状态提示。
+    package func dismissResetNotice() {
+        resetNotice = nil
+    }
+
     /// 可选组的原因标签：优先说明为什么不是推荐。
     package func optionalReason(for group: MemoryProcessGroup) -> String {
         guard let state = occupancyState(for: group) else { return "后台驻留" }
@@ -180,7 +303,7 @@ package final class MemoryDrainModel {
 
     /// 温和退出当前勾选的应用，并在 500 ms 后重新采集内存。
     package func executeDrain() async {
-        guard phase == .ready, let snapshot, !selectedGroups.isEmpty else { return }
+        guard canExecuteDrain, let snapshot else { return }
         let before = snapshot.memory
         phase = .draining
         let targets = selectedGroups.map { group in
@@ -192,16 +315,58 @@ package final class MemoryDrainModel {
                 footprintBytes: group.footprintBytes
             )
         }
-        let outcomes = await system.gentlyTerminateApps(targets, timeout: .seconds(4))
-        try? await Task.sleep(for: .milliseconds(500))
+        let outcomes =
+            targets.isEmpty
+            ? [] : await system.gentlyTerminateApps(targets, timeout: .seconds(4))
+        let cacheStatus =
+            includeSystemCacheReclaim ? await system.reclaimSystemCaches() : nil
+        let shouldWait = !(targets.isEmpty && cacheStatus == .cancelled)
+        if shouldWait {
+            try? await Task.sleep(for: .milliseconds(500))
+        }
         do {
             let after = try await engine.status()
-            let result = MemoryDrainResult(before: before, after: after.memory, outcomes: outcomes)
+            let result = MemoryDrainResult(
+                before: before,
+                after: after.memory,
+                outcomes: outcomes,
+                cacheReclaimStatus: cacheStatus
+            )
             phase = .completed(result)
-            CompletionChime.playIfEnabled()
+            if !targets.isEmpty || cacheStatus == .succeeded {
+                CompletionChime.playIfEnabled()
+            }
             await onCompleted?()
         } catch {
             phase = .failed(error.localizedDescription)
+        }
+    }
+
+    /// 重置一个无 UI 子进程；成功后原位静默刷新，不打断当前勾选。
+    package func resetSubprocess(_ target: SubprocessResetTarget) async {
+        guard phase == .ready, resettingPID == nil else { return }
+        resettingPID = target.pid
+        resetNotice = nil
+        defer { resettingPID = nil }
+        let status = await system.resetSubprocess(pid: target.pid)
+
+        switch status {
+        case .terminated, .alreadyExited:
+            try? await Task.sleep(for: .milliseconds(500))
+            guard phase == .ready else { return }
+            do {
+                let report = try await engine.memoryDrainSnapshot()
+                snapshot = report
+                occupancy = system.probeRunningApps()
+                selectedGroupIDs.formIntersection(Set(report.groups.map(\.id)))
+                resetNotice = "已重置 \(target.name)，内存读数已刷新。"
+                await onCompleted?()
+            } catch {
+                resetNotice =
+                    "已重置 \(target.name)，但刷新快照失败：\(error.localizedDescription)"
+            }
+        case .failed(let reason):
+            resetNotice = "重置 \(target.name) 失败：\(reason)"
         }
     }
 

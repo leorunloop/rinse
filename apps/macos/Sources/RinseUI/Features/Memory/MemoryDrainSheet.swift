@@ -17,6 +17,10 @@ struct MemoryDrainSheet: View {
             header
             Divider().overlay(Theme.borderSubtle)
             content
+            if model.phase == .ready {
+                Divider().overlay(Theme.borderSubtle)
+                systemCacheRow
+            }
             if showsFooter {
                 Divider().overlay(Theme.borderSubtle)
                 footer
@@ -24,7 +28,7 @@ struct MemoryDrainSheet: View {
         }
         .frame(width: Metrics.width, height: Metrics.maxHeight)
         .background(Theme.surface)
-        .interactiveDismissDisabled(model.phase == .draining)
+        .interactiveDismissDisabled(model.phase == .draining || model.resettingPID != nil)
         .task {
             if model.phase != .draining {
                 await model.load()
@@ -55,7 +59,10 @@ struct MemoryDrainSheet: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(IconButtonStyle())
-                .disabled(model.phase == .loading || model.phase == .draining)
+                .disabled(
+                    model.phase == .loading || model.phase == .draining
+                        || model.resettingPID != nil
+                )
                 .accessibilityLabel("重新读取内存快照")
             }
 
@@ -68,7 +75,7 @@ struct MemoryDrainSheet: View {
                 .monospacedDigit()
             }
 
-            if let headline = model.snapshot?.advice.headline {
+            if let headline = model.diagnosticHeadline {
                 Text(headline)
                     .font(Theme.fontMicro)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
@@ -107,12 +114,14 @@ struct MemoryDrainSheet: View {
         case .draining:
             VStack(spacing: Theme.spacing12) {
                 ProgressView()
-                Text("正在温和退出所选应用…")
+                Text(drainingMessage)
                     .font(Theme.fontCaption)
                     .foregroundStyle(Theme.textSecondary)
-                Text("遇到未保存文档的应用会在 4 秒后跳过，绝不强杀。")
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                if !model.selectedGroups.isEmpty {
+                    Text("遇到未保存文档的应用会在 4 秒后跳过，绝不强杀。")
+                        .font(Theme.fontMicro)
+                        .foregroundStyle(Theme.textTertiary(for: contrast))
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(Theme.spacing24)
@@ -128,31 +137,97 @@ struct MemoryDrainSheet: View {
         }
     }
 
+    private var systemCacheRow: some View {
+        Button {
+            model.includeSystemCacheReclaim.toggle()
+        } label: {
+            HStack(alignment: .top, spacing: Theme.spacing8) {
+                Image(
+                    systemName: model.includeSystemCacheReclaim
+                        ? "checkmark.square.fill" : "square"
+                )
+                .font(Theme.fontCardIcon)
+                .foregroundStyle(
+                    model.includeSystemCacheReclaim
+                        ? Theme.accent : Theme.textTertiary(for: contrast)
+                )
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.spacing2) {
+                    Text(
+                        "同时回收系统可丢弃缓存（当前文件缓存 \(DisplayFormat.byteCount(fileCacheBytes))）"
+                    )
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textPrimary)
+                    Text("需一次管理员授权；不降低已用内存百分比，清理后短时间读盘可能稍慢。")
+                        .font(Theme.fontMicro)
+                        .foregroundStyle(Theme.textTertiary(for: contrast))
+                }
+                Spacer(minLength: Theme.spacing8)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.resettingPID != nil)
+        .accessibilityLabel("同时回收系统可丢弃缓存")
+        .accessibilityValue(model.includeSystemCacheReclaim ? "已勾选" : "未勾选")
+        .padding(.horizontal, Theme.spacing20)
+        .padding(.vertical, Theme.spacing8)
+        .background(Theme.surfaceSubtle)
+    }
+
     private var footer: some View {
         HStack(spacing: Theme.spacing12) {
-            Text(
-                "已选 \(model.selectedGroups.count) 项 · 预计释放约 \(DisplayFormat.byteCount(model.selectedFootprintBytes))"
-            )
-            .font(Theme.fontCaption)
-            .foregroundStyle(Theme.textSecondary)
-            .monospacedDigit()
+            Text(footerSummary)
+                .font(Theme.fontCaption)
+                .foregroundStyle(Theme.textSecondary)
+                .monospacedDigit()
             Spacer()
             Button("取消") { isPresented = false }
                 .buttonStyle(SecondaryButtonStyle())
-                .disabled(model.phase == .draining)
-            Button(
-                model.selectedGroups.isEmpty
-                    ? "温和退出"
-                    : "温和退出 · \(DisplayFormat.byteCount(model.selectedFootprintBytes))"
-            ) {
+                .disabled(model.phase == .draining || model.resettingPID != nil)
+            Button(primaryActionTitle) {
                 Task { await model.executeDrain() }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(model.phase != .ready || model.selectedGroups.isEmpty)
+            .disabled(!model.canExecuteDrain)
         }
         .padding(.horizontal, Theme.spacing20)
         .padding(.vertical, Theme.spacing12)
         .background(Theme.surfaceSubtle)
+    }
+
+    private var fileCacheBytes: UInt64 {
+        model.snapshot?.memory.fileCacheBytes ?? 0
+    }
+
+    private var drainingMessage: String {
+        if !model.selectedGroups.isEmpty, model.includeSystemCacheReclaim {
+            return "正在温和退出应用并回收系统缓存（如弹出系统授权框请确认）…"
+        }
+        if model.selectedGroups.isEmpty {
+            return "正在回收系统缓存（如弹出系统授权框请确认）…"
+        }
+        return "正在温和退出所选应用…"
+    }
+
+    private var footerSummary: String {
+        if model.selectedGroups.isEmpty {
+            return model.includeSystemCacheReclaim
+                ? "系统缓存回收 · 当前文件缓存 \(DisplayFormat.byteCount(fileCacheBytes))"
+                : "尚未选择释放项"
+        }
+        let suffix = model.includeSystemCacheReclaim ? " · 含系统缓存" : ""
+        return
+            "已选 \(model.selectedGroups.count) 项 · 预计释放约 \(DisplayFormat.byteCount(model.selectedFootprintBytes))\(suffix)"
+    }
+
+    private var primaryActionTitle: String {
+        let hasApps = !model.selectedGroups.isEmpty
+        if hasApps, model.includeSystemCacheReclaim { return "退出应用并回收缓存" }
+        if hasApps {
+            return "温和退出 · \(DisplayFormat.byteCount(model.selectedFootprintBytes))"
+        }
+        return model.includeSystemCacheReclaim ? "回收系统缓存" : "温和退出"
     }
 
     private func pressureBadge(_ pressure: PressureLevel) -> some View {

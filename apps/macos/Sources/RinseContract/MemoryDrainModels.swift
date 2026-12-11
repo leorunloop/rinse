@@ -28,7 +28,7 @@ package struct ProcessChildEntry: Decodable, Equatable, Sendable {
     package let name: String
     /// 物理内存足迹（字节）。
     package let footprintBytes: UInt64
-    /// 是否属于可重置的大户子进程（阶段 2 不执行重置）。
+    /// 是否属于可单独重置的大户子进程。
     package let resettableSubprocess: Bool
 }
 

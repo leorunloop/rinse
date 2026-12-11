@@ -14,7 +14,9 @@ struct MemoryDrainResultView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.spacing16) {
                 summary
-                outcomes
+                if !result.outcomes.isEmpty {
+                    outcomes
+                }
             }
             .padding(Theme.spacing20)
         }
@@ -35,7 +37,7 @@ struct MemoryDrainResultView: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: Theme.spacing8) {
-            Text("释放完成")
+            Text(resultTitle)
                 .font(Theme.fontTitle)
                 .foregroundStyle(Theme.textPrimary)
             Text(usedSummary)
@@ -46,10 +48,22 @@ struct MemoryDrainResultView: View {
                 .font(Theme.fontCaption)
                 .foregroundStyle(Theme.textSecondary)
                 .monospacedDigit()
+            if let status = result.cacheReclaimStatus {
+                Text(fileCacheSummary)
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .monospacedDigit()
+                Text(cacheStatusText(status))
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("内存压力：\(result.before.pressure.label) → \(result.after.pressure.label)")
                 .font(Theme.fontCaption)
                 .foregroundStyle(Theme.textSecondary)
-            if result.freedUsedBytes == 0 {
+            if result.freedUsedBytes == 0,
+                !(result.outcomes.isEmpty && result.cacheReclaimStatus == .cancelled)
+            {
                 Text("已用内存没有下降，或只是正常波动；Rinse 不会把文件缓存说成释放量。")
                     .font(Theme.fontMicro)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
@@ -73,6 +87,23 @@ struct MemoryDrainResultView: View {
         return "已用内存 \(before) → \(after)（基本持平）"
     }
 
+    private var resultTitle: String {
+        if !result.outcomes.isEmpty {
+            return "释放完成"
+        }
+        guard let status = result.cacheReclaimStatus else {
+            return "释放完成"
+        }
+        switch status {
+        case .cancelled:
+            return "已取消缓存回收"
+        case .failed(_):
+            return "缓存回收未完成"
+        case .succeeded:
+            return "缓存回收完成"
+        }
+    }
+
     private var compressedSummary: String {
         let before = DisplayFormat.byteCount(result.before.compressedBytes)
         let after = DisplayFormat.byteCount(result.after.compressedBytes)
@@ -83,6 +114,28 @@ struct MemoryDrainResultView: View {
             return "压缩内存 \(before) → \(after)（增加 \(DisplayFormat.byteCount(UInt64(-result.compressedDeltaBytes)))）"
         }
         return "压缩内存 \(before) → \(after)（基本持平）"
+    }
+
+    private var fileCacheSummary: String {
+        let before = DisplayFormat.byteCount(result.before.fileCacheBytes)
+        let after = DisplayFormat.byteCount(result.after.fileCacheBytes)
+        if result.fileCacheDeltaBytes > 0 {
+            return
+                "文件缓存 \(before) → \(after)（回收 \(DisplayFormat.byteCount(UInt64(result.fileCacheDeltaBytes)))）"
+        }
+        if result.fileCacheDeltaBytes < 0 {
+            return
+                "文件缓存 \(before) → \(after)（增加 \(DisplayFormat.byteCount(UInt64(-result.fileCacheDeltaBytes)))）"
+        }
+        return "文件缓存 \(before) → \(after)（基本持平）"
+    }
+
+    private func cacheStatusText(_ status: SystemCacheReclaimStatus) -> String {
+        switch status {
+        case .succeeded: "系统缓存回收已完成"
+        case .cancelled: "已取消管理员授权，未清理文件缓存"
+        case .failed(let reason): "系统缓存回收失败：\(reason)"
+        }
     }
 
     private var outcomes: some View {

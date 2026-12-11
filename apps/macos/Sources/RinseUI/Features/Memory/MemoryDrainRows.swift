@@ -2,7 +2,7 @@ import AppKit
 import RinseContract
 import SwiftUI
 
-/// 内存释放的分层列表：推荐、使用中、系统只读。
+/// 内存释放的分层列表：推荐、使用中、膨胀子进程与系统只读。
 struct MemoryDrainRows: View {
     @Bindable var model: MemoryDrainModel
 
@@ -13,14 +13,46 @@ struct MemoryDrainRows: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.spacing16) {
+                if let notice = model.resetNotice {
+                    resetNotice(notice)
+                }
                 recommendedSection
                 optionalSection
+                if !model.resettableSubprocesses.isEmpty {
+                    MemoryDrainSubprocessSection(model: model)
+                }
                 protectedSection
             }
             .padding(.horizontal, Theme.spacing20)
             .padding(.vertical, Theme.spacing16)
         }
         .scrollIndicators(.automatic)
+    }
+
+    private func resetNotice(_ notice: String) -> some View {
+        HStack(alignment: .center, spacing: Theme.spacing8) {
+            Image(systemName: "info.circle")
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityHidden(true)
+            Text(notice)
+                .font(Theme.fontMicro)
+                .foregroundStyle(Theme.textSecondary)
+            Spacer(minLength: Theme.spacing8)
+            Button {
+                model.dismissResetNotice()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(Theme.fontCaption)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭重置提示")
+        }
+        .padding(.horizontal, Theme.spacing12)
+        .padding(.vertical, Theme.spacing8)
+        .background(
+            Theme.surfaceSubtle,
+            in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+        )
     }
 
     private var recommendedSection: some View {

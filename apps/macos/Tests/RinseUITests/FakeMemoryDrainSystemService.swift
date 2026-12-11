@@ -7,6 +7,10 @@ final class FakeMemoryDrainSystemService: MemoryDrainSystemService, @unchecked S
     var outcomes: [DrainExitOutcome] = []
     var quitTargets: [DrainQuitTarget] = []
     var activated: [(Int32, String?)] = []
+    var resetStatus: SubprocessResetStatus = .terminated
+    var reclaimStatus: SystemCacheReclaimStatus = .succeeded
+    var resetPIDs: [Int32] = []
+    var reclaimCount = 0
 
     init() {}
 
@@ -36,5 +40,15 @@ final class FakeMemoryDrainSystemService: MemoryDrainSystemService, @unchecked S
 
     func activateApp(pid: Int32, bundleID: String?) {
         activated.append((pid, bundleID))
+    }
+
+    func resetSubprocess(pid: Int32) async -> SubprocessResetStatus {
+        resetPIDs.append(pid)
+        return resetStatus
+    }
+
+    func reclaimSystemCaches() async -> SystemCacheReclaimStatus {
+        reclaimCount += 1
+        return reclaimStatus
     }
 }
