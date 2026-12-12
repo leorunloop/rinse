@@ -82,6 +82,8 @@ package final class AppModel {
     package private(set) var topCpuProcesses: [ProcessEntry] = []
     /// 当前常驻内存最高的进程榜单。
     package private(set) var topMemoryProcesses: [ProcessEntry] = []
+    /// 是否正在概览页内展示「释放内存」整页子视图。
+    package private(set) var isShowingMemoryDrain = false
     package private(set) var route: AppRoute = .overview
     package private(set) var scanPhase: ScanPhase = .idle
     /// 当前进行中扫描的开始时间；未在扫描时为 `nil`。
@@ -104,7 +106,7 @@ package final class AppModel {
     private let engine: any RinseEngine
     /// 卸载页状态机；只通过独立协议消费系统动作，不直接触碰 AppKit。
     package let uninstall: UninstallModel
-    /// 内存释放浮层状态机；与 1 Hz 采样完全隔离。
+    /// 内存释放子页状态机；与 1 Hz 采样完全隔离。
     package let memoryDrain: MemoryDrainModel
     /// 内核接口对不上时的说明；对得上为 `nil`。对不上就不再调用内核的任何入口。
     private let engineIncompatibility: String?
@@ -308,21 +310,36 @@ package final class AppModel {
 
     /// 返回概览首页；若正在扫描，任务继续在后台完成。
     package func openOverview() {
+        isShowingMemoryDrain = false
         route = .overview
     }
 
     /// 切到独立扫描页展示最近一次扫描结果（或当前状态）。
     package func openScanResults() {
+        isShowingMemoryDrain = false
         route = .scan
     }
 
     /// 切到软件卸载页；不会打断后台扫描。
     package func openUninstall() {
+        isShowingMemoryDrain = false
         route = .uninstall
+    }
+
+    /// 在概览页内打开「释放内存」整页子视图。
+    package func openMemoryDrain() {
+        route = .overview
+        isShowingMemoryDrain = true
+    }
+
+    /// 关闭「释放内存」子视图，回到概览仪表台。
+    package func closeMemoryDrain() {
+        isShowingMemoryDrain = false
     }
 
     /// 切到独立扫描页；若未在扫描且内核兼容则触发扫描，若已在扫描中则仅切回扫描页。
     package func startOrOpenScan() async {
+        isShowingMemoryDrain = false
         if scanPhase == .scanning {
             route = .scan
             return

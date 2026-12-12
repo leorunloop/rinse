@@ -4,77 +4,52 @@ import Testing
 
 @testable import RinseUI
 
-/// 内存释放浮层：分层、勾选护栏、温和退出闭环与诚实前后对比。
+/// 内存释放子页：只读分层、无损缓存回收闭环与诚实前后对比。
 @MainActor
 @Suite struct MemoryDrainModelTests {
     private let engine = FakeEngine()
     private let system = FakeMemoryDrainSystemService()
 
-    private func makeReadyModel() async -> MemoryDrainModel {
+    private func makeReadyModel(
+        groups: [MemoryProcessGroup] = MemoryDrainFixtures.standardGroups
+    ) async -> MemoryDrainModel {
         engine.setMemoryDrainResult(
-            .success(
-                MemoryDrainFixtures.report(groups: MemoryDrainFixtures.standardGroups)
-            )
+            .success(MemoryDrainFixtures.report(groups: groups))
         )
         engine.setStatusResult(.success(MemoryDrainFixtures.status(memory: MemoryDrainFixtures.memory())))
-        system.occupancy = MemoryDrainFixtures.standardOccupancy
         let model = MemoryDrainModel(engine: engine, system: system)
         await model.load()
         return model
     }
 
-    @Test func classificationSplitsRecommendedOptionalAndProtected() async {
+    @Test func readOnlyLayersExposeAppsAndProtectedGroups() async {
         let model = await makeReadyModel()
 
         #expect(model.phase == .ready)
-        #expect(model.recommendedGroups.map(\.name) == ["Recommended"])
-        #expect(Set(model.optionalGroups.map(\.name)) == ["Windowed", "Frontmost", "CPUBusy", "IOBusy"])
+        #expect(
+            model.appGroups.map(\.name) == [
+                "Recommended", "Windowed", "Frontmost", "CPUBusy", "IOBusy",
+            ]
+        )
+        #expect(model.appGroups.allSatisfy { !$0.protected })
         #expect(model.protectedGroups.map(\.name) == ["WindowServer"])
-        #expect(model.selectedGroupIDs.isEmpty, "打开浮层默认不勾任何应用")
     }
 
-    @Test func diagnosticHeadlineMatchesWindowAwareRecommendedGroups() async {
+    @Test func resettableSubprocessesMergeChildrenAndLargeStandaloneServices() async {
         let model = await makeReadyModel()
-        guard let memory = model.snapshot?.memory else {
-            Issue.record("应有内存快照")
-            return
-        }
-        let recommendedCount = model.recommendedGroups.count
-        let totalBytes = model.recommendedGroups.reduce(0) {
-            $0 + $1.footprintBytes
-        }
-        let expected =
-            "当前已用 \(DisplayFormat.percent(memory.usedPercent))（内存压力正常），\(recommendedCount) 个无窗口后台应用合计 "
-            + "\(DisplayFormat.byteCount(totalBytes))；现在释放只是腾出余量，并非必须。"
-        #expect(model.diagnosticHeadline == expected)
+        let targets = model.resettableSubprocesses
 
-        let windowed = MemoryDrainFixtures.group(
-            id: "app:visible",
-            name: "Visible",
-            pid: 200,
-            footprintMB: 500
-        )
-        engine.setMemoryDrainResult(
-            .success(MemoryDrainFixtures.report(groups: [windowed]))
-        )
-        system.occupancy = [
-            200: RunningAppOccupancy(
-                pid: 200,
-                bundleID: "com.example.Visible",
-                isRegularApp: true,
-                isActiveFrontmost: false,
-                isHidden: false,
-                hasVisibleWindow: true
-            )
-        ]
-        let windowedModel = MemoryDrainModel(engine: engine, system: system)
-        await windowedModel.load()
-
-        #expect(windowedModel.recommendedGroups.isEmpty)
-        #expect(windowedModel.snapshot?.advice.recommendedGroupIDs == ["app:visible"])
+        #expect(targets.map(\.name) == ["gopls", "Renderer"])
+        #expect(targets.map(\.pid) == [700, 101])
+        #expect(targets[0].parentName == nil)
+        #expect(targets[0].parentBundlePath == nil, "独立后台服务没有宿主应用路径")
+        #expect(targets[1].parentName == "Recommended")
         #expect(
-            windowedModel.diagnosticHeadline?.contains("没有可安全释放的无窗口后台应用") == true
+            targets[1].parentBundlePath == "/Applications/Recommended.app",
+            "应用子进程应携带宿主应用路径"
         )
+        #expect(!targets.contains { $0.name == "ProtectedHelper" }, "受保护分组的子进程不能进入清单")
+        #expect(!targets.contains { $0.name == "Small" }, "小于 256 MB 的独立进程不展示")
     }
 
     @Test func standaloneMultiProcessUsesPerPIDFootprint() async {
@@ -92,7 +67,6 @@ import Testing
         engine.setMemoryDrainResult(
             .success(MemoryDrainFixtures.report(groups: [small]))
         )
-        system.occupancy = [:]
         let model = MemoryDrainModel(engine: engine, system: system)
         await model.load()
         #expect(model.resettableSubprocesses.isEmpty)
@@ -121,161 +95,50 @@ import Testing
         #expect(targets.allSatisfy { $0.parentName == nil })
     }
 
-    @Test func optionalReasonsExplainWhyNotRecommended() async {
-        let model = await makeReadyModel()
-        let reasons = Dictionary(
-            uniqueKeysWithValues: model.optionalGroups.map { ($0.name, model.optionalReason(for: $0)) }
-        )
-        #expect(reasons["Windowed"] == "有打开窗口")
-        #expect(reasons["Frontmost"] == "当前前台")
-        #expect(reasons["CPUBusy"] == "高占用活跃中")
-        #expect(reasons["IOBusy"] == "磁盘 I/O 活跃中")
-    }
-
-    @Test func protectedGroupsCannotBeSelected() async {
-        let model = await makeReadyModel()
-        let protected = model.protectedGroups[0]
-        model.toggleSelection(protected)
-        #expect(model.selectedGroupIDs.isEmpty)
-        #expect(model.selectedGroups.isEmpty)
-    }
-
-    @Test func selectAllRecommendedOnlySelectsRecommended() async {
-        let model = await makeReadyModel()
-        model.selectAllRecommended()
-        #expect(model.selectedGroupIDs == ["app:recommended"])
-        #expect(model.selectedFootprintBytes == 500 * MemoryDrainFixtures.mb)
-    }
-
-    @Test func deselectingRecommendedKeepsManualSelections() async {
-        let model = await makeReadyModel()
-        model.selectAllRecommended()
-        guard let optional = model.optionalGroups.first(where: { $0.name == "Windowed" }) else {
-            Issue.record("夹具里应有 Windowed")
-            return
-        }
-        model.toggleSelection(optional)
-        model.deselectAllRecommended()
-        #expect(model.selectedGroupIDs == Set([optional.id]))
-        #expect(model.selectedGroups.map(\.name) == ["Windowed"])
-    }
-
-    @Test func highCPUAndHighIOTakePriorityOverVisibleWindow() async {
-        let model = await makeReadyModel()
-        let reasons = Dictionary(
-            uniqueKeysWithValues: model.optionalGroups.map { ($0.name, model.optionalReason(for: $0)) }
-        )
-        #expect(reasons["CPUBusy"] == "高占用活跃中")
-        #expect(reasons["IOBusy"] == "磁盘 I/O 活跃中")
-    }
-
-    @Test func executeDrainClosesTheLoopAndReportsHonestFreedBytes() async {
-        let model = await makeReadyModel()
-        model.selectAllRecommended()
-        let target = model.recommendedGroups[0]
-        system.outcomes = [
-            DrainExitOutcome(
-                id: target.id,
-                name: target.name,
-                primaryPID: target.primaryPID,
-                bundleID: target.bundleID,
-                footprintBytes: target.footprintBytes,
-                status: .exited
-            )
-        ]
-        // 执行后已用内存从 14 GB 降到 12 GB。
-        engine.setStatusResult(
-            .success(
-                MemoryDrainFixtures.status(
-                    memory: MemoryDrainFixtures.memory(
-                        app: 6_000 * MemoryDrainFixtures.mb, compressed: 4_000 * MemoryDrainFixtures.mb)
-                )
-            )
-        )
-        var completed = 0
-        model.onCompleted = { completed += 1 }
-
-        await model.executeDrain()
-
-        #expect(system.quitTargets.map(\.groupID) == ["app:recommended"])
-        guard case .completed(let result) = model.phase else {
-            Issue.record("应进入完成态，实际：\(model.phase)")
-            return
-        }
-        #expect(result.outcomes.count == 1)
-        #expect(result.freedUsedBytes == 2_000 * MemoryDrainFixtures.mb)
-        #expect(result.usedDeltaBytes == Int64(2_000 * MemoryDrainFixtures.mb))
-        #expect(completed == 1, "完成后必须触发系统读数刷新")
-    }
-
-    @Test func flatOrRisingMemoryNeverFabricatesFreedBytes() async {
-        let model = await makeReadyModel()
-        model.selectAllRecommended()
-        // 执行后反而涨了 1 GB。
-        engine.setStatusResult(
-            .success(
-                MemoryDrainFixtures.status(
-                    memory: MemoryDrainFixtures.memory(app: 9_000 * MemoryDrainFixtures.mb)
-                )
-            )
-        )
-        await model.executeDrain()
-
-        guard case .completed(let result) = model.phase else {
-            Issue.record("应进入完成态")
-            return
-        }
-        #expect(result.freedUsedBytes == 0)
-        #expect(result.usedDeltaBytes == -1_000 * Int64(MemoryDrainFixtures.mb))
-    }
-
-    @Test func waitingForSaveKeepsOutcomeAndActivatesTheApp() async {
-        let model = await makeReadyModel()
-        model.selectAllRecommended()
-        let target = model.recommendedGroups[0]
-        system.outcomes = [
-            DrainExitOutcome(
-                id: target.id,
-                name: target.name,
-                primaryPID: target.primaryPID,
-                bundleID: target.bundleID,
-                footprintBytes: target.footprintBytes,
-                status: .waitingForSave
-            )
-        ]
-
-        await model.executeDrain()
-        model.activateApp(pid: target.primaryPID, bundleID: target.bundleID)
-
-        #expect(system.activated.count == 1)
-        #expect(system.activated[0].0 == target.primaryPID)
-        guard case .completed(let result) = model.phase else {
-            Issue.record("应进入完成态")
-            return
-        }
-        #expect(result.outcomes[0].status == .waitingForSave)
-    }
-
-    @Test func resettableSubprocessesMergeChildrenAndLargeStandaloneServices() async {
-        let model = await makeReadyModel()
-        let targets = model.resettableSubprocesses
-
-        #expect(targets.map(\.name) == ["gopls", "Renderer"])
-        #expect(targets.map(\.pid) == [700, 101])
-        #expect(targets[0].parentName == nil)
-        #expect(targets[1].parentName == "Recommended")
-        #expect(!targets.contains { $0.name == "ProtectedHelper" }, "受保护分组的子进程不能进入清单")
-        #expect(!targets.contains { $0.name == "Small" }, "小于 256 MB 的独立进程不展示")
-    }
-
-    @Test func resettingSubprocessRefreshesInPlaceAndPreservesChoices() async {
+    @Test func loadIsIgnoredWhileSubprocessResetIsInFlight() async {
         let model = await makeReadyModel()
         guard let target = model.resettableSubprocesses.first else {
             Issue.record("夹具里应有可重置子进程")
             return
         }
-        model.selectAllRecommended()
-        model.includeSystemCacheReclaim = true
+        let originalAppBytes = model.snapshot?.memory.appBytes
+        system.resetDelay = .milliseconds(120)
+        engine.setMemoryDrainResult(
+            .success(
+                MemoryDrainFixtures.report(
+                    memory: MemoryDrainFixtures.memory(app: 7_000 * MemoryDrainFixtures.mb),
+                    groups: []
+                )
+            )
+        )
+
+        let resetTask = Task { await model.resetSubprocess(target) }
+        try? await Task.sleep(for: .milliseconds(20))
+        #expect(model.isBusy)
+
+        await model.load()
+
+        #expect(model.phase == .ready)
+        #expect(model.snapshot?.memory.appBytes == originalAppBytes)
+        await resetTask.value
+        #expect(model.snapshot?.memory.appBytes == 7_000 * MemoryDrainFixtures.mb)
+        #expect(model.appGroups.isEmpty)
+    }
+
+    @Test func resetSubprocessRefreshesSnapshotWithoutChangingPhase() async {
+        let model = await makeReadyModel()
+        guard let target = model.resettableSubprocesses.first else {
+            Issue.record("夹具里应有可重置子进程")
+            return
+        }
+        engine.setMemoryDrainResult(
+            .success(
+                MemoryDrainFixtures.report(
+                    memory: MemoryDrainFixtures.memory(fileCache: 1_500 * MemoryDrainFixtures.mb),
+                    groups: MemoryDrainFixtures.standardGroups
+                )
+            )
+        )
         var completed = 0
         model.onCompleted = { completed += 1 }
 
@@ -284,8 +147,6 @@ import Testing
         #expect(system.resetPIDs == [target.pid])
         #expect(model.phase == .ready)
         #expect(model.resettingPID == nil)
-        #expect(model.selectedGroupIDs == ["app:recommended"])
-        #expect(model.includeSystemCacheReclaim)
         #expect(model.resetNotice?.contains(target.name) == true)
         #expect(completed == 1, "重置成功后应刷新首页读数")
     }
@@ -323,97 +184,139 @@ import Testing
         #expect(system.resetPIDs == [target.pid])
     }
 
-    @Test func systemCacheOnlyExecutionRunsReclaimAndShowsFileCacheDelta() async {
+    @Test func reclaimCachesRefreshesSnapshotKeepsReadyAndStoresResult() async {
         let model = await makeReadyModel()
-        model.includeSystemCacheReclaim = true
-        system.reclaimStatus = .succeeded
-        engine.setStatusResult(
+        #expect(model.canReclaimCaches)
+        engine.setMemoryDrainResult(
             .success(
-                MemoryDrainFixtures.status(
-                    memory: MemoryDrainFixtures.memory(fileCache: 1_000 * MemoryDrainFixtures.mb)
-                )
-            )
-        )
-
-        #expect(model.canExecuteDrain)
-        await model.executeDrain()
-
-        #expect(system.quitTargets.isEmpty)
-        #expect(system.reclaimCount == 1)
-        guard case .completed(let result) = model.phase else {
-            Issue.record("应进入完成态，实际：\(model.phase)")
-            return
-        }
-        #expect(result.cacheReclaimStatus == .succeeded)
-        #expect(result.outcomes.isEmpty)
-        #expect(result.fileCacheDeltaBytes == Int64(2_000 * MemoryDrainFixtures.mb))
-    }
-
-    @Test func bothAppsAndSystemCacheAreReportedTogether() async {
-        let model = await makeReadyModel()
-        model.selectAllRecommended()
-        model.includeSystemCacheReclaim = true
-        engine.setStatusResult(
-            .success(
-                MemoryDrainFixtures.status(
+                MemoryDrainFixtures.report(
                     memory: MemoryDrainFixtures.memory(
                         app: 6_000 * MemoryDrainFixtures.mb,
+                        compressed: 4_000 * MemoryDrainFixtures.mb,
                         fileCache: 1_000 * MemoryDrainFixtures.mb
-                    )
+                    ),
+                    groups: MemoryDrainFixtures.standardGroups
                 )
             )
         )
+        var completed = 0
+        model.onCompleted = { completed += 1 }
 
-        await model.executeDrain()
+        await model.reclaimCaches()
 
-        #expect(system.quitTargets.count == 1)
         #expect(system.reclaimCount == 1)
-        guard case .completed(let result) = model.phase else {
-            Issue.record("应进入完成态")
+        #expect(model.phase == .ready, "结果应内联展示，不能切走列表")
+        #expect(model.resetNotice == nil)
+        guard let result = model.lastDrainResult else {
+            Issue.record("应保留可关闭的回收结果")
             return
         }
-        #expect(result.outcomes.count == 1)
+        #expect(model.snapshot?.memory.fileCacheBytes == 1_000 * MemoryDrainFixtures.mb)
+        #expect(model.snapshot?.memory.appBytes == 6_000 * MemoryDrainFixtures.mb)
         #expect(result.cacheReclaimStatus == .succeeded)
+        #expect(result.usedDeltaBytes == Int64(2_000 * MemoryDrainFixtures.mb))
+        #expect(result.freedUsedBytes == 2_000 * MemoryDrainFixtures.mb)
         #expect(result.fileCacheDeltaBytes == Int64(2_000 * MemoryDrainFixtures.mb))
+        #expect(completed == 1, "完成后必须触发系统读数刷新")
     }
 
-    @Test func cancelledReclaimIsSurfacedHonestly() async {
+    @Test func dismissDrainResultClearsOnlyTheBanner() async {
         let model = await makeReadyModel()
-        model.includeSystemCacheReclaim = true
+
+        await model.reclaimCaches()
+        #expect(model.lastDrainResult != nil)
+        #expect(model.phase == .ready)
+
+        model.dismissDrainResult()
+
+        #expect(model.lastDrainResult == nil)
+        #expect(model.phase == .ready)
+        #expect(model.snapshot != nil)
+    }
+
+    @Test func cancelledReclaimOnlyLeavesLightweightNotice() async {
+        let model = await makeReadyModel()
         system.reclaimStatus = .cancelled
+        var completed = 0
+        model.onCompleted = { completed += 1 }
 
-        await model.executeDrain()
+        await model.reclaimCaches()
 
-        guard case .completed(let result) = model.phase else {
-            Issue.record("应进入完成态")
+        #expect(model.phase == .ready)
+        #expect(model.lastDrainResult == nil, "取消授权不应生成四行对比卡")
+        #expect(model.resetNotice == "已取消管理员授权，未清理缓存。")
+        #expect(completed == 0, "未执行缓存回收时不应刷新首页读数")
+    }
+
+    @Test func drainResultAndResetNoticeRemainMutuallyExclusive() async {
+        let model = await makeReadyModel()
+        guard let target = model.resettableSubprocesses.first else {
+            Issue.record("夹具里应有可重置子进程")
             return
         }
-        #expect(result.cacheReclaimStatus == .cancelled)
-        #expect(result.fileCacheDeltaBytes == 0)
+
+        await model.reclaimCaches()
+        #expect(model.lastDrainResult != nil)
+        #expect(model.resetNotice == nil)
+
+        await model.resetSubprocess(target)
+        #expect(model.lastDrainResult == nil, "重置提示出现时应清掉回收横幅")
+        #expect(model.resetNotice != nil)
+
+        await model.reclaimCaches()
+        #expect(model.lastDrainResult != nil, "回收结果出现时应清掉重置提示")
+        #expect(model.resetNotice == nil)
     }
 
     @Test func failedReclaimIsReportedHonestly() async {
         let model = await makeReadyModel()
-        model.includeSystemCacheReclaim = true
         system.reclaimStatus = .failed("权限被拒绝")
 
-        await model.executeDrain()
+        await model.reclaimCaches()
 
-        guard case .completed(let result) = model.phase else {
-            Issue.record("应进入完成态")
+        #expect(model.phase == .ready)
+        guard let result = model.lastDrainResult else {
+            Issue.record("应保留可关闭的回收结果")
             return
         }
         #expect(result.cacheReclaimStatus == .failed("权限被拒绝"))
-        #expect(result.outcomes.isEmpty)
+        #expect(result.fileCacheDeltaBytes == 0)
     }
 
-    @Test func loadingAgainClearsTheSystemCacheChoice() async {
+    @Test func risingMemoryNeverFabricatesFreedBytes() async {
         let model = await makeReadyModel()
-        model.includeSystemCacheReclaim = true
+        engine.setMemoryDrainResult(
+            .success(
+                MemoryDrainFixtures.report(
+                    memory: MemoryDrainFixtures.memory(app: 9_000 * MemoryDrainFixtures.mb),
+                    groups: MemoryDrainFixtures.standardGroups
+                )
+            )
+        )
 
-        await model.load()
+        await model.reclaimCaches()
 
-        #expect(!model.includeSystemCacheReclaim)
+        #expect(model.phase == .ready)
+        guard let result = model.lastDrainResult else {
+            Issue.record("应保留可关闭的回收结果")
+            return
+        }
+        #expect(result.freedUsedBytes == 0)
+        #expect(result.usedDeltaBytes == -1_000 * Int64(MemoryDrainFixtures.mb))
+    }
+
+    @Test func snapshotRefreshFailureKeepsReadyAndExplainsWithoutFakeResult() async {
+        let model = await makeReadyModel()
+        engine.setMemoryDrainResult(.failure(FakeEngineFailure("刷新失败")))
+        var completed = 0
+        model.onCompleted = { completed += 1 }
+
+        await model.reclaimCaches()
+
+        #expect(model.phase == .ready)
+        #expect(model.lastDrainResult == nil)
+        #expect(model.resetNotice?.contains("刷新快照失败") == true)
+        #expect(completed == 1)
     }
 
     @Test func loadFailureIsSurfaced() async {

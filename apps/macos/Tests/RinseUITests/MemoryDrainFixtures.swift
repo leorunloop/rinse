@@ -137,46 +137,15 @@ enum MemoryDrainFixtures {
         ),
     ]
 
-    static let standardOccupancy: [Int32: RunningAppOccupancy] = [
-        100: RunningAppOccupancy(
-            pid: 100,
-            bundleID: "com.example.Recommended",
-            isRegularApp: true,
-            isActiveFrontmost: false,
-            isHidden: false,
-            hasVisibleWindow: false
-        ),
-        200: RunningAppOccupancy(
-            pid: 200,
-            bundleID: "com.example.Windowed",
-            isRegularApp: true,
-            isActiveFrontmost: false,
-            isHidden: false,
-            hasVisibleWindow: true
-        ),
-        300: RunningAppOccupancy(
-            pid: 300,
-            bundleID: "com.example.Frontmost",
-            isRegularApp: true,
-            isActiveFrontmost: true,
-            isHidden: false,
-            hasVisibleWindow: true
-        ),
-        400: RunningAppOccupancy(
-            pid: 400,
-            bundleID: "com.example.CPUBusy",
-            isRegularApp: true,
-            isActiveFrontmost: false,
-            isHidden: false,
-            hasVisibleWindow: true
-        ),
-        500: RunningAppOccupancy(
-            pid: 500,
-            bundleID: "com.example.IOBusy",
-            isRegularApp: true,
-            isActiveFrontmost: false,
-            isHidden: false,
-            hasVisibleWindow: true
-        ),
-    ]
+    static let multiProcessGroup = group(
+        id: "app:multi",
+        name: "Multi",
+        pid: 600,
+        footprintMB: 900,
+        children: [
+            child(pid: 603, name: "GPU", footprintMB: 80),
+            child(pid: 601, name: "Renderer", footprintMB: 600),
+            child(pid: 602, name: "Worker", footprintMB: 600),
+        ]
+    )
 }

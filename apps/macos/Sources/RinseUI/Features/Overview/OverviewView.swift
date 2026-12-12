@@ -3,6 +3,7 @@ import SwiftUI
 
 /// 首页（A 纸器物仪表台）：1（开放存储主区）→ 3（核心遥测浮卡）→ 2（无框双栏进程榜）→ 1（极简铭牌页脚）。
 struct OverviewView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObserveInjection private var inject
 
     let model: AppModel
@@ -10,39 +11,58 @@ struct OverviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OverviewHeaderBar(model: model, isFullScreen: isFullScreen)
-
-            GeometryReader { geometry in
-                ScrollView(.vertical) {
-                    VStack(spacing: 0) {
-                        StorageHeroZone(model: model)
-                            .frame(maxWidth: .infinity)
-
-                        alertBannerIfNeeded
-
-                        Spacer(minLength: Theme.spacing16)
-
-                        OverviewLiveColumns(model: model)
-                            .frame(maxWidth: .infinity)
-
-                        Spacer(minLength: Theme.spacing16)
-
-                        OverviewProcessesBand(model: model)
-                            .frame(maxWidth: .infinity)
-
-                        Spacer(minLength: Theme.spacing16)
-
-                        SystemInfoFooter(model: model)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .pageContentFrame(scrollableMinHeight: geometry.size.height)
-                }
-                .scrollIndicators(.automatic)
-                .scrollBounceBehavior(.basedOnSize)
+            if !model.isShowingMemoryDrain {
+                OverviewHeaderBar(model: model, isFullScreen: isFullScreen)
             }
+
+            ZStack {
+                if model.isShowingMemoryDrain {
+                    MemoryDrainView(
+                        model: model.memoryDrain,
+                        isFullScreen: isFullScreen,
+                        onBack: model.closeMemoryDrain
+                    )
+                    .transition(reduceMotion ? .identity : .opacity)
+                } else {
+                    overviewDashboard
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : Theme.gentleSpring, value: model.isShowingMemoryDrain)
         }
         .background(Theme.background)
         .enableInjection()
+    }
+
+    private var overviewDashboard: some View {
+        GeometryReader { geometry in
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    StorageHeroZone(model: model)
+                        .frame(maxWidth: .infinity)
+
+                    alertBannerIfNeeded
+
+                    Spacer(minLength: Theme.spacing16)
+
+                    OverviewLiveColumns(model: model)
+                        .frame(maxWidth: .infinity)
+
+                    Spacer(minLength: Theme.spacing16)
+
+                    OverviewProcessesBand(model: model)
+                        .frame(maxWidth: .infinity)
+
+                    Spacer(minLength: Theme.spacing16)
+
+                    SystemInfoFooter(model: model)
+                        .frame(maxWidth: .infinity)
+                }
+                .pageContentFrame(scrollableMinHeight: geometry.size.height)
+            }
+            .scrollIndicators(.automatic)
+            .scrollBounceBehavior(.basedOnSize)
+        }
     }
 
     @ViewBuilder private var alertBannerIfNeeded: some View {

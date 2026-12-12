@@ -180,7 +180,6 @@ private struct MemoryLiveColumn: View {
     @ObserveInjection private var inject
 
     let model: AppModel
-    @State private var isShowingDrain = false
 
     var body: some View {
         let memory = model.memory
@@ -200,7 +199,7 @@ private struct MemoryLiveColumn: View {
                 if let memory {
                     pressureBadge(memory.pressure)
                 }
-                Button("释放") { isShowingDrain = true }
+                Button("释放") { model.openMemoryDrain() }
                     .buttonStyle(TextButtonStyle(tint: releaseTint(memory?.pressure)))
                     .disabled(model.engineIncompatibilityMessage != nil)
                     .accessibilityLabel("释放内存")
@@ -243,9 +242,6 @@ private struct MemoryLiveColumn: View {
             Spacer(minLength: 0)
 
             SwapCompactRow(memory: memory)
-        }
-        .sheet(isPresented: $isShowingDrain) {
-            MemoryDrainSheet(model: model.memoryDrain, isPresented: $isShowingDrain)
         }
         .enableInjection()
     }

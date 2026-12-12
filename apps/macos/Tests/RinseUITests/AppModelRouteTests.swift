@@ -74,4 +74,39 @@ import Testing
         #expect(model.scanPhase == .idle)
         #expect(incompatibleEngine.scanRequests.isEmpty)
     }
+
+    @Test func openMemoryDrainForcesOverviewAndCloseReturnsToDashboard() {
+        let model = AppModel(engine: engine)
+        model.openScanResults()
+        #expect(model.route == .scan)
+
+        model.openMemoryDrain()
+
+        #expect(model.route == .overview)
+        #expect(model.isShowingMemoryDrain)
+
+        model.closeMemoryDrain()
+
+        #expect(model.route == .overview)
+        #expect(!model.isShowingMemoryDrain)
+    }
+
+    @Test func anyTopLevelTabLeavesMemoryDrainSubpage() {
+        let model = AppModel(engine: engine)
+
+        model.openMemoryDrain()
+        model.openOverview()
+        #expect(!model.isShowingMemoryDrain)
+        #expect(model.route == .overview)
+
+        model.openMemoryDrain()
+        model.openScanResults()
+        #expect(!model.isShowingMemoryDrain)
+        #expect(model.route == .scan)
+
+        model.openMemoryDrain()
+        model.openUninstall()
+        #expect(!model.isShowingMemoryDrain)
+        #expect(model.route == .uninstall)
+    }
 }
