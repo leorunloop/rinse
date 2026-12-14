@@ -14,21 +14,34 @@ package final class SettingsModel {
     package private(set) var isSaving = false
     /// 最近一次错误；成功保存后清空。
     package private(set) var error: String?
+    /// 最近一次后台扫描摘要。
+    package var pendingPlan: PendingPlanSnapshot?
+    /// 最近一次同步后的调度代理状态。
+    package var scheduleAgentState: ScheduleAgentState = .disabled
+    /// 是否正在执行手动试跑。
+    package private(set) var isRunningOnce = false
 
     private let engine: any RinseEngine
+    private let scheduleAgent: any ScheduleAgentManaging
     private let home: String
     /// 保存成功后广播给主窗口；设置窗独立打开时也用它同步提示音与排除项。
     @ObservationIgnored package var onSaved: (@MainActor (RinseConfig) async -> Void)?
+    /// 试跑刷新摘要后同步主窗口概览页。
+    @ObservationIgnored package var onPendingPlanChanged: (@MainActor (PendingPlanSnapshot?) async -> Void)?
 
     package init(
         engine: any RinseEngine,
         home: String = ProcessInfo.processInfo.environment["RINSE_HOME"]
             ?? NSHomeDirectory(),
-        onSaved: (@MainActor (RinseConfig) async -> Void)? = nil
+        scheduleAgent: any ScheduleAgentManaging = NoopScheduleAgentManager(),
+        onSaved: (@MainActor (RinseConfig) async -> Void)? = nil,
+        onPendingPlanChanged: (@MainActor (PendingPlanSnapshot?) async -> Void)? = nil
     ) {
         self.engine = engine
+        self.scheduleAgent = scheduleAgent
         self.home = home
         self.onSaved = onSaved
+        self.onPendingPlanChanged = onPendingPlanChanged
     }
 
     /// 读取配置。
@@ -42,6 +55,8 @@ package final class SettingsModel {
             CompletionChime.isEnabled = config.soundEnabled
             error = nil
             await onSaved?(config)
+            await refreshPendingPlan()
+            await refreshAgentState()
         } catch {
             self.error = error.localizedDescription
         }
@@ -58,7 +73,10 @@ package final class SettingsModel {
             config = try await engine.saveConfig(home: home, config: config)
             CompletionChime.isEnabled = config.soundEnabled
             error = nil
+            scheduleAgentState = await scheduleAgent.sync(schedule: config.schedule)
             await onSaved?(config)
+            await refreshPendingPlan()
+            await refreshAgentState()
         } catch {
             self.error = error.localizedDescription
         }
@@ -81,6 +99,34 @@ package final class SettingsModel {
         config = .default
         error = nil
         CompletionChime.isEnabled = config.soundEnabled
+    }
+
+    /// 立即执行一次强制只读试跑，结束后刷新摘要与代理状态。
+    package func runOnceNow() async {
+        guard !isRunningOnce else { return }
+        isRunningOnce = true
+        defer { isRunningOnce = false }
+        do {
+            try await scheduleAgent.runOnceNow()
+            error = nil
+            await refreshPendingPlan()
+            await onPendingPlanChanged?(pendingPlan)
+            await refreshAgentState()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func refreshPendingPlan() async {
+        do {
+            pendingPlan = try await engine.loadPendingPlan(home: home)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func refreshAgentState() async {
+        scheduleAgentState = await scheduleAgent.currentState()
     }
 
     private func normalizeUnknownPanels() {

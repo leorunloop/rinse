@@ -11,6 +11,7 @@ extension AppModel {
         do {
             let loaded = try await engine.loadConfig(home: home)
             await adoptSavedConfig(loaded)
+            await reconcilePendingPlanAfterConfig()
         } catch {
             configError = error.localizedDescription
         }
@@ -23,6 +24,7 @@ extension AppModel {
         panel = saved.defaultPanel.panelChoice
         configError = nil
         await space.reconcileExclusions(saved.excludedPaths)
+        await refreshPendingPlan()
     }
 
     /// 菜单栏提示音开关：先持久化，再统一广播给设置窗与主窗口。

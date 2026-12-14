@@ -9,9 +9,18 @@ package struct RinseSettingsView: View {
 
     package init(
         engine: any RinseEngine,
-        onSaved: (@MainActor (RinseConfig) async -> Void)? = nil
+        scheduleAgent: any ScheduleAgentManaging = NoopScheduleAgentManager(),
+        onSaved: (@MainActor (RinseConfig) async -> Void)? = nil,
+        onPendingPlanChanged: (@MainActor (PendingPlanSnapshot?) async -> Void)? = nil
     ) {
-        _model = State(initialValue: SettingsModel(engine: engine, onSaved: onSaved))
+        _model = State(
+            initialValue: SettingsModel(
+                engine: engine,
+                scheduleAgent: scheduleAgent,
+                onSaved: onSaved,
+                onPendingPlanChanged: onPendingPlanChanged
+            )
+        )
     }
 
     package var body: some View {
@@ -66,9 +75,19 @@ package struct RinseSettingsView: View {
                         Text(panel.title).tag(panel)
                     }
                 }
-                Text("仅保存定时扫描配置；后台调度将在后续版本接入，当前不会自行运行。")
+                Text("后台只读扫描，只生成待处理摘要，绝不会自动删除文件。")
                     .font(Theme.fontCaption)
                     .foregroundStyle(Theme.textTertiary)
+                Text("代理状态：\(agentStateText)")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textSecondary)
+                Text(pendingSummaryText)
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textTertiary)
+                Button(model.isRunningOnce ? "试跑中…" : "立即后台试跑一次") {
+                    Task { await model.runOnceNow() }
+                }
+                .disabled(model.isRunningOnce || model.isSaving || model.isLoading)
             }
 
             if let error = model.error {
@@ -97,6 +116,25 @@ package struct RinseSettingsView: View {
     private func addDraftPath() {
         model.addExcludedPath(draftPath)
         draftPath = ""
+    }
+
+    private var agentStateText: String {
+        switch model.scheduleAgentState {
+        case .disabled: "未启用"
+        case .active: "已启用"
+        case .unavailable(let reason): reason
+        case .failed(let message): "同步失败：\(message)"
+        }
+    }
+
+    private var pendingSummaryText: String {
+        guard let plan = model.pendingPlan else { return "尚无后台扫描摘要" }
+        if let lastError = plan.lastError {
+            return "上次扫描失败：\(lastError)"
+        }
+        let date = Date(timeIntervalSince1970: TimeInterval(plan.runAtUnix))
+        let time = date.formatted(date: .abbreviated, time: .shortened)
+        return "上次扫描：\(time) · 约 \(DisplayFormat.byteCount(plan.reclaimableBytes))"
     }
 
     /// 使用原生文件夹选择器加入排除路径。

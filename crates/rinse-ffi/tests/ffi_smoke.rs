@@ -15,7 +15,8 @@ use std::time::Duration;
 
 use rinse_core::SCHEMA_VERSION;
 use rinse_ffi::{
-    rinse_apply_json, rinse_config_get_json, rinse_config_update_json, rinse_review_apply_json,
+    rinse_apply_json, rinse_config_get_json, rinse_config_update_json,
+    rinse_pending_plan_dismiss_json, rinse_pending_plan_get_json, rinse_review_apply_json,
     rinse_rollback_json, rinse_sample_json, rinse_scan_json, rinse_status_json, rinse_string_free,
 };
 use rinse_testkit::FixtureHome;
@@ -64,11 +65,32 @@ fn scan_request(home: &Path, panel: &str) -> String {
 }
 
 #[test]
-fn abi_version_is_ten() {
+fn abi_version_is_eleven() {
     // 2：sample；3：apply/rollback；4：软件卸载；5：内存诊断；6：空间透视；
-    // 7：空间清理；8：重复文件；9：快照与诊断；10：配置与离线复核。
-    assert_eq!(rinse_ffi::rinse_abi_version(), 10);
-    assert_eq!(rinse_ffi::RINSE_ABI_VERSION, 10);
+    // 7：空间清理；8：重复文件；9：快照与诊断；10：配置与离线复核；11：待处理摘要。
+    assert_eq!(rinse_ffi::rinse_abi_version(), 11);
+    assert_eq!(rinse_ffi::RINSE_ABI_VERSION, 11);
+}
+
+#[test]
+fn pending_plan_get_and_dismiss_round_trip() {
+    let home = FixtureHome::empty();
+    let directory = home.path().join("Library/Application Support/Rinse");
+    std::fs::create_dir_all(&directory).expect("dir");
+    std::fs::write(
+        directory.join("pending_plan.json"),
+        r#"{"run_at_unix":123,"reclaimable_bytes":4096,"item_count":2,"dismissed":false}"#,
+    )
+    .expect("write");
+    let request = serde_json::json!({ "home": home.path().to_string_lossy() }).to_string();
+    let loaded = call(rinse_pending_plan_get_json, Some(&request)).expect("get");
+    assert_eq!(loaded["snapshot"]["reclaimable_bytes"], 4096);
+    assert_eq!(loaded["snapshot"]["dismissed"], false);
+    let dismissed = call(rinse_pending_plan_dismiss_json, Some(&request)).expect("dismiss");
+    assert_eq!(dismissed["snapshot"]["dismissed"], true);
+    assert_eq!(dismissed["snapshot"]["run_at_unix"], 123);
+    let again = call(rinse_pending_plan_get_json, Some(&request)).expect("get again");
+    assert_eq!(again["snapshot"]["dismissed"], true);
 }
 
 #[test]

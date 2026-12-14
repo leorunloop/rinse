@@ -131,6 +131,12 @@ package protocol RinseEngine: SpaceEngine {
     /// 规范化并保存用户配置。
     func saveConfig(home: String, config: RinseConfig) async throws -> RinseConfig
 
+    /// 读取定时扫描产出的待处理摘要；不存在时为 `nil`。
+    func loadPendingPlan(home: String) async throws -> PendingPlanSnapshot?
+
+    /// 将待处理摘要标记为已忽略并返回更新后的值。
+    func dismissPendingPlan(home: String) async throws -> PendingPlanSnapshot?
+
 }
 
 extension RinseEngine {
@@ -140,6 +146,14 @@ extension RinseEngine {
 
     package func saveConfig(home: String, config: RinseConfig) async throws -> RinseConfig {
         config
+    }
+
+    package func loadPendingPlan(home: String) async throws -> PendingPlanSnapshot? {
+        nil
+    }
+
+    package func dismissPendingPlan(home: String) async throws -> PendingPlanSnapshot? {
+        nil
     }
 
 }

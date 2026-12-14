@@ -120,6 +120,10 @@ package final class AppModel {
     package let memoryDrain: MemoryDrainModel
     /// 空间透视只读页状态机；与 1 Hz 采样完全隔离。
     package let space: SpaceViewModel
+    /// 定时只读扫描代理；真实 App 注入 LaunchAgent 实现，单测用假实现。
+    package let scheduleAgent: any ScheduleAgentManaging
+    /// 待处理摘要与调度状态的可观察容器。
+    package let pendingPlanState: PendingPlanState
     /// 内核接口对不上时的说明；对得上为 `nil`。对不上就不再调用内核的任何入口。
     private let engineIncompatibility: String?
 
@@ -140,9 +144,12 @@ package final class AppModel {
     package init(
         engine: any RinseEngine,
         uninstallSystem: any UninstallSystemService = NoopUninstallSystemService(),
-        memoryDrainSystem: any MemoryDrainSystemService = NoopMemoryDrainSystemService()
+        memoryDrainSystem: any MemoryDrainSystemService = NoopMemoryDrainSystemService(),
+        scheduleAgent: any ScheduleAgentManaging = NoopScheduleAgentManager()
     ) {
         self.engine = engine
+        self.scheduleAgent = scheduleAgent
+        pendingPlanState = PendingPlanState()
         uninstall = UninstallModel(
             engine: engine,
             system: uninstallSystem,

@@ -45,7 +45,8 @@ use serde::{Deserialize, Serialize};
 /// - `8`：新增重复文件查重的启动/轮询/取消入口。
 /// - `9`：新增 APFS 本地快照与启发式空间诊断入口。
 /// - `10`：新增配置读取/保存与清理后离线复核入口。
-pub const RINSE_ABI_VERSION: u32 = 10;
+/// - `11`：新增定时只读扫描待处理摘要读取与忽略入口。
+pub const RINSE_ABI_VERSION: u32 = 11;
 
 /// 桌面端轮询 [`rinse_sample_json`] 的预期节奏；用来识别「隔了太久」的样本。
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -84,7 +85,7 @@ enum FfiError {
     NulInResponse,
 }
 
-/// 返回本库的 C ABI 版本（当前为 10）。
+/// 返回本库的 C ABI 版本（当前为 11）。
 ///
 /// 调用方应在启动时检查一次：与编译时假定的版本不一致，说明链接到了别的库或别的头文件。
 ///
@@ -384,6 +385,7 @@ fn log_failure(entry: &str, detail: &dyn Display) {
 
 mod config_ffi;
 mod memory_ffi;
+mod pending_plan_ffi;
 mod space_duplicates_ffi;
 mod space_ffi;
 mod space_insight_ffi;
@@ -391,6 +393,7 @@ mod uninstall_ffi;
 
 pub use config_ffi::*;
 pub use memory_ffi::*;
+pub use pending_plan_ffi::*;
 pub use space_duplicates_ffi::*;
 pub use space_ffi::*;
 pub use space_insight_ffi::*;

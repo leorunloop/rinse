@@ -32,6 +32,9 @@ pub enum EngineError {
     /// 配置读取、校验或落盘失败。
     #[error(transparent)]
     Config(#[from] ConfigError),
+    /// 待处理计划读取、校验或落盘失败。
+    #[error(transparent)]
+    PendingPlan(#[from] rinse_core::PendingPlanError),
     /// 平台层采集失败。
     #[error(transparent)]
     Platform(#[from] PlatformError),

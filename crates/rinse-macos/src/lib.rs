@@ -31,6 +31,7 @@ pub mod journal;
 pub mod memory_snapshot;
 pub mod network;
 pub mod paths;
+pub mod pending_plan_store;
 mod pkg_receipts;
 pub mod portable_walk;
 pub mod power;
@@ -66,6 +67,7 @@ pub use memory_snapshot::{
 };
 pub use network::network_totals;
 pub use paths::home;
+pub use pending_plan_store::{FilePendingPlanStore, PENDING_PLAN_FILE_NAME, RinsedRunLock};
 pub use pkg_receipts::{PkgReceipt, matching_receipts, parse_bom_paths, read_receipts};
 pub use portable_walk::PortableWalker;
 pub use power::power_stat;

@@ -41,6 +41,8 @@ struct OverviewView: View {
                     StorageHeroZone(model: model)
                         .frame(maxWidth: .infinity)
 
+                    PendingPlanBanner(model: model)
+
                     alertBannerIfNeeded
 
                     Spacer(minLength: Theme.spacing16)

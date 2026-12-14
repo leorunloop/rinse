@@ -28,7 +28,8 @@ struct RinseApp: App {
     @State private var model = AppModel(
         engine: RinseApp.sharedEngine,
         uninstallSystem: MacUninstallSystemService(),
-        memoryDrainSystem: MacMemoryDrainSystemService()
+        memoryDrainSystem: MacMemoryDrainSystemService(),
+        scheduleAgent: MacLaunchAgentManager()
     )
 
     var body: some Scene {
@@ -97,8 +98,13 @@ struct RinseApp: App {
         Settings {
             RinseSettingsView(
                 engine: model.engine,
+                scheduleAgent: model.scheduleAgent,
                 onSaved: { saved in
                     await model.adoptSavedConfig(saved)
+                    await model.refreshScheduleAgentState()
+                },
+                onPendingPlanChanged: { snapshot in
+                    model.pendingPlan = snapshot
                 }
             )
         }

@@ -1,0 +1,15 @@
+[package]
+name = "rinsed"
+description = "Rinse 用户级定时只读扫描守护进程"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rinse-core.workspace = true
+rinse-engine.workspace = true
+clap.workspace = true
+
+[lints]
+workspace = true

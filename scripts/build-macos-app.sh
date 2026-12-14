@@ -31,6 +31,7 @@ ensure_release_rust_library() {
 echo "== 1/4 构建 Rust FFI 静态库（release）=="
 # Package.swift 的 release 配置链接的就是这份产物，所以必须先于 swift build。
 cargo build --release -p rinse-ffi
+cargo build --release -p rinsed
 
 echo "== 2/4 构建 SwiftPM 包（release）=="
 BIN_DIR="$(swift build --package-path "$PACKAGE" --configuration release --show-bin-path)"
@@ -44,11 +45,14 @@ echo "== 3/4 组装 bundle =="
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Rinse" "$APP/Contents/MacOS/Rinse"
+cp "target/release/rinsed" "$APP/Contents/MacOS/rinsed"
+chmod +x "$APP/Contents/MacOS/rinsed"
 cp "$PACKAGE/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$PACKAGE/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "== 4/4 ad-hoc 签名 =="
 # 没有 Developer ID 证书时用 ad-hoc 签名，本机运行足够（分发需要 M4 的正式签名与公证）。
+codesign --force --sign - "$APP/Contents/MacOS/rinsed"
 codesign --force --sign - "$APP"
 
 echo

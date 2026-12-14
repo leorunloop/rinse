@@ -15,6 +15,7 @@ mod config;
 mod dispatch;
 mod error;
 mod memory;
+mod pending_plan;
 mod scan;
 mod space_insight_service;
 mod space_service;
@@ -29,6 +30,9 @@ pub use config::{
 // 协议外壳（CLI / C ABI）只经由本层取契约类型：分层规则要求外壳不直接依赖 core。
 pub use error::EngineError;
 pub use memory::memory_drain_snapshot;
+pub use pending_plan::{
+    ScheduledScanOutcome, dismiss_pending_plan, load_pending_plan, run_scheduled_scan,
+};
 pub use rinse_ai::ApplyReviewInput;
 pub use rinse_core::memory_drain::{
     MemoryDrainAdvice, MemoryDrainSnapshotReport, MemoryGrowthSignal, MemoryProcessGroup,
@@ -46,7 +50,7 @@ pub use rinse_core::space::{
 pub use rinse_core::{
     AppSource, ApplyItem, ApplyOutcome, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus,
     CleanAction, ConfigError, ConfigStore, DefaultPanelPreference, InstalledApp, MatchConfidence,
-    OrphanGroup, OrphanScanReport, PrivilegedAction, PrivilegedOutcomeItem,
+    OrphanGroup, OrphanScanReport, PendingPlanSnapshot, PrivilegedAction, PrivilegedOutcomeItem,
     PrivilegedRestoreAction, PrivilegedRollbackOutcomeItem, RecordPrivilegedRequest,
     RecordPrivilegedRollbackRequest, RinseConfig, RollbackOutcome, RollbackReport, RollbackRequest,
     RollbackStatus, RunningAppProcess, ScheduleConfig, UninstallApplyReport, UninstallApplyRequest,

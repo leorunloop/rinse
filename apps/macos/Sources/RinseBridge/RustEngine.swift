@@ -212,6 +212,38 @@ package struct RustEngine: RinseEngine {
         }
     }
 
+    /// 读取定时扫描待处理摘要（ABI 11）。
+    package func loadPendingPlan(home: String) async throws -> PendingPlanSnapshot? {
+        return try await Self.run(on: .global(qos: .userInitiated)) {
+            let request = try ContractCodec.encode(ConfigHomeRequest(home: home))
+            let json = String(decoding: request, as: UTF8.self)
+            let response = json.withCString { rinse_pending_plan_get_json($0) }
+            let envelope = try Self.take(
+                response,
+                as: PendingPlanEnvelope.self,
+                from: "rinse_pending_plan_get_json",
+                versioned: false
+            )
+            return envelope.snapshot
+        }
+    }
+
+    /// 忽略待处理摘要（ABI 11）。
+    package func dismissPendingPlan(home: String) async throws -> PendingPlanSnapshot? {
+        return try await Self.run(on: .global(qos: .userInitiated)) {
+            let request = try ContractCodec.encode(ConfigHomeRequest(home: home))
+            let json = String(decoding: request, as: UTF8.self)
+            let response = json.withCString { rinse_pending_plan_dismiss_json($0) }
+            let envelope = try Self.take(
+                response,
+                as: PendingPlanEnvelope.self,
+                from: "rinse_pending_plan_dismiss_json",
+                versioned: false
+            )
+            return envelope.snapshot
+        }
+    }
+
     /// 在 `queue` 上执行一段阻塞的调用，把结果交回 Swift 并发。
     ///
     /// 这些 C 函数会阻塞线程（扫描可达数十秒），所以交给 GCD，不占用 Swift 并发的协作线程池。

@@ -13,6 +13,7 @@ pub mod config;
 pub mod executor;
 pub mod memory_drain;
 pub mod model;
+pub mod pending_plan;
 pub mod planner;
 pub mod report;
 pub mod scanner;
@@ -44,6 +45,10 @@ pub use model::{
     Action, ChosenBy, DispatchTrace, EntryKind, FdaState, Finding, Operation, Panel, Plan,
     PressureLevel, Risk, SCHEMA_VERSION, ScanStats, SelectedItem, SkipNote, TargetId, WalkerKind,
     unix_now,
+};
+pub use pending_plan::{
+    MIN_PENDING_FRESHNESS_HOURS, PENDING_PLAN_SCHEMA_VERSION, PendingPlanError,
+    PendingPlanSnapshot, PendingPlanStore,
 };
 pub use planner::{MIB, PlanConfig, build};
 pub use report::{

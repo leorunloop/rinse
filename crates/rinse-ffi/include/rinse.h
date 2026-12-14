@@ -24,13 +24,14 @@
 // - `8`：新增重复文件查重的启动/轮询/取消入口。
 // - `9`：新增 APFS 本地快照与启发式空间诊断入口。
 // - `10`：新增配置读取/保存与清理后离线复核入口。
-#define RINSE_ABI_VERSION 10
+// - `11`：新增定时只读扫描待处理摘要读取与忽略入口。
+#define RINSE_ABI_VERSION 11
 
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
 
-// 返回本库的 C ABI 版本（当前为 10）。
+// 返回本库的 C ABI 版本（当前为 11）。
 //
 // 调用方应在启动时检查一次：与编译时假定的版本不一致，说明链接到了别的库或别的头文件。
 //
@@ -227,6 +228,26 @@ char *rinse_review_apply_json(const char *request_json);
 //
 // 无参数。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
 char *rinse_memory_drain_snapshot_json(void);
+
+// 读取待处理计划摘要；文件不存在时返回 `{"snapshot":null}`。
+//
+// 请求可为空指针、`"{}"` 或 `{"home":"/Users/alice"}`。
+//
+// # Safety
+//
+// `request_json` 必须为空指针或指向以 NUL 结尾、调用期间有效的 UTF-8 内存。
+// 返回值必须用 `rinse_string_free` 释放。
+char *rinse_pending_plan_get_json(const char *request_json);
+
+// 将现有待处理摘要原子标记为已忽略并返回更新后的包装。
+//
+// 请求可为空指针、`"{}"` 或 `{"home":"/Users/alice"}`。
+//
+// # Safety
+//
+// `request_json` 必须为空指针或指向以 NUL 结尾、调用期间有效的 UTF-8 内存。
+// 返回值必须用 `rinse_string_free` 释放。
+char *rinse_pending_plan_dismiss_json(const char *request_json);
 
 // 启动重复文件查重，返回 `SpaceDuplicateSnapshot` JSON。
 //

@@ -35,6 +35,14 @@ final class FakeEngine: RinseEngine, @unchecked Sendable {
             .failure(FakeEngineFailure("未配置提权回滚结果"))
         var memoryDrainResult: Result<MemoryDrainSnapshotReport, FakeEngineFailure> =
             .failure(FakeEngineFailure("未配置内存诊断快照"))
+        var configResult: Result<RinseConfig, FakeEngineFailure> = .success(.default)
+        var saveConfigResult: Result<RinseConfig, FakeEngineFailure>?
+        var configRequests: [String] = []
+        var saveConfigRequests: [(String, RinseConfig)] = []
+        var pendingPlanResult: Result<PendingPlanSnapshot?, FakeEngineFailure> = .success(nil)
+        var dismissPendingPlanResult: Result<PendingPlanSnapshot?, FakeEngineFailure> = .success(nil)
+        var pendingPlanHomes: [String] = []
+        var dismissPendingPlanHomes: [String] = []
         var uninstallScanRequests: [(String, String)] = []
         var orphanScanHomes: [String] = []
         var uninstallApplyRequests: [UninstallApplyRequest] = []
@@ -261,5 +269,59 @@ final class FakeEngine: RinseEngine, @unchecked Sendable {
 
     func memoryDrainSnapshot() async throws -> MemoryDrainSnapshotReport {
         try state.withLock { $0.memoryDrainResult }.get()
+    }
+
+    func setPendingPlan(_ plan: PendingPlanSnapshot?) {
+        state.withLock { $0.pendingPlanResult = .success(plan) }
+    }
+
+    func setConfig(_ config: RinseConfig) {
+        state.withLock { $0.configResult = .success(config) }
+    }
+
+    func loadConfig(home: String) async throws -> RinseConfig {
+        try state.withLock { state in
+            state.configRequests.append(home)
+            return state.configResult
+        }.get()
+    }
+
+    func saveConfig(home: String, config: RinseConfig) async throws -> RinseConfig {
+        try state.withLock { state in
+            state.saveConfigRequests.append((home, config))
+            if let result = state.saveConfigResult { return result }
+            state.configResult = .success(config)
+            return .success(config)
+        }.get()
+    }
+
+    func setDismissPendingPlanResult(_ plan: PendingPlanSnapshot?) {
+        state.withLock { $0.dismissPendingPlanResult = .success(plan) }
+    }
+
+    func loadPendingPlan(home: String) async throws -> PendingPlanSnapshot? {
+        try state.withLock { state in
+            state.pendingPlanHomes.append(home)
+            return state.pendingPlanResult
+        }.get()
+    }
+
+    func dismissPendingPlan(home: String) async throws -> PendingPlanSnapshot? {
+        try state.withLock { state in
+            state.dismissPendingPlanHomes.append(home)
+            return state.dismissPendingPlanResult
+        }.get()
+    }
+
+    var pendingPlanHomeCalls: [String] {
+        state.withLock { $0.pendingPlanHomes }
+    }
+
+    var dismissPendingPlanCalls: [String] {
+        state.withLock { $0.dismissPendingPlanHomes }
+    }
+
+    var saveConfigRequests: [(String, RinseConfig)] {
+        state.withLock { $0.saveConfigRequests }
     }
 }

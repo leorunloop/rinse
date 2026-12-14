@@ -207,6 +207,7 @@ WRITABLE_ALLOWLIST=(
     'crates/rinse-macos/src/trash.rs'
     'crates/rinse-macos/src/journal.rs'
     'crates/rinse-macos/src/config_store.rs'
+    'crates/rinse-macos/src/pending_plan_store.rs'
 )
 # 只读外部命令：快照透视只允许调用 `diskutil ... -plist`，不允许任何写盘 API。
 READ_ONLY_COMMAND_ALLOWLIST=(
@@ -245,7 +246,7 @@ done < <(
 )
 
 # ── 分层：协议外壳只经由用例层，不直接依赖平台层与规则层 ───────────────────
-for shell_crate in rinse-cli rinse-ffi; do
+for shell_crate in rinse-cli rinse-ffi rinsed; do
     if grep -nE '^rinse-(macos|ai)\b' "crates/$shell_crate/Cargo.toml"; then
         fail "分层" "$shell_crate 直接依赖了 rinse-macos / rinse-ai，应经由 rinse-engine"
     fi
