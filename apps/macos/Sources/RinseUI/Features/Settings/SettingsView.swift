@@ -6,13 +6,23 @@ import SwiftUI
 package struct RinseSettingsView: View {
     @State private var model: SettingsModel
     @State private var draftPath = ""
+    private let shellPreferences: ShellPreferences
+    private let fullDiskAccess: FullDiskAccess
+    private let onOpenFDAGuide: (() -> Void)?
 
+    @MainActor
     package init(
         engine: any RinseEngine,
         scheduleAgent: any ScheduleAgentManaging = NoopScheduleAgentManager(),
         onSaved: (@MainActor (RinseConfig) async -> Void)? = nil,
-        onPendingPlanChanged: (@MainActor (PendingPlanSnapshot?) async -> Void)? = nil
+        onPendingPlanChanged: (@MainActor (PendingPlanSnapshot?) async -> Void)? = nil,
+        shellPreferences: ShellPreferences? = nil,
+        fullDiskAccess: FullDiskAccess = .unknown,
+        onOpenFDAGuide: (() -> Void)? = nil
     ) {
+        self.shellPreferences = shellPreferences ?? ShellPreferences()
+        self.fullDiskAccess = fullDiskAccess
+        self.onOpenFDAGuide = onOpenFDAGuide
         _model = State(
             initialValue: SettingsModel(
                 engine: engine,
@@ -32,6 +42,45 @@ package struct RinseSettingsView: View {
                     }
                 }
                 Toggle("完成后播放提示音", isOn: $model.config.soundEnabled)
+            }
+
+            Section("菜单栏") {
+                Toggle(
+                    "在菜单栏显示 Rinse 图标",
+                    isOn: Binding(
+                        get: { shellPreferences.showMenuBarIcon },
+                        set: { shellPreferences.showMenuBarIcon = $0 }
+                    )
+                )
+                Toggle(
+                    "关闭主窗口时驻留菜单栏",
+                    isOn: Binding(
+                        get: { shellPreferences.keepRunningInMenuBar },
+                        set: { shellPreferences.keepRunningInMenuBar = $0 }
+                    )
+                )
+                .disabled(!shellPreferences.showMenuBarIcon)
+                if !shellPreferences.showMenuBarIcon {
+                    Text("关闭菜单栏图标后，Rinse 不会驻留后台；关闭主窗口会直接退出进程。")
+                        .font(Theme.fontCaption)
+                        .foregroundStyle(Theme.textTertiary)
+                }
+            }
+
+            Section("权限") {
+                HStack {
+                    Text("完全磁盘访问")
+                    Spacer()
+                    Text(fullDiskAccess.label)
+                        .foregroundStyle(fdaStatusTint)
+                }
+                Button("查看权限引导…") {
+                    onOpenFDAGuide?()
+                }
+                .disabled(onOpenFDAGuide == nil)
+                Text("Rinse 只用该权限读取受保护目录；扫描只读，清理仍可撤销，零网络上传。")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textTertiary)
             }
 
             Section("全局排除路径") {
@@ -124,6 +173,14 @@ package struct RinseSettingsView: View {
         case .active: "已启用"
         case .unavailable(let reason): reason
         case .failed(let message): "同步失败：\(message)"
+        }
+    }
+
+    private var fdaStatusTint: Color {
+        switch fullDiskAccess {
+        case .granted: Theme.accent
+        case .denied: Theme.caution
+        case .unknown: Theme.textTertiary
         }
     }
 

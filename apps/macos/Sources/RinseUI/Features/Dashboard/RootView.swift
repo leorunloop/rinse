@@ -34,6 +34,7 @@ package struct RootView: View {
                     isScanning: model.scanPhase == .scanning,
                     isSpaceScanning: model.isSpaceScanning,
                     isFullDiskAccess: model.fullDiskAccess == .granted,
+                    onOpenFDAGuide: { model.presentFDAGuide() },
                     onExcludePath: { await model.excludePath($0) },
                     onNavigate: { route in
                         switch route {
@@ -71,6 +72,18 @@ package struct RootView: View {
         )
         .tint(Theme.accent)
         .modifier(LiveUpdateLifecycle(model: model))
+        .sheet(
+            isPresented: Binding(
+                get: { model.isShowingFDAGuide },
+                set: { isPresented in
+                    if !isPresented, model.isShowingFDAGuide {
+                        model.dismissFDAGuide(remember: model.fullDiskAccess != .granted)
+                    }
+                }
+            )
+        ) {
+            FullDiskAccessGuideView(model: model)
+        }
         .onChange(of: model.scanPhase) { oldPhase, newPhase in
             if oldPhase == .scanning, newPhase == .done {
                 CompletionChime.playIfEnabled()

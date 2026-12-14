@@ -269,6 +269,12 @@ enum Theme {
     static let pageMaxWidth: CGFloat = 1_180
     /// 原生设置窗的固定内容宽度。
     static let settingsWindowWidth: CGFloat = 560
+    /// 菜单栏弹窗内容宽度。
+    static let menuBarPopoverWidth: CGFloat = 288
+    /// 完全磁盘访问权限引导页宽度。
+    static let fdaGuideWidth: CGFloat = 520
+    /// 菜单栏待处理提示圆点直径。
+    static let menuBarBadgeSize: CGFloat = 6
     /// 统一标题栏高度与非全屏交通灯安全内缩。
     static let chromeBarHeight: CGFloat = 52
     static let trafficLightInset: CGFloat = 84

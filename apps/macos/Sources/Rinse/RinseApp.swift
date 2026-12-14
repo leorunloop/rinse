@@ -33,14 +33,14 @@ struct RinseApp: App {
     )
 
     var body: some Scene {
-        WindowGroup("Rinse") {
-            RootView(model: model)
-                .task {
-                    await model.loadConfig()
-                    if Self.isAutoscanRequested {
-                        await model.scan()
-                    }
-                }
+        @Bindable var preferences = model.shellPreferences
+
+        Window("Rinse", id: "main") {
+            MainWindowHost(
+                model: model,
+                delegate: delegate,
+                isAutoscanRequested: Self.isAutoscanRequested
+            )
         }
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
@@ -95,23 +95,26 @@ struct RinseApp: App {
             }
         }
 
+        MenuBarExtra(isInserted: $preferences.showMenuBarIcon) {
+            MenuBarPopoverHost(model: model, delegate: delegate)
+        } label: {
+            MenuBarLabel(hasPendingPlan: model.actionablePendingPlan != nil)
+        }
+        .menuBarExtraStyle(.window)
+
         Settings {
-            RinseSettingsView(
-                engine: model.engine,
-                scheduleAgent: model.scheduleAgent,
-                onSaved: { saved in
-                    await model.adoptSavedConfig(saved)
-                    await model.refreshScheduleAgentState()
-                },
-                onPendingPlanChanged: { snapshot in
-                    model.pendingPlan = snapshot
-                }
-            )
+            RinseSettingsHost(model: model)
         }
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// 由主窗口宿主接线，实时读取 `effectiveKeepRunningInMenuBar`。
+    var shouldKeepRunningInMenuBar: () -> Bool = { false }
+    /// 由宿主提供，通过 SwiftUI 的 `openWindow` 唤回主窗口。
+    var activateMainWindow: () -> Void = {}
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         // 在 SwiftUI 创建 WindowGroup 之前清除历史窗口位置/平铺缓存，防止继承放大或平铺后的尺寸。
         clearSavedWindowFrames()
@@ -128,6 +131,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 从 Finder / open 启动时确保是前台普通应用（而不是菜单栏代理）。
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowWillClose(_:)),
+            name: NSWindow.willCloseNotification,
+            object: nil
+        )
     }
 
     private func clearSavedWindowFrames() {
@@ -139,6 +148,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        !shouldKeepRunningInMenuBar()
+    }
+
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication,
+        hasVisibleWindows flag: Bool
+    ) -> Bool {
+        sender.setActivationPolicy(.regular)
+        activateMainWindow()
+        sender.activate(ignoringOtherApps: true)
+        return true
+    }
+
+    @objc
+    private func windowWillClose(_ notification: Notification) {
+        Task { @MainActor [weak self] in
+            await Task.yield()
+            self?.hideDockIfOnlyMenuBarRemains()
+        }
+    }
+
+    private func hideDockIfOnlyMenuBarRemains() {
+        guard shouldKeepRunningInMenuBar() else { return }
+        let hasVisibleRegularWindow = NSApp.windows.contains { window in
+            !(window is NSPanel)
+                && window.styleMask.contains(.titled)
+                && window.isVisible
+        }
+        if !hasVisibleRegularWindow {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 }

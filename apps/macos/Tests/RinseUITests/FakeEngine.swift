@@ -324,4 +324,8 @@ final class FakeEngine: RinseEngine, @unchecked Sendable {
     var saveConfigRequests: [(String, RinseConfig)] {
         state.withLock { $0.saveConfigRequests }
     }
+
+    var loadConfigHomes: [String] {
+        state.withLock { $0.configRequests }
+    }
 }

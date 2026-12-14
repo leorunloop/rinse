@@ -9,6 +9,7 @@ struct SpaceView: View {
     let isScanning: Bool
     let isSpaceScanning: Bool
     let isFullDiskAccess: Bool
+    let onOpenFDAGuide: () -> Void
     /// 由 AppModel 把路径原子写入全局排除列表。
     let onExcludePath: (String) async -> String?
     let onNavigate: (AppRoute) -> Void
@@ -61,6 +62,7 @@ struct SpaceView: View {
                         space: space,
                         isFullDiskAccess: isFullDiskAccess,
                         onChooseDirectory: chooseDirectory,
+                        onOpenFDAGuide: onOpenFDAGuide,
                         onGuide: { space.guide($0) },
                         onExclude: { entry in
                             Task {

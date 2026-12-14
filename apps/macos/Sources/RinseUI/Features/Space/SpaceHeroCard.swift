@@ -7,6 +7,7 @@ struct SpaceHeroCard: View {
     @Bindable var space: SpaceViewModel
     let isFullDiskAccess: Bool
     let onChooseDirectory: () -> Void
+    let onOpenFDAGuide: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var isShowingInsight = false
@@ -130,12 +131,10 @@ struct SpaceHeroCard: View {
                         .truncationMode(.tail)
                     Spacer(minLength: Theme.spacing8)
                     if !isFullDiskAccess {
-                        Button("前往系统设置") {
-                            openFullDiskAccessSettings()
-                        }
-                        .buttonStyle(.plain)
-                        .font(Theme.fontMicro)
-                        .foregroundStyle(Theme.accent)
+                        Button("前往系统设置", action: onOpenFDAGuide)
+                            .buttonStyle(.plain)
+                            .font(Theme.fontMicro)
+                            .foregroundStyle(Theme.accent)
                     }
                 }
                 .foregroundStyle(Theme.textTertiary(for: contrast))
@@ -209,14 +208,6 @@ struct SpaceHeroCard: View {
         }
     }
 
-    private func openFullDiskAccessSettings() {
-        guard
-            let url = URL(
-                string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
-            )
-        else { return }
-        NSWorkspace.shared.open(url)
-    }
 }
 
 /// 无底轨的四段空间构成条。

@@ -7,6 +7,7 @@ struct SpaceResultsView: View {
     @Bindable var space: SpaceViewModel
     let isFullDiskAccess: Bool
     let onChooseDirectory: () -> Void
+    let onOpenFDAGuide: () -> Void
     let onGuide: (SpaceGuideTarget) -> Void
     /// 把路径加入全局排除列表。
     let onExclude: (SpaceEntry) -> Void
@@ -30,7 +31,8 @@ struct SpaceResultsView: View {
             SpaceHeroCard(
                 space: space,
                 isFullDiskAccess: isFullDiskAccess,
-                onChooseDirectory: onChooseDirectory
+                onChooseDirectory: onChooseDirectory,
+                onOpenFDAGuide: onOpenFDAGuide
             )
 
             SpaceToolbarView(space: space)

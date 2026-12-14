@@ -18,6 +18,24 @@ struct LiveUpdateLifecycle: ViewModifier {
             ) { _ in
                 model.setWindowVisible(Self.hasVisibleWindow)
             }
+            .onReceive(
+                NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+            ) { _ in
+                model.setWindowVisible(Self.hasVisibleWindow)
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
+            ) { notification in
+                let closingWindow = notification.object as? NSWindow
+                if Self.isMainWindow(closingWindow) {
+                    model.setWindowVisible(false)
+                } else {
+                    Task { @MainActor in
+                        await Task.yield()
+                        model.setWindowVisible(Self.hasVisibleWindow)
+                    }
+                }
+            }
             .onReceive(workspace.publisher(for: NSWorkspace.willSleepNotification)) { _ in
                 model.systemWillSleep()
             }
@@ -31,13 +49,22 @@ struct LiveUpdateLifecycle: ViewModifier {
             }
     }
 
-    /// 还有没有看得见的主窗口。
+    /// 主窗口是否真实可见且未被遮挡。
     ///
-    /// 只看带标题栏的窗口：弹出的说明、悬停提示各自也是窗口，它们的出现与消失不该影响刷新。
-    /// 一个带标题栏的窗口都还没有（界面刚出现）时按可见算，之后由可见性通知纠正。
+    /// 只认标题为 `Rinse` 的常规窗口：设置窗、菜单栏面板与弹出说明都不是主窗口。
+    /// 主窗口关闭后必须立即为 `false`，否则菜单栏常驻时 1 Hz 采样会在后台空转。
     private static var hasVisibleWindow: Bool {
-        let titledWindows = NSApp.windows.filter { $0.styleMask.contains(.titled) }
-        return titledWindows.isEmpty
-            || titledWindows.contains { $0.isVisible && $0.occlusionState.contains(.visible) }
+        NSApp.windows.contains { window in
+            isMainWindow(window)
+                && window.isVisible
+                && window.occlusionState.contains(.visible)
+        }
+    }
+
+    private static func isMainWindow(_ window: NSWindow?) -> Bool {
+        guard let window else { return false }
+        return !(window is NSPanel)
+            && window.title == "Rinse"
+            && window.styleMask.contains(.titled)
     }
 }

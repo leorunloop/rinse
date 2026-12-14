@@ -17,6 +17,14 @@ extension AppModel {
         }
     }
 
+    /// 扫描根取内核报告的 home（它认 `RINSE_HOME`），不另外去问系统；还没读到过就现读一次。
+    func scanRoot() async throws -> String {
+        if let home = status?.home {
+            return home
+        }
+        return try await engine.status().home
+    }
+
     /// 接收设置窗或菜单栏保存后的配置，并同步所有常驻消费者。
     package func adoptSavedConfig(_ saved: RinseConfig) async {
         config = saved

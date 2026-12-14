@@ -85,6 +85,15 @@ package final class AppModel {
     package private(set) var topMemoryProcesses: [ProcessEntry] = []
     /// 是否正在概览页内展示「释放内存」整页子视图。
     package private(set) var isShowingMemoryDrain = false
+
+    /// 供跨文件外壳扩展切换内存子页，同时保持字段的私有 setter。
+    func setMemoryDrainPresentation(_ showing: Bool) {
+        if showing {
+            route = .overview
+        }
+        isShowingMemoryDrain = showing
+    }
+
     /// 空间扫描是否在后台进行，供四段导航显示呼吸点。
     package private(set) var isSpaceScanning = false
     package private(set) var route: AppRoute = .overview
@@ -122,6 +131,10 @@ package final class AppModel {
     package let space: SpaceViewModel
     /// 定时只读扫描代理；真实 App 注入 LaunchAgent 实现，单测用假实现。
     package let scheduleAgent: any ScheduleAgentManaging
+    /// 菜单栏图标、驻留与首次 FDA 引导偏好。
+    package let shellPreferences: ShellPreferences
+    /// FDA 引导的轻量展示状态与系统跳转器。
+    package let shellState: AppShellState
     /// 待处理摘要与调度状态的可观察容器。
     package let pendingPlanState: PendingPlanState
     /// 内核接口对不上时的说明；对得上为 `nil`。对不上就不再调用内核的任何入口。
@@ -145,10 +158,14 @@ package final class AppModel {
         engine: any RinseEngine,
         uninstallSystem: any UninstallSystemService = NoopUninstallSystemService(),
         memoryDrainSystem: any MemoryDrainSystemService = NoopMemoryDrainSystemService(),
-        scheduleAgent: any ScheduleAgentManaging = NoopScheduleAgentManager()
+        scheduleAgent: any ScheduleAgentManaging = NoopScheduleAgentManager(),
+        shellPreferences: ShellPreferences = ShellPreferences(),
+        fdaGuideSystem: any FDAGuideSystemOpening = SystemFDAGuideOpener()
     ) {
         self.engine = engine
         self.scheduleAgent = scheduleAgent
+        self.shellPreferences = shellPreferences
+        shellState = AppShellState(system: fdaGuideSystem)
         pendingPlanState = PendingPlanState()
         uninstall = UninstallModel(
             engine: engine,
@@ -370,17 +387,6 @@ package final class AppModel {
         route = .space
     }
 
-    /// 在概览页内打开「释放内存」整页子视图。
-    package func openMemoryDrain() {
-        route = .overview
-        isShowingMemoryDrain = true
-    }
-
-    /// 关闭「释放内存」子视图，回到概览仪表台。
-    package func closeMemoryDrain() {
-        isShowingMemoryDrain = false
-    }
-
     /// 切到独立扫描页；若未在扫描且内核兼容则触发扫描，若已在扫描中则仅切回扫描页。
     package func startOrOpenScan() async {
         isShowingMemoryDrain = false
@@ -489,11 +495,4 @@ package final class AppModel {
         cleanPhase = .idle
     }
 
-    /// 扫描根取内核报告的 home（它认 `RINSE_HOME`），不另外去问系统；还没读到过就现读一次。
-    private func scanRoot() async throws -> String {
-        if let home = status?.home {
-            return home
-        }
-        return try await engine.status().home
-    }
 }
