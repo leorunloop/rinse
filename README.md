@@ -49,22 +49,22 @@
 ## 下载与安装
 
 1. 到 [Releases](https://github.com/leorunloop/rinse/releases/latest) 下载最新的
-   `Rinse-<tag>-macos-arm64.zip`（例如 `Rinse-v0.1.0-macos-arm64.zip`）。
-2. 解压，把 `Rinse.app` 拖进 `/Applications`。
+   `Rinse-<tag>-macos-arm64.dmg`（或 `.zip`，例如 `Rinse-0.1.13-macos-arm64.dmg`）。
+2. 打开 DMG（或解压 ZIP），把 `Rinse.app` 拖进 `/Applications`。
 3. 首次打开：在 Finder 里 **右键 → 打开**（或在「系统设置 → 隐私与安全性」里点「仍要打开」）。
 
-**如果提示「Rinse 已损坏，无法打开」**：这是 macOS 对未经公证的下载文件的默认拦截，
+**如果提示「Rinse 已损坏，无法打开」**：这是 macOS 对未经公证的开源下载文件的默认拦截，
 不是文件损坏。执行一次即可：
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Rinse.app
 ```
 
-然后再打开。当前版本是 **ad-hoc 签名、未公证**，只发布 **Apple Silicon（arm64）** 构建；
+然后再打开。当前版本走 **GitHub Releases 开源分发（ad-hoc 签名、未公证）**，只发布 **Apple Silicon（arm64）** 构建；
 Intel Mac 或想要通用二进制，需要按下面的「从源码构建」自行编译。
 
-首次使用请在 **系统设置 → 隐私与安全性 → 完全磁盘访问** 里勾选 Rinse，
-否则 `~/Library/Mail` 等目录读不到，界面会把数字写成「至少约」并注明原因。
+首次打开时如尚未授予 **完全磁盘访问** 权限，应用内会弹出独立的权限引导页说明能力差异并直达系统设置；
+跳过也能正常使用基础功能，受限目录会明确标注。
 
 ## 上手三步
 
@@ -138,18 +138,19 @@ cargo run -p rinse-cli -- plan --panel heavy --json
 ```
 
 命令行的 JSON 契约（`schema_version = 2`）与桌面端共用同一份内核，
-跨语言只传 UTF-8 JSON，C ABI 版本为 4。
+跨语言只传 UTF-8 JSON，当前 C ABI 版本为 11。
 
 | 目录 | 职责 |
 |---|---|
-| [crates/rinse-core](crates/rinse-core/) | 纯逻辑：模型、扫描、计划、执行与回滚编排、别名与作用域校验（`#![forbid(unsafe_code)]`） |
-| [crates/rinse-macos](crates/rinse-macos/) | 平台层：`getattrlistbulk` 遍历、目标表、系统读数、`.app` 解析、废纸篓与 journal |
-| [crates/rinse-ai](crates/rinse-ai/) | 面板裁定：按磁盘可用率与内存压力选档并给出理由 |
-| [crates/rinse-engine](crates/rinse-engine/) | 用例层：把采集、裁定与核心逻辑串成完整用例，CLI 与 C ABI 共用 |
-| [crates/rinse-ffi](crates/rinse-ffi/) | C ABI：头文件由 cbindgen 生成 |
+| [crates/rinse-core](crates/rinse-core/) | 纯逻辑：模型、扫描、计划、配置与排除规则、空间树与执行回滚编排（`#![forbid(unsafe_code)]`） |
+| [crates/rinse-macos](crates/rinse-macos/) | 平台层：`getattrlistbulk` 遍历、系统读数、`.app` 解析、APFS 快照只读透视、废纸篓与原子存储 |
+| [crates/rinse-ai](crates/rinse-ai/) | 离线规则策略：选档、内存诊断、空间诊断与清理后「漂洗」复核 |
+| [crates/rinse-engine](crates/rinse-engine/) | 用例层：把采集、裁定与核心逻辑串成完整用例，CLI、守护进程与 C ABI 共用 |
+| [crates/rinse-ffi](crates/rinse-ffi/) | C ABI：头文件由 cbindgen 生成（当前 ABI 11） |
 | [crates/rinse-cli](crates/rinse-cli/) | 只读命令 `rinse`：五个子命令 |
+| [crates/rinsed](crates/rinsed/) | 按需拉起式用户级定时只读扫描守护进程（平时 0 内存常驻，绝不自动删文件） |
 | [crates/rinse-testkit](crates/rinse-testkit/) | 测试夹具：在临时目录里搭一个假的 `$HOME` |
-| [apps/macos](apps/macos/README.md) | SwiftUI 桌面端：概览、清理、卸载与孤立残留 |
+| [apps/macos](apps/macos/README.md) | SwiftUI 桌面端：概览、清理、卸载、空间透视、原生设置窗、菜单栏常驻与 FDA 引导 |
 
 架构与安全模型见 [apps/macos/README.md](apps/macos/README.md)；
 界面令牌、模块边界与测试组织也都在那里。
@@ -159,9 +160,9 @@ cargo run -p rinse-cli -- plan --panel heavy --json
 | 里程碑 | 范围 | 状态 |
 |---|---|---|
 | M1 | 只读扫描闭环、JSON 契约、零写盘 | 已完成 |
-| M2 | 写路径：移入废纸篓、journal + 回滚、一次性提权 | 已完成（桌面端） |
-| M3 | 桌面端：概览 / 清理 / 卸载 / 孤立残留 | 进行中 |
-| M4 | 分发：Developer ID 签名与公证、通用二进制、自动更新 | 未开始（当前为 ad-hoc 签名 + zip） |
+| M2 | 写路径与守护进程：废纸篓 + journal 回滚、卸载、内存释放、空间透视、配置持久化与 `rinsed` 定时扫描 | 已完成（ABI 11） |
+| M3 | 桌面端：四段工作台、原生设置窗、菜单栏常驻外壳与独立 FDA 权限引导页 | 已完成 |
+| M4 | Apple Developer ID 签名公证、通用二进制、自动更新 | 暂缓（当前走 GitHub Releases 开源分发：`.dmg` / `.zip`） |
 
 ## 关于名字
 
