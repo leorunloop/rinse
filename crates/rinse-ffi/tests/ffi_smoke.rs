@@ -68,10 +68,10 @@ fn scan_request(home: &Path, panel: &str) -> String {
 }
 
 #[test]
-fn abi_version_is_five() {
-    // 2：sample；3：apply/rollback；4：软件卸载 6 个入口；5：内存诊断快照。
-    assert_eq!(rinse_ffi::rinse_abi_version(), 5);
-    assert_eq!(rinse_ffi::RINSE_ABI_VERSION, 5);
+fn abi_version_is_nine() {
+    // 2：sample；3：apply/rollback；4：软件卸载；5：内存诊断；6：空间透视；7：空间清理；8：重复文件；9：快照与诊断。
+    assert_eq!(rinse_ffi::rinse_abi_version(), 9);
+    assert_eq!(rinse_ffi::RINSE_ABI_VERSION, 9);
 }
 
 #[test]

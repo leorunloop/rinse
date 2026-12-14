@@ -162,7 +162,7 @@ package struct RustEngine: RinseEngine {
     /// 在 `queue` 上执行一段阻塞的调用，把结果交回 Swift 并发。
     ///
     /// 这些 C 函数会阻塞线程（扫描可达数十秒），所以交给 GCD，不占用 Swift 并发的协作线程池。
-    private static func run<Value: Sendable>(
+    static func run<Value: Sendable>(
         on queue: DispatchQueue,
         _ work: @escaping @Sendable () throws -> Value
     ) async throws -> Value {
@@ -176,7 +176,7 @@ package struct RustEngine: RinseEngine {
     /// 接管 Rust 交出来的堆字符串：解码成 `Payload`，并释放原指针。
     ///
     /// `function` 是返回这个指针的 C 函数名，只用于错误说明。
-    private static func take<Payload: Decodable>(
+    static func take<Payload: Decodable>(
         _ pointer: UnsafeMutablePointer<CChar>?,
         as type: Payload.Type,
         from function: String,

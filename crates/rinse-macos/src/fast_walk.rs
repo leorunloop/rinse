@@ -21,7 +21,7 @@
 
 mod context;
 mod dir;
-mod record;
+pub(crate) mod record;
 
 use std::io;
 use std::os::unix::fs::MetadataExt;

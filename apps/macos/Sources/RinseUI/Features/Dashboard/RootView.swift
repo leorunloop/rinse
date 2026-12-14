@@ -27,6 +27,23 @@ package struct RootView: View {
             case .uninstall:
                 UninstallView(model: model, isFullScreen: isFullScreen)
                     .transition(reduceMotion ? .identity : .opacity)
+            case .space:
+                SpaceView(
+                    space: model.space,
+                    isFullScreen: isFullScreen,
+                    isScanning: model.scanPhase == .scanning,
+                    isSpaceScanning: model.isSpaceScanning,
+                    isFullDiskAccess: model.fullDiskAccess == .granted,
+                    onNavigate: { route in
+                        switch route {
+                        case .overview: model.openOverview()
+                        case .scan: model.openScanResults()
+                        case .uninstall: model.openUninstall()
+                        case .space: model.openSpace()
+                        }
+                    }
+                )
+                .transition(reduceMotion ? .identity : .opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: model.route)

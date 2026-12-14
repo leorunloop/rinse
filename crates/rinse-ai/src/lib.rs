@@ -10,8 +10,13 @@
 #![forbid(unsafe_code)]
 
 pub mod drain;
+pub mod space_policy;
 
 pub use drain::{HeuristicDrainPolicy, MemoryDrainPolicy, POLICY_NAME};
+pub use space_policy::{
+    HeuristicSpacePolicy, SpaceCategoryStats, SpaceDiagnosisDirectory, SpaceDiagnosisSummary,
+    SpaceInsightAdvice, SpaceInsightPolicy,
+};
 
 use rinse_core::text::{format_bytes, pressure_label};
 use rinse_core::{DiskStat, MemoryStat, Panel};

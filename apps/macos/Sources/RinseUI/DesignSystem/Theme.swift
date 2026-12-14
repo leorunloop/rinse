@@ -83,6 +83,60 @@ enum Theme {
     /// 键盘焦点外描边。
     static let focusRing = accent.opacity(0.65)
 
+    // MARK: 空间透视专用语义色（四段构成与行内占比）
+
+    /// 已扫描目录段：主海盐青。
+    static let spaceCompositionScanned = accent
+    /// 未扫描或受保护段：深暖灰。
+    static let spaceCompositionUnscanned = spaceProtectedFill
+    /// APFS 可清除空间段：浅暖灰。
+    static let spaceCompositionPurgeable = spacePurgeableFill
+    /// 真实可用空间段：极浅纸底，保留呼吸留白。
+    static let spaceCompositionAvailable = spaceAvailableFill
+    /// 扫描扫光条的最大不透明度。
+    static let spaceShimmerOpacity = 0.34
+    /// 扫光条宽度占轨道的比例。
+    static let spaceShimmerWidthRatio = 0.28
+
+    // MARK: 空间透视（四段构成条与目录占比条）
+
+    /// 四段构成条中的未扫描或受保护空间：深暖灰。
+    static let spaceProtectedFill = Color(light: 0x8D8273, dark: 0x706B63)
+    /// 四段构成条中的 APFS 可清除空间：浅暖灰。
+    static let spacePurgeableFill = Color(light: 0xCFC6B6, dark: 0x4B4742)
+    /// 四段构成条中的真实可用空间：极浅纸底。
+    static let spaceAvailableFill = Color(light: 0xEDE8DE, dark: 0x41474E)
+    /// 目录行底层占比条的极低不透明度。
+    static let spaceRowShareOpacity = 0.08
+    /// 空间构成条高度。
+    static let spaceBarHeight: CGFloat = 8
+    /// 图例圆点尺寸。
+    static let spaceLegendDot: CGFloat = 6
+    /// 空间列表的物理体积列宽。
+    static let spaceSizeColumnWidth: CGFloat = 68
+    /// 空间列表行的文件图标尺寸。
+    static let spaceRowIconSize: CGFloat = 24
+    /// 空间引导卡最大宽度。
+    static let spaceIntroCardMaxWidth: CGFloat = 520
+    /// 空间扫描进度卡最大宽度。
+    static let spaceProgressCardMaxWidth: CGFloat = 620
+    /// 底部悬浮暂存栏为列表预留的安全滚动留白。
+    static let spaceStagingBarClearance: CGFloat = 88
+    /// 暂存二次确认弹窗宽度。
+    static let spaceConfirmSheetWidth: CGFloat = 540
+    /// 暂存二次确认清单最大高度。
+    static let spaceConfirmListMaxHeight: CGFloat = 320
+    /// 本地快照弹窗宽度。
+    static let spaceSnapshotSheetWidth: CGFloat = 620
+    /// 本地快照弹窗高度。
+    static let spaceSnapshotSheetHeight: CGFloat = 520
+    /// 空间诊断说明 Popover 宽度。
+    static let spaceInsightPopoverWidth: CGFloat = 320
+    /// 快照行最小高度。
+    static let spaceSnapshotRowMinHeight: CGFloat = 58
+    /// 复制快照命令后的反馈停留时长。
+    static let spaceCopiedFeedbackNanoseconds: UInt64 = 1_200_000_000
+
     // MARK: 语义色（只用于风险等级、内存压力警告与错误）
 
     static let safe = Color(light: 0x157A4B, dark: 0x4ADE80)

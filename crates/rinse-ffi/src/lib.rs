@@ -40,7 +40,11 @@ use serde::{Deserialize, Serialize};
 /// - `3`：新增 `rinse_apply_json` 与 `rinse_rollback_json`（M2 写路径）。
 /// - `4`：新增软件卸载的列表/扫描/执行/提权回写/回滚入口。
 /// - `5`：新增内存诊断快照入口 `rinse_memory_drain_snapshot_json`。
-pub const RINSE_ABI_VERSION: u32 = 5;
+/// - `6`：新增空间透视的启动/轮询/取消/列表/切片/释放入口。
+/// - `7`：新增空间透视安全暂存入口 `rinse_space_apply_json`。
+/// - `8`：新增重复文件查重的启动/轮询/取消入口。
+/// - `9`：新增 APFS 本地快照与启发式空间诊断入口。
+pub const RINSE_ABI_VERSION: u32 = 9;
 
 /// 桌面端轮询 [`rinse_sample_json`] 的预期节奏；用来识别「隔了太久」的样本。
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -79,7 +83,7 @@ enum FfiError {
     NulInResponse,
 }
 
-/// 返回本库的 C ABI 版本（当前为 4）。
+/// 返回本库的 C ABI 版本（当前为 9）。
 ///
 /// 调用方应在启动时检查一次：与编译时假定的版本不一致，说明链接到了别的库或别的头文件。
 ///
@@ -378,7 +382,13 @@ fn log_failure(entry: &str, detail: &dyn Display) {
 }
 
 mod memory_ffi;
+mod space_duplicates_ffi;
+mod space_ffi;
+mod space_insight_ffi;
 mod uninstall_ffi;
 
 pub use memory_ffi::*;
+pub use space_duplicates_ffi::*;
+pub use space_ffi::*;
+pub use space_insight_ffi::*;
 pub use uninstall_ffi::*;

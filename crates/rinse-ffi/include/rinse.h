@@ -19,13 +19,17 @@
 // - `3`：新增 `rinse_apply_json` 与 `rinse_rollback_json`（M2 写路径）。
 // - `4`：新增软件卸载的列表/扫描/执行/提权回写/回滚入口。
 // - `5`：新增内存诊断快照入口 `rinse_memory_drain_snapshot_json`。
-#define RINSE_ABI_VERSION 5
+// - `6`：新增空间透视的启动/轮询/取消/列表/切片/释放入口。
+// - `7`：新增空间透视安全暂存入口 `rinse_space_apply_json`。
+// - `8`：新增重复文件查重的启动/轮询/取消入口。
+// - `9`：新增 APFS 本地快照与启发式空间诊断入口。
+#define RINSE_ABI_VERSION 9
 
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
 
-// 返回本库的 C ABI 版本（当前为 4）。
+// 返回本库的 C ABI 版本（当前为 9）。
 //
 // 调用方应在启动时检查一次：与编译时假定的版本不一致，说明链接到了别的库或别的头文件。
 //
@@ -194,6 +198,121 @@ void rinse_string_free(char *string);
 //
 // 无参数。返回值非空时必须用 [`rinse_string_free`] 释放，且只释放一次。
 char *rinse_memory_drain_snapshot_json(void);
+
+// 启动重复文件查重，返回 `SpaceDuplicateSnapshot` JSON。
+//
+// 请求：`{"session_id":"space-...","min_bytes":1000000}`；`min_bytes` 省略时为 1 MB。
+// 直接复用当前会话的目录树，后台执行三级漏斗。
+//
+// # Safety
+//
+// `request_json` 必须是空指针，或指向以 NUL 结尾、调用期间有效的 UTF-8 内存。
+// 返回值非空时必须用 `rinse_string_free` 释放。
+char *rinse_space_duplicates_start_json(const char *request_json);
+
+// 轮询重复文件查重，返回 `SpaceDuplicateSnapshot` JSON。
+//
+// 请求：`{"session_id":"space-..."}`。
+//
+// # Safety
+//
+// 同 [`rinse_space_duplicates_start_json`]。
+char *rinse_space_duplicates_poll_json(const char *request_json);
+
+// 取消重复文件查重，返回当前 `SpaceDuplicateSnapshot` JSON。
+//
+// 请求：`{"session_id":"space-..."}`。
+//
+// # Safety
+//
+// 同 [`rinse_space_duplicates_start_json`]。
+char *rinse_space_duplicates_cancel_json(const char *request_json);
+
+// 启动一次空间扫描，返回 `SpaceScanStartResponse` JSON。
+//
+// 请求：`{"scope":{"kind":"home"}}`、`{"scope":{"kind":"full_disk"}}` 或
+// `{"scope":{"kind":"custom_path","path":"/Users/alice/Downloads"}}`。
+// 新扫描会自动取消并释放旧会话。
+//
+// 失败返回空指针。扫描在后台线程执行，本调用立即返回。
+//
+// # Safety
+//
+// `request_json` 必须是空指针，或指向以 NUL 结尾、调用期间有效的 UTF-8 内存。
+// 返回值非空时必须用 `rinse_string_free` 释放。
+char *rinse_space_scan_start_json(const char *request_json);
+
+// 轮询空间扫描，返回 `SpaceScanSnapshot` JSON。
+//
+// 请求：`{"session_id":"space-..."}`。
+//
+// # Safety
+//
+// 同 [`rinse_space_scan_start_json`]。
+char *rinse_space_scan_poll_json(const char *request_json);
+
+// 取消空间扫描，返回当前 `SpaceScanSnapshot` JSON。
+//
+// # Safety
+//
+// 同 [`rinse_space_scan_start_json`]。
+char *rinse_space_scan_cancel_json(const char *request_json);
+
+// 查询一层子节点，返回 `SpaceChildrenPage` JSON。
+//
+// 请求：`{"session_id":"space-...","node_id":0,"sort":"alloc_bytes_desc","limit":200}`。
+//
+// # Safety
+//
+// 同 [`rinse_space_scan_start_json`]。
+char *rinse_space_list_children_json(const char *request_json);
+
+// 查询快捷切片，返回 `SpaceSlicePage` JSON。
+//
+// 请求：`{"session_id":"space-...","kind":"large_files","sort":"alloc_bytes_desc","limit":200}`。
+//
+// # Safety
+//
+// 同 [`rinse_space_scan_start_json`]。
+char *rinse_space_query_slice_json(const char *request_json);
+
+// 将勾选节点安全移入废纸篓，返回 `SpaceApplyReport` JSON。
+//
+// 请求：`{"session_id":"space-...","node_ids":[4,7]}`。
+// 服务端会重新校验保护态、父子嵌套与云端占位，不信任客户端的勾选结果。
+//
+// # Safety
+//
+// 同 [`rinse_space_scan_start_json`]。
+char *rinse_space_apply_json(const char *request_json);
+
+// 释放空间会话，返回 `SpaceSessionFreeResponse` JSON。
+//
+// 请求：`{"session_id":"space-..."}`。
+//
+// # Safety
+//
+// 同 [`rinse_space_scan_start_json`]。
+char *rinse_space_session_free_json(const char *request_json);
+
+// 查询 APFS 本地快照，返回 `SpaceSnapshotReport` JSON。
+//
+// 请求：`{"session_id":"space-..."}`、`{"mount_point":"/"}` 或 `{}`。
+//
+// # Safety
+//
+// `request_json` 必须指向以 NUL 结尾、调用期间有效的 UTF-8 内存。
+// 返回值非空时必须用 `rinse_string_free` 释放。
+char *rinse_space_snapshots_json(const char *request_json);
+
+// 查询启发式空间诊断，返回 `SpaceInsightReport` JSON。
+//
+// 请求：`{"session_id":"space-..."}`。
+//
+// # Safety
+//
+// 同 [`rinse_space_snapshots_json`]。
+char *rinse_space_insight_json(const char *request_json);
 
 // 枚举第三方已安装应用，返回 `InstalledApp[]` JSON。
 //

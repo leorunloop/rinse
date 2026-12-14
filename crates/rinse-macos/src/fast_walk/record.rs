@@ -19,9 +19,11 @@
 //! | `ATTR_CMN_DEVID` | `dev_t` | 4 |
 //! | `ATTR_CMN_OBJTYPE` | `fsobj_type_t` | 4 |
 //! | `ATTR_CMN_MODTIME` | `timespec` | 16 |
+//! | `ATTR_CMN_FLAGS` | `u32` | 4 |
 //! | `ATTR_CMN_FILEID` | `u64` | 8 |
 //! | `ATTR_FILE_LINKCOUNT` | `u32` | 4 |
 //! | `ATTR_FILE_TOTALSIZE` | `off_t` | 8 |
+//! | `ATTR_FILE_ALLOCSIZE` | `off_t` | 8 |
 //! | 名称数据（NUL 结尾） | 字节串 | 变长 |
 //!
 //! 所有属性一律 4 字节对齐（包括 64 位类型），因此解析时不做任何填充计算。
@@ -49,7 +51,7 @@ const VLNK: u32 = 5;
 
 /// 目录条目的类型，只区分遍历关心的几种。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ObjectKind {
+pub(crate) enum ObjectKind {
     /// 普通文件。
     Regular,
     /// 目录。
@@ -73,21 +75,27 @@ impl ObjectKind {
 
 /// 一条解析后的目录条目。
 #[derive(Debug)]
-pub(super) struct EntryRecord<'a> {
+pub(crate) struct EntryRecord<'a> {
     /// 条目名（不含结尾的 NUL）。原始字节，不保证是 UTF-8。
-    pub(super) name: &'a [u8],
-    pub(super) kind: ObjectKind,
+    pub(crate) name: &'a [u8],
+    pub(crate) kind: ObjectKind,
     /// 所在设备号，表示法与 `MetadataExt::dev` 一致。
-    pub(super) device: u64,
-    pub(super) file_id: u64,
-    pub(super) link_count: u32,
+    pub(crate) device: u64,
+    pub(crate) file_id: u64,
+    pub(crate) link_count: u32,
     /// 所有 fork 的逻辑大小之和。内核按有符号数返回。
-    pub(super) total_size: i64,
-    pub(super) modified_unix: Option<u64>,
+    pub(crate) total_size: i64,
+    /// 真实物理分配字节数；目录没有该属性时为 0。
+    pub(crate) alloc_size: i64,
+    /// 是否为 iCloud / FileProvider 云端占位（`SF_DATALESS`）。
+    pub(crate) is_dataless: bool,
+    /// 是否带 BSD `UF_HIDDEN`。
+    pub(crate) is_hidden: bool,
+    pub(crate) modified_unix: Option<u64>,
 }
 
 /// 向内核请求的属性集合。
-pub(super) fn requested_attributes() -> libc::attrlist {
+pub(crate) fn requested_attributes() -> libc::attrlist {
     libc::attrlist {
         bitmapcount: libc::ATTR_BIT_MAP_COUNT,
         reserved: 0,
@@ -97,10 +105,11 @@ pub(super) fn requested_attributes() -> libc::attrlist {
             | libc::ATTR_CMN_OBJTYPE
             // 没有修改时间就算不出 `age_days`，强力洗的年龄闸门会把所有谨慎项都跳过。
             | libc::ATTR_CMN_MODTIME
-            | libc::ATTR_CMN_FILEID,
+            | libc::ATTR_CMN_FILEID
+            | libc::ATTR_CMN_FLAGS,
         volattr: 0,
         dirattr: 0,
-        fileattr: libc::ATTR_FILE_LINKCOUNT | libc::ATTR_FILE_TOTALSIZE,
+        fileattr: libc::ATTR_FILE_LINKCOUNT | libc::ATTR_FILE_TOTALSIZE | libc::ATTR_FILE_ALLOCSIZE,
         forkattr: 0,
     }
 }
@@ -108,7 +117,7 @@ pub(super) fn requested_attributes() -> libc::attrlist {
 /// 从缓冲区开头切出一条记录并解析，返回它和剩余的缓冲区。
 ///
 /// 返回 `None` 表示布局不符合预期（长度越界、缺名字等），调用方按「读不完」处理。
-pub(super) fn split_first(buf: &[u8]) -> Option<(EntryRecord<'_>, &[u8])> {
+pub(crate) fn split_first(buf: &[u8]) -> Option<(EntryRecord<'_>, &[u8])> {
     let len = usize::try_from(read_u32(buf, 0)?).ok()?;
     if len < RECORD_HEADER_LEN {
         return None;
@@ -150,6 +159,12 @@ fn parse_record(record: &[u8]) -> Option<EntryRecord<'_>> {
         offset += TIMESPEC_LEN;
     }
 
+    let mut flags = 0_u32;
+    if common & libc::ATTR_CMN_FLAGS != 0 {
+        flags = read_u32(record, offset)?;
+        offset += size_of::<u32>();
+    }
+
     let mut file_id = 0_u64;
     if common & libc::ATTR_CMN_FILEID != 0 {
         file_id = read_u64(record, offset)?;
@@ -165,6 +180,12 @@ fn parse_record(record: &[u8]) -> Option<EntryRecord<'_>> {
     let mut total_size = 0_i64;
     if file & libc::ATTR_FILE_TOTALSIZE != 0 {
         total_size = read_i64(record, offset)?;
+        offset += size_of::<i64>();
+    }
+
+    let mut alloc_size = 0_i64;
+    if file & libc::ATTR_FILE_ALLOCSIZE != 0 {
+        alloc_size = read_i64(record, offset)?;
     }
 
     Some(EntryRecord {
@@ -174,6 +195,9 @@ fn parse_record(record: &[u8]) -> Option<EntryRecord<'_>> {
         file_id,
         link_count,
         total_size,
+        alloc_size,
+        is_dataless: flags & 0x4000_0000 != 0,
+        is_hidden: flags & libc::UF_HIDDEN != 0,
         modified_unix,
     })
 }
@@ -224,14 +248,22 @@ mod tests {
     use super::*;
 
     /// 按内核的排布手工拼一条记录：`file_attrs` 为 `None` 时模拟目录条目（没有文件属性）。
-    fn encode_record(name: &[u8], vtype: u32, file_attrs: Option<(u32, i64)>) -> Vec<u8> {
-        let common = libc::ATTR_CMN_NAME
+    fn encode_record(
+        name: &[u8],
+        vtype: u32,
+        file_attrs: Option<(u32, i64, i64)>,
+        flags: Option<u32>,
+    ) -> Vec<u8> {
+        let mut common = libc::ATTR_CMN_NAME
             | libc::ATTR_CMN_DEVID
             | libc::ATTR_CMN_OBJTYPE
             | libc::ATTR_CMN_MODTIME
             | libc::ATTR_CMN_FILEID;
+        if flags.is_some() {
+            common |= libc::ATTR_CMN_FLAGS;
+        }
         let file = if file_attrs.is_some() {
-            libc::ATTR_FILE_LINKCOUNT | libc::ATTR_FILE_TOTALSIZE
+            libc::ATTR_FILE_LINKCOUNT | libc::ATTR_FILE_TOTALSIZE | libc::ATTR_FILE_ALLOCSIZE
         } else {
             0
         };
@@ -248,10 +280,14 @@ mod tests {
         body.extend_from_slice(&vtype.to_ne_bytes());
         body.extend_from_slice(&1_700_000_000_i64.to_ne_bytes()); // mtime 秒
         body.extend_from_slice(&0_i64.to_ne_bytes()); // mtime 纳秒
+        if let Some(flags) = flags {
+            body.extend_from_slice(&flags.to_ne_bytes());
+        }
         body.extend_from_slice(&42_u64.to_ne_bytes()); // fileid
-        if let Some((link_count, total_size)) = file_attrs {
+        if let Some((link_count, total_size, alloc_size)) = file_attrs {
             body.extend_from_slice(&link_count.to_ne_bytes());
             body.extend_from_slice(&total_size.to_ne_bytes());
+            body.extend_from_slice(&alloc_size.to_ne_bytes());
         }
         let name_at = body.len();
         body.extend_from_slice(name);
@@ -270,7 +306,12 @@ mod tests {
 
     #[test]
     fn file_record_yields_every_requested_attribute() {
-        let buf = encode_record(b"blob.bin", VREG, Some((2, 4096)));
+        let buf = encode_record(
+            b"blob.bin",
+            VREG,
+            Some((2, 4096, 8192)),
+            Some(0x4000_0000 | libc::UF_HIDDEN),
+        );
         let (entry, rest) = split_first(&buf).expect("合法记录必须能解析");
 
         assert!(rest.is_empty());
@@ -280,23 +321,29 @@ mod tests {
         assert_eq!(entry.file_id, 42);
         assert_eq!(entry.link_count, 2);
         assert_eq!(entry.total_size, 4096);
+        assert_eq!(entry.alloc_size, 8192);
+        assert!(entry.is_dataless);
+        assert!(entry.is_hidden);
         assert_eq!(entry.modified_unix, Some(1_700_000_000));
     }
 
     #[test]
     fn directory_record_has_no_file_attributes() {
-        let buf = encode_record(b"sub", VDIR, None);
+        let buf = encode_record(b"sub", VDIR, None, Some(libc::UF_HIDDEN));
         let (entry, _) = split_first(&buf).expect("合法记录必须能解析");
 
         assert_eq!(entry.kind, ObjectKind::Directory);
         assert_eq!(entry.link_count, 0);
         assert_eq!(entry.total_size, 0);
+        assert_eq!(entry.alloc_size, 0);
+        assert!(entry.is_hidden);
+        assert!(!entry.is_dataless);
     }
 
     #[test]
     fn records_are_consumed_one_at_a_time() {
-        let mut buf = encode_record(b"first", VREG, Some((1, 10)));
-        buf.extend(encode_record(b"second", VLNK, Some((1, 20))));
+        let mut buf = encode_record(b"first", VREG, Some((1, 10, 10)), None);
+        buf.extend(encode_record(b"second", VLNK, Some((1, 20, 20)), None));
 
         let (first, rest) = split_first(&buf).expect("第一条");
         let (second, rest) = split_first(rest).expect("第二条");
@@ -308,7 +355,7 @@ mod tests {
 
     #[test]
     fn malformed_records_are_rejected_instead_of_misread() {
-        let valid = encode_record(b"blob.bin", VREG, Some((1, 10)));
+        let valid = encode_record(b"blob.bin", VREG, Some((1, 10, 10)), None);
 
         // 声明的长度超出缓冲区。
         assert!(split_first(&valid[..valid.len() - 1]).is_none());

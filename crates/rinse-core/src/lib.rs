@@ -16,6 +16,7 @@ pub mod planner;
 pub mod report;
 pub mod scanner;
 pub mod scope;
+pub mod space;
 pub mod telemetry;
 pub mod text;
 pub mod traits;
@@ -45,6 +46,14 @@ pub use report::{
     UninstallCandidate, UninstallReport,
 };
 pub use scanner::{MAX_CHILDREN_PER_TARGET, ScanOutcome, scan};
+pub use space::{
+    DEFAULT_LARGE_FILE_BYTES, DEFAULT_STALE_DAYS, DEFAULT_STALE_MIN_BYTES, ProtectedMatch,
+    SpaceApplyCandidate, SpaceApplyReport, SpaceApplyRequest, SpaceBreadcrumbItem,
+    SpaceChildrenPage, SpaceEntryDto, SpaceGuideTarget, SpaceNode, SpaceNodeKind, SpacePruneResult,
+    SpaceScanProgress, SpaceScanScope, SpaceScanSnapshot, SpaceScanStartResponse, SpaceScanStatus,
+    SpaceSessionFreeResponse, SpaceSliceKind, SpaceSlicePage, SpaceSliceQuery, SpaceSortBy,
+    SpaceTagFlags, SpaceTree, SpaceVolumeSummary, guide_for_path, protected_match, query_slice,
+};
 pub use telemetry::{
     DiskIoStat, DiskIoTotals, NetworkStat, NetworkTotals, PowerStat, ProcessEntry, SystemInfo,
     bytes_per_second,

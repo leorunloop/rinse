@@ -64,6 +64,15 @@ import Testing
         #expect(engine.scanRequests.count == 1)
     }
 
+    @Test func openSpaceEntersSpaceRouteWithoutStartingAScan() {
+        let model = AppModel(engine: engine)
+
+        model.openSpace()
+
+        #expect(model.route == .space)
+        #expect(!model.isShowingMemoryDrain)
+    }
+
     @Test func incompatibleEngineDoesNotEnterScanViaStartOrOpenScan() async {
         let incompatibleEngine = FakeEngine(incompatibility: FakeEngineFailure("ABI 不匹配"))
         let model = AppModel(engine: incompatibleEngine)

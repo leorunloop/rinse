@@ -7,6 +7,7 @@ package enum AppRoute: Equatable, Sendable {
     case overview
     case scan
     case uninstall
+    case space
 }
 
 /// 界面状态：系统读数（每秒一帧），以及扫描（同一时刻只有一个在跑）。
@@ -84,6 +85,8 @@ package final class AppModel {
     package private(set) var topMemoryProcesses: [ProcessEntry] = []
     /// 是否正在概览页内展示「释放内存」整页子视图。
     package private(set) var isShowingMemoryDrain = false
+    /// 空间扫描是否在后台进行，供四段导航显示呼吸点。
+    package private(set) var isSpaceScanning = false
     package private(set) var route: AppRoute = .overview
     package private(set) var scanPhase: ScanPhase = .idle
     /// 当前进行中扫描的开始时间；未在扫描时为 `nil`。
@@ -108,6 +111,8 @@ package final class AppModel {
     package let uninstall: UninstallModel
     /// 内存释放子页状态机；与 1 Hz 采样完全隔离。
     package let memoryDrain: MemoryDrainModel
+    /// 空间透视只读页状态机；与 1 Hz 采样完全隔离。
+    package let space: SpaceViewModel
     /// 内核接口对不上时的说明；对得上为 `nil`。对不上就不再调用内核的任何入口。
     private let engineIncompatibility: String?
 
@@ -137,6 +142,7 @@ package final class AppModel {
             home: { [engine] in try await engine.status().home }
         )
         memoryDrain = MemoryDrainModel(engine: engine, system: memoryDrainSystem)
+        space = SpaceViewModel(engine: engine)
         do {
             try engine.checkCompatibility()
             engineIncompatibility = nil
@@ -152,6 +158,24 @@ package final class AppModel {
         }
         memoryDrain.onCompleted = { [weak self] in
             await self?.refreshStatus()
+        }
+        space.onScanningChanged = { [weak self] scanning in
+            self?.isSpaceScanning = scanning
+        }
+        space.onMutated = { [weak self] in
+            CompletionChime.playIfEnabled()
+            await self?.refreshStatus()
+        }
+        space.onGuide = { [weak self] target in
+            guard let self else { return }
+            switch target {
+            case .clean:
+                self.openScanResults()
+            case .uninstall:
+                self.openUninstall()
+            case .unknown:
+                break
+            }
         }
     }
 
@@ -324,6 +348,12 @@ package final class AppModel {
     package func openUninstall() {
         isShowingMemoryDrain = false
         route = .uninstall
+    }
+
+    /// 切到空间透视页；不触发扫描，也不打断后台空间扫描。
+    package func openSpace() {
+        isShowingMemoryDrain = false
+        route = .space
     }
 
     /// 在概览页内打开「释放内存」整页子视图。

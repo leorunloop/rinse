@@ -206,6 +206,10 @@ WRITABLE_ALLOWLIST=(
     'crates/rinse-macos/src/trash.rs'
     'crates/rinse-macos/src/journal.rs'
 )
+# 只读外部命令：快照透视只允许调用 `diskutil ... -plist`，不允许任何写盘 API。
+READ_ONLY_COMMAND_ALLOWLIST=(
+    'crates/rinse-macos/src/space_snapshots.rs'
+)
 while IFS= read -r hit; do
     path="${hit%%:*}"
     allowed=0
@@ -215,6 +219,14 @@ while IFS= read -r hit; do
             break
         fi
     done
+    if ((allowed == 0)) && [[ "$hit" == *"Command::new"* ]]; then
+        for permitted in "${READ_ONLY_COMMAND_ALLOWLIST[@]}"; do
+            if [[ "$path" == "$permitted" ]]; then
+                allowed=1
+                break
+            fi
+        done
+    fi
     if ((allowed == 0)); then
         fail "受控写路径" "${hit}（只有 ${WRITABLE_ALLOWLIST[*]} 允许写盘）"
     fi

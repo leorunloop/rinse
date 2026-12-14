@@ -1,8 +1,60 @@
+/// 只读空间透视需要内核提供的能力。
+///
+/// 这组入口与 1 Hz 系统采样完全独立：扫描会话在后台推进，界面按自己的节奏轮询。
+package protocol SpaceEngine: Sendable {
+    /// 启动一次空间扫描。
+    func startSpaceScan(scope: SpaceScanScope) async throws -> SpaceScanStartResponse
+
+    /// 轮询空间扫描进度。
+    func pollSpaceScan(sessionId: String) async throws -> SpaceScanSnapshot
+
+    /// 取消空间扫描。
+    func cancelSpaceScan(sessionId: String) async throws -> SpaceScanSnapshot
+
+    /// 查询一层目录子节点。
+    func listSpaceChildren(
+        sessionId: String,
+        nodeId: UInt32,
+        sort: SpaceSortBy,
+        limit: UInt32
+    ) async throws -> SpaceChildrenPage
+
+    /// 查询快捷切片。
+    func querySpaceSlice(sessionId: String, query: SpaceSliceQuery) async throws -> SpaceSlicePage
+
+    /// 启动重复文件查重；复用当前空间会话的目录树。
+    func startSpaceDuplicates(sessionId: String, minBytes: UInt64) async throws -> SpaceDuplicateSnapshot
+
+    /// 轮询重复文件查重进度。
+    func pollSpaceDuplicates(sessionId: String) async throws -> SpaceDuplicateSnapshot
+
+    /// 取消重复文件查重。
+    func cancelSpaceDuplicates(sessionId: String) async throws -> SpaceDuplicateSnapshot
+
+    /// 将勾选节点安全移入废纸篓。
+    func applySpaceNodes(sessionId: String, nodeIds: [UInt32]) async throws -> SpaceApplyReport
+
+    /// 撤销一次清理批次；空间页复用通用 Journal 回滚。
+    func rollback(_ request: RollbackRequest) async throws -> RollbackReport
+
+    /// 释放一个空间扫描会话。
+    func freeSpaceSession(sessionId: String) async throws -> SpaceSessionFreeResponse
+
+    /// 查询当前卷的 APFS 本地快照；只读，不包含删除能力。
+    func listSpaceSnapshots(
+        sessionId: String?,
+        mountPoint: String?
+    ) async throws -> SpaceSnapshotReport
+
+    /// 查询当前空间会话的启发式诊断摘要。
+    func getSpaceInsight(sessionId: String) async throws -> SpaceInsightReport
+}
+
 /// 界面需要内核提供的能力。
 ///
 /// 真实实现经由 C ABI 调用 Rust（`RinseBridge` 模块的 `RustEngine`）；测试里换成内存里的假实现。
 /// 调用方不用关心线程：实现负责把阻塞的调用挪到后台，并让必须排队的调用排好队。
-package protocol RinseEngine: Sendable {
+package protocol RinseEngine: SpaceEngine {
     /// 确认内核与本 App 编译时假定的接口对得上。
     ///
     /// - Throws: 对不上时抛出说明原因的错误；此后不应再调用其他入口。

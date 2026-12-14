@@ -24,11 +24,13 @@ struct ScanView: View {
                 isViewingPreviousResults: isViewingPreviousResults,
                 isShowingCleanResult: isShowingCleanResult,
                 isFullScreen: isFullScreen,
+                isSpaceScanning: model.isSpaceScanning,
                 onNavigate: { route in
                     switch route {
                     case .overview: model.openOverview()
                     case .scan: model.openScanResults()
                     case .uninstall: model.openUninstall()
+                    case .space: model.openSpace()
                     }
                 },
                 onBack: {
@@ -165,6 +167,7 @@ private struct ScanHeaderBar: View {
     let isViewingPreviousResults: Bool
     let isShowingCleanResult: Bool
     let isFullScreen: Bool
+    let isSpaceScanning: Bool
     let onNavigate: (AppRoute) -> Void
     let onBack: () -> Void
 
@@ -194,6 +197,7 @@ private struct ScanHeaderBar: View {
                 TopNavPill(
                     selection: .scan,
                     isScanning: scanPhase == .scanning,
+                    isSpaceScanning: isSpaceScanning,
                     onSelect: onNavigate
                 )
             }

@@ -12,7 +12,7 @@ struct FakeEngineFailure: LocalizedError, Equatable {
 }
 
 /// 内存里的假内核：每个入口返回测试事先摆好的结果，并记下自己被怎样调用过。
-final class FakeEngine: RinseEngine {
+final class FakeEngine: RinseEngine, @unchecked Sendable {
     private struct State: Sendable {
         var incompatibility: FakeEngineFailure?
         var sampleResult: Result<StatusReport, FakeEngineFailure> = .success(.fixture())

@@ -15,6 +15,8 @@ mod dispatch;
 mod error;
 mod memory;
 mod scan;
+mod space_insight_service;
+mod space_service;
 mod system;
 mod uninstall;
 
@@ -25,6 +27,15 @@ pub use memory::memory_drain_snapshot;
 pub use rinse_core::memory_drain::{
     MemoryDrainAdvice, MemoryDrainSnapshotReport, MemoryGrowthSignal, MemoryProcessGroup,
     MemoryTrendTracker, ProcessGroupKind,
+};
+pub use rinse_core::space::{
+    SpaceApfsSnapshot, SpaceApplyCandidate, SpaceApplyReport, SpaceApplyRequest,
+    SpaceBreadcrumbItem, SpaceChildrenPage, SpaceDuplicateGroup, SpaceDuplicatePage,
+    SpaceDuplicateProgress, SpaceDuplicateSnapshot, SpaceDuplicateStage, SpaceDuplicateStatus,
+    SpaceEntryDto, SpaceGuideTarget, SpaceInsightReport, SpaceNode, SpaceNodeKind,
+    SpacePruneResult, SpaceScanProgress, SpaceScanScope, SpaceScanSnapshot, SpaceScanStartResponse,
+    SpaceScanStatus, SpaceSessionFreeResponse, SpaceSliceKind, SpaceSlicePage, SpaceSliceQuery,
+    SpaceSnapshotKind, SpaceSnapshotReport, SpaceSortBy, SpaceTagFlags, SpaceVolumeSummary,
 };
 pub use rinse_core::{
     AppSource, ApplyItem, ApplyOutcome, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus,
@@ -37,6 +48,12 @@ pub use rinse_core::{
 };
 pub use rinse_macos::PlatformError;
 pub use scan::{PanelChoice, ScanRequest, WalkerChoice, plan_scan};
+pub use space_insight_service::{get_space_insight, list_space_snapshots};
+pub use space_service::{
+    apply_space_nodes, apply_space_nodes_with, cancel_space_duplicates, cancel_space_scan,
+    free_space_session, list_space_children, poll_space_duplicates, poll_space_scan,
+    prune_space_nodes, query_space_slice, start_space_duplicates, start_space_scan,
+};
 pub use system::{
     LiveSample, LiveSampler, MIN_CPU_WINDOW, UninstallTarget, current_home, memory_report, status,
     status_with_cpu, uninstall_report,

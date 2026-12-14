@@ -24,7 +24,8 @@ struct OverviewHeaderBar: View {
         .overlay(alignment: .center) {
             TopNavPill(
                 selection: model.route,
-                isScanning: model.scanPhase == .scanning
+                isScanning: model.scanPhase == .scanning,
+                isSpaceScanning: model.isSpaceScanning
             ) { route in
                 switch route {
                 case .overview:
@@ -33,6 +34,8 @@ struct OverviewHeaderBar: View {
                     model.openScanResults()
                 case .uninstall:
                     model.openUninstall()
+                case .space:
+                    model.openSpace()
                 }
             }
         }

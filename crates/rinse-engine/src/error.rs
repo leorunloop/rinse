@@ -25,6 +25,9 @@ pub enum EngineError {
     /// 软件卸载执行/回滚失败。
     #[error("{0}")]
     Uninstall(String),
+    /// 空间透视会话或扫描失败。
+    #[error("{0}")]
+    Space(String),
     /// 平台层采集失败。
     #[error(transparent)]
     Platform(#[from] PlatformError),

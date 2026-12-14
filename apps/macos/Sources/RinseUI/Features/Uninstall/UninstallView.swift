@@ -27,12 +27,14 @@ struct UninstallView: View {
                 isBusy: uninstall.isBusy,
                 mode: uninstall.mode,
                 isScanning: model.scanPhase == .scanning,
+                isSpaceScanning: model.isSpaceScanning,
                 onBack: { uninstall.dismissExecutionResult() },
                 onNavigate: { route in
                     switch route {
                     case .overview: model.openOverview()
                     case .scan: model.openScanResults()
                     case .uninstall: model.openUninstall()
+                    case .space: model.openSpace()
                     }
                 },
                 onRefresh: {
@@ -321,6 +323,7 @@ private struct UninstallHeaderBar: View {
     let isBusy: Bool
     let mode: UninstallMode
     let isScanning: Bool
+    let isSpaceScanning: Bool
     let onBack: () -> Void
     let onNavigate: (AppRoute) -> Void
     let onRefresh: () -> Void
@@ -363,7 +366,12 @@ private struct UninstallHeaderBar: View {
         .pageHeaderChrome(isFullScreen: isFullScreen)
         .overlay(alignment: .center) {
             if !isResult {
-                TopNavPill(selection: .uninstall, isScanning: isScanning, onSelect: onNavigate)
+                TopNavPill(
+                    selection: .uninstall,
+                    isScanning: isScanning,
+                    isSpaceScanning: isSpaceScanning,
+                    onSelect: onNavigate
+                )
             }
         }
     }
