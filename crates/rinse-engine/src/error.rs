@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use rinse_core::ConfigError;
 use rinse_macos::PlatformError;
 
 /// 用例执行失败的原因。
@@ -28,6 +29,9 @@ pub enum EngineError {
     /// 空间透视会话或扫描失败。
     #[error("{0}")]
     Space(String),
+    /// 配置读取、校验或落盘失败。
+    #[error(transparent)]
+    Config(#[from] ConfigError),
     /// 平台层采集失败。
     #[error(transparent)]
     Platform(#[from] PlatformError),

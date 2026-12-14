@@ -9,6 +9,8 @@ struct SpaceView: View {
     let isScanning: Bool
     let isSpaceScanning: Bool
     let isFullDiskAccess: Bool
+    /// 由 AppModel 把路径原子写入全局排除列表。
+    let onExcludePath: (String) async -> String?
     let onNavigate: (AppRoute) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -59,7 +61,16 @@ struct SpaceView: View {
                         space: space,
                         isFullDiskAccess: isFullDiskAccess,
                         onChooseDirectory: chooseDirectory,
-                        onGuide: { space.guide($0) }
+                        onGuide: { space.guide($0) },
+                        onExclude: { entry in
+                            Task {
+                                if let error = await onExcludePath(entry.path) {
+                                    space.errorMessage = error
+                                } else {
+                                    await space.reloadAfterExclusion(entry)
+                                }
+                            }
+                        }
                     )
                     .pageContentFrame(scrollableMinHeight: proxy.size.height)
                     .padding(.bottom, stagingClearance)

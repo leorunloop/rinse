@@ -24,7 +24,7 @@ package struct RustEngine: RinseEngine {
     }
 
     package func status() async throws -> StatusReport {
-        try await Self.run(on: .global(qos: .userInitiated)) {
+        return try await Self.run(on: .global(qos: .userInitiated)) {
             try Self.take(rinse_status_json(nil), as: StatusReport.self, from: "rinse_status_json")
         }
     }
@@ -36,7 +36,7 @@ package struct RustEngine: RinseEngine {
     }
 
     package func scan(_ request: ScanRequest) async throws -> Plan {
-        try await Self.run(on: .global(qos: .userInitiated)) {
+        return try await Self.run(on: .global(qos: .userInitiated)) {
             let requestJSON = String(decoding: try ContractCodec.encode(request), as: UTF8.self)
             let response = requestJSON.withCString { rinse_scan_json($0) }
             return try Self.take(response, as: Plan.self, from: "rinse_scan_json")
@@ -159,6 +159,59 @@ package struct RustEngine: RinseEngine {
         }
     }
 
+    /// 读取持久化配置（ABI 10）。
+    package func loadConfig(home: String) async throws -> RinseConfig {
+        return try await Self.run(on: .global(qos: .userInitiated)) {
+            let request = try ContractCodec.encode(ConfigHomeRequest(home: home))
+            let json = String(decoding: request, as: UTF8.self)
+            let response = json.withCString { rinse_config_get_json($0) }
+            return try Self.take(
+                response,
+                as: RinseConfig.self,
+                from: "rinse_config_get_json",
+                versioned: false
+            )
+        }
+    }
+
+    /// 保存规范化后的配置（ABI 10）。
+    package func saveConfig(home: String, config: RinseConfig) async throws -> RinseConfig {
+        return try await Self.run(on: .global(qos: .userInitiated)) {
+            let request = try ContractCodec.encode(
+                ConfigUpdateRequest(home: home, config: config)
+            )
+            let json = String(decoding: request, as: UTF8.self)
+            let response = json.withCString { rinse_config_update_json($0) }
+            return try Self.take(
+                response,
+                as: RinseConfig.self,
+                from: "rinse_config_update_json",
+                versioned: false
+            )
+        }
+    }
+
+    /// 把完整清理报告交给离线规则，生成确定性的复核建议。
+    package func reviewClean(
+        scopeLabel: String,
+        report: ApplyReport
+    ) async throws -> ApplyReviewAdvice {
+        return try await Self.run(on: .global(qos: .userInitiated)) {
+            let data = try ContractCodec.encode(report)
+            var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            object["scope_label"] = scopeLabel
+            let request = try JSONSerialization.data(withJSONObject: object)
+            let json = String(decoding: request, as: UTF8.self)
+            let response = json.withCString { rinse_review_apply_json($0) }
+            return try Self.take(
+                response,
+                as: ApplyReviewAdvice.self,
+                from: "rinse_review_apply_json",
+                versioned: false
+            )
+        }
+    }
+
     /// 在 `queue` 上执行一段阻塞的调用，把结果交回 Swift 并发。
     ///
     /// 这些 C 函数会阻塞线程（扫描可达数十秒），所以交给 GCD，不占用 Swift 并发的协作线程池。
@@ -190,6 +243,15 @@ package struct RustEngine: RinseEngine {
             ? try ContractCodec.decode(type, from: json)
             : try ContractCodec.decodeUnversioned(type, from: json)
     }
+}
+
+private struct ConfigHomeRequest: Encodable {
+    let home: String
+}
+
+private struct ConfigUpdateRequest: Encodable {
+    let home: String
+    let config: RinseConfig
 }
 
 /// 调用 Rust 内核失败的原因。

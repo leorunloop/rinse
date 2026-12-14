@@ -10,9 +10,11 @@
 #![forbid(unsafe_code)]
 
 pub mod drain;
+pub mod review;
 pub mod space_policy;
 
 pub use drain::{HeuristicDrainPolicy, MemoryDrainPolicy, POLICY_NAME};
+pub use review::{ApplyReviewAdvice, ApplyReviewInput, HeuristicReviewPolicy, ReviewPolicy};
 pub use space_policy::{
     HeuristicSpacePolicy, SpaceCategoryStats, SpaceDiagnosisDirectory, SpaceDiagnosisSummary,
     SpaceInsightAdvice, SpaceInsightPolicy,

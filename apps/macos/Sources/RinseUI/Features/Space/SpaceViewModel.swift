@@ -90,6 +90,8 @@ package final class SpaceViewModel {
     package var lastApplyReport: SpaceApplyReport?
     /// 最近一次撤销结果。
     package var lastRollbackReport: RollbackReport?
+    /// 最近一次清理后的离线复核建议。
+    package var lastReview: ApplyReviewAdvice?
     /// 当前扫描范围。
     package private(set) var scope: SpaceScanScope = .home
     /// 当前视角。

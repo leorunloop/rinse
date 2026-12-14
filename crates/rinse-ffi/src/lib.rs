@@ -44,7 +44,8 @@ use serde::{Deserialize, Serialize};
 /// - `7`：新增空间透视安全暂存入口 `rinse_space_apply_json`。
 /// - `8`：新增重复文件查重的启动/轮询/取消入口。
 /// - `9`：新增 APFS 本地快照与启发式空间诊断入口。
-pub const RINSE_ABI_VERSION: u32 = 9;
+/// - `10`：新增配置读取/保存与清理后离线复核入口。
+pub const RINSE_ABI_VERSION: u32 = 10;
 
 /// 桌面端轮询 [`rinse_sample_json`] 的预期节奏；用来识别「隔了太久」的样本。
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -83,7 +84,7 @@ enum FfiError {
     NulInResponse,
 }
 
-/// 返回本库的 C ABI 版本（当前为 9）。
+/// 返回本库的 C ABI 版本（当前为 10）。
 ///
 /// 调用方应在启动时检查一次：与编译时假定的版本不一致，说明链接到了别的库或别的头文件。
 ///
@@ -342,7 +343,7 @@ fn respond(
 /// # Safety
 ///
 /// 同 [`borrow_c_str`]。
-unsafe fn home_argument(home: *const c_char) -> Result<PathBuf, FfiError> {
+pub(crate) unsafe fn home_argument(home: *const c_char) -> Result<PathBuf, FfiError> {
     // SAFETY: 本函数的调用契约与 `borrow_c_str` 相同。
     match unsafe { borrow_c_str(home, "home") }? {
         None | Some("") => Ok(rinse_engine::current_home()),
@@ -381,12 +382,14 @@ fn log_failure(entry: &str, detail: &dyn Display) {
     eprintln!("rinse-ffi: {entry}：{detail}");
 }
 
+mod config_ffi;
 mod memory_ffi;
 mod space_duplicates_ffi;
 mod space_ffi;
 mod space_insight_ffi;
 mod uninstall_ffi;
 
+pub use config_ffi::*;
 pub use memory_ffi::*;
 pub use space_duplicates_ffi::*;
 pub use space_ffi::*;

@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use rinse_core::is_path_excluded;
 use rinse_core::space::{
     SpaceDuplicateProgress, SpaceDuplicateSnapshot, SpaceDuplicateStatus, build_duplicate_page,
 };
@@ -45,14 +46,19 @@ pub fn start_space_duplicates(
         .ok_or_else(|| EngineError::Space("空间扫描会话不存在或已释放".to_owned()))?;
     let state = Arc::clone(&session.state);
     let cancel = Arc::new(AtomicBool::new(false));
-    let candidates = {
+    let (home, mut candidates) = {
         let state = lock_state(&state);
         let tree = state
             .tree
             .as_ref()
             .ok_or_else(|| EngineError::Space("扫描尚未完成，暂不能查重".to_owned()))?;
-        tree.collect_duplicate_candidates(min_bytes)
+        (
+            tree.home().to_path_buf(),
+            tree.collect_duplicate_candidates(min_bytes),
+        )
     };
+    let excluded_paths = crate::config::load_config(&home)?.excluded_paths;
+    candidates.retain(|candidate| !is_path_excluded(&candidate.path, &excluded_paths));
     {
         let mut state = lock_state(&state);
         state.duplicates = DuplicateState {

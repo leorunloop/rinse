@@ -1,5 +1,6 @@
 //! 扫描用例的端到端测试：真实遍历一个 fixture home，核对计划的内容。
 
+use std::fs;
 use std::path::PathBuf;
 
 use rinse_core::{ChosenBy, Panel, WalkerKind};
@@ -101,4 +102,25 @@ fn relative_home_is_rejected() {
         .expect_err("相对路径必须被拒绝");
     assert!(matches!(err, EngineError::RelativeHome(_)), "{err:?}");
     assert!(err.to_string().contains("relative/home"), "{err}");
+}
+
+#[test]
+fn corrupt_config_degrades_to_no_exclusions_with_warning() {
+    let home = FixtureHome::with_typical_junk();
+    let config_dir = home.path().join("Library/Application Support/Rinse");
+    fs::create_dir_all(&config_dir).expect("create config dir");
+    fs::write(config_dir.join("config.json"), b"{not json").expect("write corrupt config");
+
+    let plan = plan_scan(&request(&home, PanelChoice::Quick, WalkerChoice::Fast))
+        .expect("损坏配置不应阻断扫描");
+
+    assert!(
+        plan.scan
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("配置读取失败")),
+        "{:?}",
+        plan.scan.warnings
+    );
+    assert_eq!(plan.reclaimable_bytes, 6 * MIB);
 }

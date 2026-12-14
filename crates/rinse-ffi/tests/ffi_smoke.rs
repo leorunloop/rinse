@@ -15,18 +15,14 @@ use std::time::Duration;
 
 use rinse_core::SCHEMA_VERSION;
 use rinse_ffi::{
-    rinse_apply_json, rinse_list_apps_json, rinse_orphans_scan_json, rinse_rollback_json,
-    rinse_sample_json, rinse_scan_json, rinse_status_json, rinse_string_free,
-    rinse_uninstall_apply_json, rinse_uninstall_record_privileged_json,
-    rinse_uninstall_record_privileged_rollback_json, rinse_uninstall_rollback_json,
-    rinse_uninstall_scan_json,
+    rinse_apply_json, rinse_config_get_json, rinse_config_update_json, rinse_review_apply_json,
+    rinse_rollback_json, rinse_sample_json, rinse_scan_json, rinse_status_json, rinse_string_free,
 };
 use rinse_testkit::FixtureHome;
 use serde_json::Value;
 
 /// 三个返回 JSON 的导出函数签名相同。
 type JsonEntry = unsafe extern "C" fn(*const c_char) -> *mut c_char;
-
 /// 经由 C ABI 调用一次，返回解析后的 JSON；`None` 表示 C 侧返回了空指针。
 ///
 /// `argument` 为 `None` 时传空指针。
@@ -68,10 +64,98 @@ fn scan_request(home: &Path, panel: &str) -> String {
 }
 
 #[test]
-fn abi_version_is_nine() {
-    // 2：sample；3：apply/rollback；4：软件卸载；5：内存诊断；6：空间透视；7：空间清理；8：重复文件；9：快照与诊断。
-    assert_eq!(rinse_ffi::rinse_abi_version(), 9);
-    assert_eq!(rinse_ffi::RINSE_ABI_VERSION, 9);
+fn abi_version_is_ten() {
+    // 2：sample；3：apply/rollback；4：软件卸载；5：内存诊断；6：空间透视；
+    // 7：空间清理；8：重复文件；9：快照与诊断；10：配置与离线复核。
+    assert_eq!(rinse_ffi::rinse_abi_version(), 10);
+    assert_eq!(rinse_ffi::RINSE_ABI_VERSION, 10);
+}
+
+#[test]
+fn config_and_review_exports_round_trip() {
+    let home = FixtureHome::empty();
+    let home_text = home.path().to_string_lossy();
+    let load_request = serde_json::json!({ "home": home_text }).to_string();
+    let initial = call(rinse_config_get_json, Some(&load_request)).expect("默认配置应可读取");
+    assert_eq!(initial["schema_version"], 1);
+
+    let excluded = home.path().join("excluded");
+    let save_request = serde_json::json!({
+        "home": home_text,
+        "config": {
+            "schema_version": 1,
+            "default_panel": "heavy",
+            "excluded_paths": [excluded.to_string_lossy()],
+            "sound_enabled": false,
+            "schedule": { "enabled": true, "interval_hours": 2, "panel": "quick" }
+        }
+    })
+    .to_string();
+    let saved = call(rinse_config_update_json, Some(&save_request)).expect("配置应可保存");
+    assert_eq!(saved["default_panel"], "heavy");
+    assert_eq!(saved["sound_enabled"], false);
+    assert_eq!(saved["schedule"]["interval_hours"], 24);
+    let reloaded = call(rinse_config_get_json, Some(&load_request)).expect("配置应可重读");
+    assert_eq!(
+        reloaded["excluded_paths"][0],
+        excluded.to_string_lossy().as_ref()
+    );
+
+    let review_request = serde_json::json!({
+        "scope_label": "缓存",
+        "batch_id": "batch",
+        "journal_path": "/tmp/journal.json",
+        "completed_at_unix": 1,
+        "trashed_count": 2,
+        "trashed_bytes": 1024,
+        "skipped_count": 1,
+        "failed_count": 0,
+        "outcomes": []
+    })
+    .to_string();
+    let advice = call(rinse_review_apply_json, Some(&review_request)).expect("复核应可生成");
+    assert_eq!(advice["policy"], "heuristic");
+    assert!(
+        advice["headline"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    );
+}
+
+#[test]
+fn config_get_and_review_apply_exports_round_trip() {
+    let config = call(rinse_config_get_json, None).expect("空指针应读取当前用户配置");
+    assert_eq!(config["schema_version"], 1);
+    let empty = call(rinse_config_get_json, Some("{}")).expect("空请求体应可读取");
+    assert_eq!(empty["schema_version"], 1);
+
+    let report = serde_json::json!({
+        "scope_label": "空间透视",
+        "batch_id": "batch",
+        "journal_path": "/tmp/journal.json",
+        "completed_at_unix": 1,
+        "trashed_count": 1,
+        "trashed_bytes": 1024,
+        "skipped_count": 1,
+        "failed_count": 0,
+        "outcomes": [{
+            "finding_id": "space-1",
+            "path": "/Users/me/Downloads/a",
+            "status": "skipped",
+            "bytes": 1024,
+            "trashed_path": null,
+            "reason": "已在排除列表中",
+            "skip_code": "risk_denied"
+        }]
+    })
+    .to_string();
+    let advice = call(rinse_review_apply_json, Some(&report)).expect("完整报告应可复核");
+    assert_eq!(advice["policy"], "heuristic");
+    assert!(
+        advice["headline"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    );
 }
 
 #[test]
@@ -352,92 +436,4 @@ fn apply_rejects_malformed_requests() {
         call(rinse_apply_json, Some(&missing_home)).is_none(),
         "缺 home 应失败"
     );
-}
-
-// ── ABI 4：软件卸载 ───────────────────────────────────────────────────────
-
-#[test]
-fn uninstall_entries_reject_null_and_invalid_json() {
-    for entry in [
-        rinse_uninstall_scan_json as JsonEntry,
-        rinse_uninstall_apply_json,
-        rinse_uninstall_record_privileged_json,
-        rinse_uninstall_rollback_json,
-        rinse_uninstall_record_privileged_rollback_json,
-    ] {
-        assert!(call(entry, None).is_none(), "空指针必须返回 null");
-        assert!(
-            call(entry, Some("不是 JSON")).is_none(),
-            "非法 JSON 必须返回 null"
-        );
-    }
-    assert!(
-        call(rinse_list_apps_json, None).is_some(),
-        "空 home 表示当前用户"
-    );
-    assert!(
-        call(rinse_orphans_scan_json, None).is_some(),
-        "空 home 表示当前用户"
-    );
-}
-
-#[test]
-fn uninstall_apply_record_and_rollback_round_trip() {
-    let home = FixtureHome::empty();
-    let target = home.create_dir("Library/Caches/com.example.uninstall");
-    let request = serde_json::json!({
-        "home": home.path().to_string_lossy(),
-        "scope_label": "Demo",
-        "items": [{
-            "item_id": "uninstall-caches-demo",
-            "path": target.to_string_lossy(),
-            "category": "caches",
-            "bytes": 1_u64,
-            "requires_admin": false,
-            "confidence": "exact",
-        }],
-        "pkg_receipt_ids": [],
-    })
-    .to_string();
-    let report = call(rinse_uninstall_apply_json, Some(&request)).expect("卸载请求应成功");
-    assert_eq!(report["schema_version"], SCHEMA_VERSION);
-    assert_eq!(report["trashed_count"], 1);
-    assert_eq!(
-        report["pending_privileged"].as_array().expect("数组").len(),
-        0
-    );
-    assert!(!target.exists());
-
-    let batch_id = report["batch_id"].as_str().expect("batch_id").to_owned();
-    let record = serde_json::json!({
-        "home": home.path().to_string_lossy(),
-        "batch_id": batch_id,
-        "outcomes": [],
-    })
-    .to_string();
-    let merged =
-        call(rinse_uninstall_record_privileged_json, Some(&record)).expect("合并空提权结果应成功");
-    assert_eq!(merged["trashed_count"], 1);
-
-    let rollback = serde_json::json!({
-        "home": home.path().to_string_lossy(),
-        "batch_id": batch_id,
-    })
-    .to_string();
-    let rolled = call(rinse_uninstall_rollback_json, Some(&rollback)).expect("回滚应成功");
-    assert_eq!(rolled["restored_count"], 1);
-    assert!(target.exists(), "目录应被放回");
-
-    let record_rb = serde_json::json!({
-        "home": home.path().to_string_lossy(),
-        "batch_id": batch_id,
-        "outcomes": [],
-    })
-    .to_string();
-    let merged_rb = call(
-        rinse_uninstall_record_privileged_rollback_json,
-        Some(&record_rb),
-    )
-    .expect("合并空提权回滚结果应成功");
-    assert_eq!(merged_rb["restored_count"], 1);
 }

@@ -267,6 +267,8 @@ enum Theme {
     /// 所有主页面内容区（顶栏以下）的四边等距外边距与最大可读宽度。
     static let pagePadding: CGFloat = spacing24
     static let pageMaxWidth: CGFloat = 1_180
+    /// 原生设置窗的固定内容宽度。
+    static let settingsWindowWidth: CGFloat = 560
     /// 统一标题栏高度与非全屏交通灯安全内缩。
     static let chromeBarHeight: CGFloat = 52
     static let trafficLightInset: CGFloat = 84

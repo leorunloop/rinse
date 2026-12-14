@@ -93,7 +93,7 @@ package enum ApplyStatus: String, Codable, Sendable {
 ///
 /// 界面按它聚合「为什么没清掉」，不再解析 ``ApplyOutcome/reason`` 的中文文案：
 /// 文案可以随时改，分类不受影响。内核新增取值时落回 ``unknown``，不会让整份载荷解码失败。
-package enum ApplySkipCode: String, LenientDecodable {
+package enum ApplySkipCode: String, LenientDecodable, Encodable {
     /// 目标正被进程打开或写入。
     case inUse = "in_use"
     /// 目标在扫描后已经不存在。
@@ -115,7 +115,7 @@ package enum ApplySkipCode: String, LenientDecodable {
 }
 
 /// 单条清理结果。
-package struct ApplyOutcome: Decodable, Equatable, Identifiable, Sendable {
+package struct ApplyOutcome: Decodable, Encodable, Equatable, Identifiable, Sendable {
     /// 对应请求里那条的 ``Finding/id``。
     package let findingID: String
     /// 原路径。
@@ -176,7 +176,7 @@ package struct ApplyOutcome: Decodable, Equatable, Identifiable, Sendable {
 }
 
 /// `apply` 的结果。
-package struct ApplyReport: Decodable, Equatable, Sendable {
+package struct ApplyReport: Decodable, Encodable, Equatable, Sendable {
     /// 本批次 id，撤销时用它。
     package let batchID: String
     /// 内核写的 journal 文件路径。

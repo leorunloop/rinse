@@ -6,6 +6,7 @@ import SwiftUI
 struct SpaceDuplicateGroupCard: View {
     @Bindable var space: SpaceViewModel
     let group: SpaceDuplicateGroup
+    let onExclude: (SpaceEntry) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -14,7 +15,12 @@ struct SpaceDuplicateGroupCard: View {
             header
             Divider().overlay(Theme.borderSubtle)
             ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
-                SpaceDuplicateFileRow(space: space, group: group, entry: entry)
+                SpaceDuplicateFileRow(
+                    space: space,
+                    group: group,
+                    entry: entry,
+                    onExclude: onExclude
+                )
                 if index < group.entries.count - 1 {
                     Divider()
                         .overlay(Theme.borderSubtle)
@@ -71,6 +77,7 @@ private struct SpaceDuplicateFileRow: View {
     @Bindable var space: SpaceViewModel
     let group: SpaceDuplicateGroup
     let entry: SpaceEntry
+    let onExclude: (SpaceEntry) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -103,6 +110,9 @@ private struct SpaceDuplicateFileRow: View {
             Button("快速查看") { SpaceQuickLook.toggle(path: entry.path) }
             Button("在 Finder 中显示") { SpaceQuickLook.reveal(path: entry.path) }
             Button("复制完整路径") { SpaceQuickLook.copyPath(entry.path) }
+            if !entry.protected {
+                Button("加入排除列表") { onExclude(entry) }
+            }
         }
     }
 

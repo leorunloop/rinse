@@ -3,7 +3,7 @@
 //! 规划器只做判断，不碰磁盘。所有被排除的项都进 `skipped` 并带原因，
 //! 保证 UI 能回答“为什么这块没被清理”。
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::model::{
     Action, DispatchTrace, EntryKind, Finding, Panel, Plan, Risk, SCHEMA_VERSION, ScanStats,
@@ -30,6 +30,8 @@ pub struct PlanConfig {
     pub allow_high_risk: bool,
     /// 只允许这些类型；`None` 表示不限。
     pub kinds: Option<Vec<EntryKind>>,
+    /// 全局排除路径；命中路径或其后代时跳过。
+    pub excluded_paths: Vec<PathBuf>,
 }
 
 impl PlanConfig {
@@ -47,6 +49,7 @@ impl PlanConfig {
                 min_age_days: 0,
                 allow_high_risk: false,
                 kinds: cache_and_log,
+                excluded_paths: Vec::new(),
             },
             Panel::Standard => Self {
                 panel,
@@ -54,6 +57,7 @@ impl PlanConfig {
                 min_age_days: 0,
                 allow_high_risk: false,
                 kinds: None,
+                excluded_paths: Vec::new(),
             },
             Panel::Heavy => Self {
                 panel,
@@ -61,6 +65,7 @@ impl PlanConfig {
                 min_age_days: 30,
                 allow_high_risk: true,
                 kinds: None,
+                excluded_paths: Vec::new(),
             },
             Panel::Delicate => Self {
                 panel,
@@ -68,6 +73,7 @@ impl PlanConfig {
                 min_age_days: 0,
                 allow_high_risk: false,
                 kinds: cache_and_log,
+                excluded_paths: Vec::new(),
             },
         }
     }
@@ -119,11 +125,21 @@ pub fn build(
 
 /// 该候选在本档位下被排除的原因；`None` 表示通过全部闸门。
 ///
-/// 闸门顺序就是 `skipped.reason` 的优先级：越界 → 大小 → 风险 → 类型 → 年龄。
+/// 闸门顺序就是 `skipped.reason` 的优先级：越界 → 排除 → 大小 → 风险 → 类型 → 年龄。
 fn rejection_reason(home: &Path, finding: &Finding, cfg: &PlanConfig) -> Option<String> {
     // 防御纵深：即使平台层出错，也不允许计划里出现 home 之外的路径。
     if let Err(err) = scope::ensure_under_home(home, &finding.path) {
         return Some(format!("越界，拒绝处理：{err}"));
+    }
+    if crate::config::is_path_excluded(&finding.path, &cfg.excluded_paths) {
+        return Some("已在排除列表中".to_owned());
+    }
+    if cfg
+        .excluded_paths
+        .iter()
+        .any(|excluded| excluded.starts_with(&finding.path))
+    {
+        return Some("包含已排除路径，整项跳过".to_owned());
     }
     if finding.bytes < cfg.min_bytes {
         return Some(format!("小于阈值 {} MiB", cfg.min_bytes / MIB));

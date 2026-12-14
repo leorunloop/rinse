@@ -120,8 +120,12 @@ struct ScanView: View {
             cleanedFindingIDs: model.cleanedFindingIDs,
             cleanPhase: model.cleanPhase,
             lastBatch: model.lastBatch,
+            lastReview: model.lastReview,
             showsResultPage: $isShowingCleanResult,
             onRescan: { Task { await model.scan() } },
+            onExclude: { path in
+                Task { await model.excludePath(path) }
+            },
             onApply: { scopeLabel, items in
                 Task { await model.applyClean(scopeLabel: scopeLabel, items: items) }
             },

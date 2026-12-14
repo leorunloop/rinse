@@ -39,7 +39,11 @@ struct ScanResultsView: View {
     let cleanPhase: AppModel.CleanPhase
     /// 最近一次成功清理的报告：执行期间仍保留，让撤销入口不消失。
     let lastBatch: ApplyReport?
+    /// 最近一次清理后的离线复核建议。
+    let lastReview: ApplyReviewAdvice?
     let onRescan: () -> Void
+    /// 把路径加入全局排除列表。
+    let onExclude: (String) -> Void
     let onApply: (_ scopeLabel: String, _ items: [ApplyItem]) -> Void
     let onRollback: () -> Void
     let onDismissResult: () -> Void
@@ -50,8 +54,10 @@ struct ScanResultsView: View {
         cleanedFindingIDs: Set<String>,
         cleanPhase: AppModel.CleanPhase,
         lastBatch: ApplyReport?,
+        lastReview: ApplyReviewAdvice?,
         showsResultPage: Binding<Bool>,
         onRescan: @escaping () -> Void,
+        onExclude: @escaping (String) -> Void,
         onApply: @escaping (_ scopeLabel: String, _ items: [ApplyItem]) -> Void,
         onRollback: @escaping () -> Void,
         onDismissResult: @escaping () -> Void
@@ -68,8 +74,10 @@ struct ScanResultsView: View {
         self.cleanedFindingIDs = cleanedFindingIDs
         self.cleanPhase = cleanPhase
         self.lastBatch = lastBatch
+        self.lastReview = lastReview
         self._showsResultPage = showsResultPage
         self.onRescan = onRescan
+        self.onExclude = onExclude
         self.onApply = onApply
         self.onRollback = onRollback
         self.onDismissResult = onDismissResult
@@ -101,6 +109,7 @@ struct ScanResultsView: View {
             } else if showsResultPage, let report = appliedReport {
                 ScanApplyResultPage(
                     report: report,
+                    review: lastReview,
                     home: scan.home,
                     onRetry: retrySkippedItems,
                     onRollback: onRollback,
@@ -366,6 +375,7 @@ struct ScanResultsView: View {
                             isChecked: row.isChecked,
                             isCleaned: row.isCleaned,
                             onToggleCheck: { toggleCheck(row.finding.id) },
+                            onExclude: { onExclude(row.finding.path) },
                             skipReason: row.skipReason,
                             showsHairline: index < rows.count - 1
                         )

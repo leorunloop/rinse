@@ -14,6 +14,8 @@ struct SpaceEntryRow: View {
     let onPreview: () -> Void
     let onReveal: () -> Void
     let onCopyPath: () -> Void
+    /// 把当前路径加入全局排除列表。
+    let onExclude: () -> Void
     let onGuide: (SpaceGuideTarget) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
@@ -58,6 +60,7 @@ struct SpaceEntryRow: View {
             Button("快速查看", action: onPreview)
             Button("在 Finder 中显示", action: onReveal)
             Button("复制完整路径", action: onCopyPath)
+            Button("加入排除列表", action: onExclude)
             if let guide = entry.guide, guide != .unknown {
                 Divider()
                 Button(guideTitle(guide)) {

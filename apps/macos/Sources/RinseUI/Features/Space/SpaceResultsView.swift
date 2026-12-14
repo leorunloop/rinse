@@ -8,6 +8,8 @@ struct SpaceResultsView: View {
     let isFullDiskAccess: Bool
     let onChooseDirectory: () -> Void
     let onGuide: (SpaceGuideTarget) -> Void
+    /// 把路径加入全局排除列表。
+    let onExclude: (SpaceEntry) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -17,6 +19,7 @@ struct SpaceResultsView: View {
                 SpaceApplyResultBanner(
                     report: report,
                     rollback: space.lastRollbackReport,
+                    review: space.lastReview,
                     isBusy: space.isApplying,
                     onRollback: { Task { await space.rollbackLastApply() } },
                     onOpenTrash: { SpaceTrash.open() },
@@ -49,7 +52,7 @@ struct SpaceResultsView: View {
             }
 
             if space.mode == .duplicates {
-                SpaceDuplicatesView(space: space)
+                SpaceDuplicatesView(space: space, onExclude: onExclude)
             } else {
                 listCard
             }
@@ -89,6 +92,7 @@ struct SpaceResultsView: View {
                             onCopyPath: {
                                 SpaceQuickLook.copyPath(entry.path)
                             },
+                            onExclude: { onExclude(entry) },
                             onGuide: onGuide
                         )
                         if index < space.entries.count - 1 {

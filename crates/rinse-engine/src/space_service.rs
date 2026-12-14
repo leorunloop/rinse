@@ -14,18 +14,25 @@ use rinse_core::space::{
 };
 use rinse_core::unix_now;
 use rinse_core::{
-    ApplyItem, ApplyOutcome, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus, CleanAction,
-    JournalStore, PathUsageProbe, Risk, TrashMover,
+    ApplyItem, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus, CleanAction, JournalStore,
+    PathUsageProbe, Risk, TrashMover,
 };
 use rinse_macos::{FileJournalStore, FileSystemTrashMover, LibprocUsageProbe};
 
 use crate::error::EngineError;
 
+#[path = "space_apply_support.rs"]
+mod space_apply_support;
 #[path = "space_duplicates_service.rs"]
 mod space_duplicates_service;
+#[path = "space_exclusion.rs"]
+mod space_exclusion;
 #[path = "space_scan_runtime.rs"]
 mod space_scan_runtime;
 
+use rinse_core::is_path_excluded;
+use space_apply_support::{empty_apply_report, recount_apply, skipped_outcome};
+use space_exclusion::mark_excluded_entries;
 use space_scan_runtime::{run_scan, snapshot};
 
 use space_duplicates_service::stop_duplicates;
@@ -156,8 +163,12 @@ pub fn list_space_children(
         .tree
         .as_ref()
         .ok_or_else(|| EngineError::Space("扫描尚未完成，暂不能浏览目录".to_owned()))?;
-    tree.list_children(node_id, sort, limit)
-        .ok_or_else(|| EngineError::Space(format!("节点 {node_id} 不存在")))
+    let mut page = tree
+        .list_children(node_id, sort, limit)
+        .ok_or_else(|| EngineError::Space(format!("节点 {node_id} 不存在")))?;
+    let excluded_paths = crate::config::load_config(tree.home())?.excluded_paths;
+    mark_excluded_entries(&mut page.entries, &excluded_paths);
+    Ok(page)
 }
 
 /// 查询快捷切片。
@@ -172,7 +183,10 @@ pub fn query_space_slice(
         .tree
         .as_ref()
         .ok_or_else(|| EngineError::Space("扫描尚未完成，暂不能查询切片".to_owned()))?;
-    Ok(rinse_core::space::query_slice(tree, query))
+    let mut page = rinse_core::space::query_slice(tree, query);
+    let excluded_paths = crate::config::load_config(tree.home())?.excluded_paths;
+    mark_excluded_entries(&mut page.entries, &excluded_paths);
+    Ok(page)
 }
 
 /// 局部摘除节点；供阶段 3 清理成功后调用。
@@ -239,8 +253,13 @@ pub fn apply_space_nodes_with(
     } else {
         crate::clean::apply_with(&plan.request, mover, journals, probe, clock)?
     };
-    let (apply, trashed_nodes, trashed_alloc_bytes) =
-        merge_apply_outcomes(base, &plan.candidates, plan.finding_ids, &plan.keep_one_ids);
+    let (apply, trashed_nodes, trashed_alloc_bytes) = merge_apply_outcomes(
+        base,
+        &plan.candidates,
+        plan.finding_ids,
+        &plan.keep_one_ids,
+        &plan.excluded_ids,
+    );
 
     // 第一段锁已在 plan_space_apply 内释放；磁盘 I/O 结束后再短暂加锁摘除节点。
     let (pruned_count, root_alloc_bytes, volume) =
@@ -258,6 +277,7 @@ struct SpaceApplyPlan {
     candidates: Vec<SpaceApplyCandidate>,
     finding_ids: Vec<String>,
     keep_one_ids: HashSet<u32>,
+    excluded_ids: HashSet<u32>,
 }
 
 fn plan_space_apply(session_id: &str, node_ids: &[u32]) -> Result<SpaceApplyPlan, EngineError> {
@@ -270,6 +290,17 @@ fn plan_space_apply(session_id: &str, node_ids: &[u32]) -> Result<SpaceApplyPlan
         .ok_or_else(|| EngineError::Space("扫描尚未完成，暂不能清理".to_owned()))?;
     let home = tree.home().to_path_buf();
     let candidates = tree.resolve_apply_candidates(node_ids);
+    let excluded_paths = crate::config::load_config(&home)?.excluded_paths;
+    let excluded_ids: HashSet<u32> = candidates
+        .iter()
+        .filter(|candidate| {
+            is_path_excluded(&candidate.path, &excluded_paths)
+                || excluded_paths
+                    .iter()
+                    .any(|excluded| excluded.starts_with(&candidate.path))
+        })
+        .map(|candidate| candidate.node_id)
+        .collect();
     let keep_one_ids = state
         .duplicates
         .page
@@ -282,7 +313,8 @@ fn plan_space_apply(session_id: &str, node_ids: &[u32]) -> Result<SpaceApplyPlan
     for candidate in &candidates {
         let finding_id = format!("space-{session_id}-{}", candidate.node_id);
         finding_ids.push(finding_id.clone());
-        if candidate.is_protected
+        if excluded_ids.contains(&candidate.node_id)
+            || candidate.is_protected
             || candidate.is_dataless
             || keep_one_ids.contains(&candidate.node_id)
         {
@@ -311,6 +343,7 @@ fn plan_space_apply(session_id: &str, node_ids: &[u32]) -> Result<SpaceApplyPlan
         candidates,
         finding_ids,
         keep_one_ids,
+        excluded_ids,
     })
 }
 
@@ -319,13 +352,21 @@ fn merge_apply_outcomes(
     candidates: &[SpaceApplyCandidate],
     finding_ids: Vec<String>,
     keep_one_ids: &HashSet<u32>,
+    excluded_ids: &HashSet<u32>,
 ) -> (ApplyReport, Vec<u32>, u64) {
     let mut outcomes = Vec::with_capacity(candidates.len());
     let mut safe_outcomes = base.outcomes.clone().into_iter();
     let mut trashed_nodes = Vec::new();
     let mut trashed_alloc_bytes = 0_u64;
     for (candidate, finding_id) in candidates.iter().zip(finding_ids) {
-        let outcome = if keep_one_ids.contains(&candidate.node_id) {
+        let outcome = if excluded_ids.contains(&candidate.node_id) {
+            skipped_outcome(
+                finding_id,
+                candidate,
+                "已在排除列表中",
+                Some(ApplySkipCode::RiskDenied),
+            )
+        } else if keep_one_ids.contains(&candidate.node_id) {
             skipped_outcome(
                 finding_id,
                 candidate,
@@ -386,55 +427,6 @@ fn prune_space_session(
             .saturating_add(trashed_alloc_bytes);
     }
     (pruned_count, root_alloc_bytes, state.volume.clone())
-}
-
-fn empty_apply_report() -> ApplyReport {
-    ApplyReport {
-        schema_version: rinse_core::SCHEMA_VERSION,
-        batch_id: String::new(),
-        journal_path: std::path::PathBuf::new(),
-        completed_at_unix: unix_now(),
-        trashed_count: 0,
-        trashed_bytes: 0,
-        skipped_count: 0,
-        failed_count: 0,
-        outcomes: Vec::new(),
-    }
-}
-
-fn skipped_outcome(
-    finding_id: String,
-    candidate: &rinse_core::space::SpaceApplyCandidate,
-    reason: &str,
-    skip_code: Option<ApplySkipCode>,
-) -> ApplyOutcome {
-    ApplyOutcome {
-        finding_id,
-        path: candidate.path.clone(),
-        status: ApplyStatus::Skipped,
-        bytes: candidate.alloc_bytes,
-        trashed_path: None,
-        reason: Some(reason.to_owned()),
-        skip_code,
-        blocking_processes: Vec::new(),
-    }
-}
-
-fn recount_apply(report: &mut ApplyReport) {
-    report.trashed_count = 0;
-    report.trashed_bytes = 0;
-    report.skipped_count = 0;
-    report.failed_count = 0;
-    for outcome in &report.outcomes {
-        match outcome.status {
-            ApplyStatus::Trashed => {
-                report.trashed_count += 1;
-                report.trashed_bytes = report.trashed_bytes.saturating_add(outcome.bytes);
-            }
-            ApplyStatus::Skipped => report.skipped_count += 1,
-            ApplyStatus::Failed => report.failed_count += 1,
-        }
-    }
 }
 
 /// 显式释放会话；取消仍在运行的扫描并等待线程退出。

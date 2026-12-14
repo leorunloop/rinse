@@ -4,6 +4,7 @@ import SwiftUI
 /// 重复文件视角：进度、空态、失败态与结果组列表。
 struct SpaceDuplicatesView: View {
     @Bindable var space: SpaceViewModel
+    let onExclude: (SpaceEntry) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -127,7 +128,11 @@ struct SpaceDuplicatesView: View {
 
             LazyVStack(spacing: Theme.spacing12) {
                 ForEach(page.groups) { group in
-                    SpaceDuplicateGroupCard(space: space, group: group)
+                    SpaceDuplicateGroupCard(
+                        space: space,
+                        group: group,
+                        onExclude: onExclude
+                    )
                 }
             }
         }

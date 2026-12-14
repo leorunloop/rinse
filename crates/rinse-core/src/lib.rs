@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod apply;
+pub mod config;
 pub mod executor;
 pub mod memory_drain;
 pub mod model;
@@ -27,6 +28,10 @@ pub mod write_ports;
 pub use apply::{
     ApplyItem, ApplyOutcome, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus, CleanAction,
     JournalItem, JournalRecord, RollbackOutcome, RollbackReport, RollbackRequest, RollbackStatus,
+};
+pub use config::{
+    CONFIG_SCHEMA_VERSION, ConfigError, ConfigStore, DefaultPanelPreference, RinseConfig,
+    ScheduleConfig, is_path_excluded, normalize_excluded_path,
 };
 pub use executor::operations;
 pub use memory_drain::{

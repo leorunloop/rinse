@@ -85,7 +85,8 @@ impl ScanRequest {
 
 /// 扫描并裁定，产出计划。
 ///
-/// 唯一会失败的情形是扫描根不是绝对路径。其余问题都降级进计划本身：
+/// 扫描根非法会失败；用户配置损坏时降级为不排除任何路径并写入警告，
+/// 其余问题也都降级进计划本身：
 /// 读不了的目标进 `scan.warnings`，自动选档读不到系统状态则退回标准洗并写明理由。
 pub fn plan_scan(request: &ScanRequest) -> Result<Plan, EngineError> {
     ensure_absolute_home(&request.home)?;
@@ -97,15 +98,29 @@ pub fn plan_scan(request: &ScanRequest) -> Result<Plan, EngineError> {
         ..WalkOptions::default()
     };
     let targets = targets_for(&request.home);
-    let outcome = match request.walker {
+    let (excluded_paths, config_warning) = match crate::config::load_config(&request.home) {
+        Ok(config) => (config.excluded_paths, None),
+        Err(error) => (
+            Vec::new(),
+            Some(format!("配置读取失败，已暂时忽略排除路径：{error}")),
+        ),
+    };
+    let mut outcome = match request.walker {
         WalkerChoice::Fast => scan(&targets, &FastWalker, panel, &options),
         WalkerChoice::Portable => scan(&targets, &PortableWalker, panel, &options),
     };
+    if let Some(warning) = config_warning {
+        outcome.stats.warnings.push(warning);
+    }
 
+    let config = PlanConfig {
+        excluded_paths,
+        ..PlanConfig::for_panel(panel)
+    };
     Ok(build(
         &request.home,
         outcome.findings,
-        &PlanConfig::for_panel(panel),
+        &config,
         dispatch,
         outcome.stats,
     ))

@@ -98,4 +98,43 @@ import Testing
             #expect(ApplySkipCode(rawValue: raw) == expected)
         }
     }
+
+    /// 复核入口重编码完整报告时仍使用内核要求的 snake_case 键。
+    @Test func reportReencodesForReviewWithSnakeCaseKeys() throws {
+        let report = try ContractCodec.decode(
+            ApplyReport.self,
+            from: Data(
+                """
+                {
+                  "schema_version": 2,
+                  "batch_id": "batch",
+                  "journal_path": "/tmp/journal.json",
+                  "completed_at_unix": 1,
+                  "trashed_count": 1,
+                  "trashed_bytes": 1024,
+                  "skipped_count": 0,
+                  "failed_count": 0,
+                  "outcomes": [{
+                    "finding_id": "f",
+                    "path": "/tmp/f",
+                    "status": "trashed",
+                    "bytes": 1024,
+                    "trashed_path": "/tmp/trash/f",
+                    "reason": null,
+                    "skip_code": null,
+                    "blocking_processes": []
+                  }]
+                }
+                """.utf8
+            )
+        )
+        let data = try ContractCodec.encode(report)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["batch_id"] as? String == "batch")
+        #expect(object["trashed_count"] as? Int == 1)
+        #expect(object["completed_at_unix"] as? Int == 1)
+        let outcomes = try #require(object["outcomes"] as? [[String: Any]])
+        #expect(outcomes[0]["finding_id"] as? String == "f")
+        #expect(outcomes[0]["trashed_path"] as? String == "/tmp/trash/f")
+    }
 }

@@ -48,6 +48,9 @@ package protocol SpaceEngine: Sendable {
 
     /// 查询当前空间会话的启发式诊断摘要。
     func getSpaceInsight(sessionId: String) async throws -> SpaceInsightReport
+
+    /// 对一次空间清理报告做离线复核。
+    func reviewClean(scopeLabel: String, report: ApplyReport) async throws -> ApplyReviewAdvice
 }
 
 /// 界面需要内核提供的能力。
@@ -121,4 +124,31 @@ package protocol RinseEngine: SpaceEngine {
 
     /// 读取一份内存诊断快照（ABI 5）：系统内存、进程分组与规则层建议。
     func memoryDrainSnapshot() async throws -> MemoryDrainSnapshotReport
+
+    /// 读取用户配置；配置不存在时返回默认值。
+    func loadConfig(home: String) async throws -> RinseConfig
+
+    /// 规范化并保存用户配置。
+    func saveConfig(home: String, config: RinseConfig) async throws -> RinseConfig
+
+}
+
+extension RinseEngine {
+    package func loadConfig(home: String) async throws -> RinseConfig {
+        RinseConfig.default
+    }
+
+    package func saveConfig(home: String, config: RinseConfig) async throws -> RinseConfig {
+        config
+    }
+
+}
+
+extension SpaceEngine {
+    package func reviewClean(
+        scopeLabel: String,
+        report: ApplyReport
+    ) async throws -> ApplyReviewAdvice {
+        ApplyReviewAdvice(policy: "heuristic", headline: "已按安全规则完成复核", suggestions: [])
+    }
 }

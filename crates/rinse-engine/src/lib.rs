@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 mod clean;
+mod config;
 mod dispatch;
 mod error;
 mod memory;
@@ -21,9 +22,14 @@ mod system;
 mod uninstall;
 
 pub use clean::{apply_plan_items, apply_with, rollback_batch, rollback_with};
+pub use config::{
+    LoadConfigRequest, ReviewRequest, SaveConfigRequest, load_config, review_clean,
+    review_clean_input, save_config,
+};
 // 协议外壳（CLI / C ABI）只经由本层取契约类型：分层规则要求外壳不直接依赖 core。
 pub use error::EngineError;
 pub use memory::memory_drain_snapshot;
+pub use rinse_ai::ApplyReviewInput;
 pub use rinse_core::memory_drain::{
     MemoryDrainAdvice, MemoryDrainSnapshotReport, MemoryGrowthSignal, MemoryProcessGroup,
     MemoryTrendTracker, ProcessGroupKind,
@@ -39,12 +45,13 @@ pub use rinse_core::space::{
 };
 pub use rinse_core::{
     AppSource, ApplyItem, ApplyOutcome, ApplyReport, ApplyRequest, ApplySkipCode, ApplyStatus,
-    CleanAction, InstalledApp, MatchConfidence, OrphanGroup, OrphanScanReport, PrivilegedAction,
-    PrivilegedOutcomeItem, PrivilegedRestoreAction, PrivilegedRollbackOutcomeItem,
-    RecordPrivilegedRequest, RecordPrivilegedRollbackRequest, RollbackOutcome, RollbackReport,
-    RollbackRequest, RollbackStatus, RunningAppProcess, UninstallApplyReport,
-    UninstallApplyRequest, UninstallCategory, UninstallExecuteItem, UninstallItem,
-    UninstallPlanReport, UninstallRollbackReport, UninstallScanRequest,
+    CleanAction, ConfigError, ConfigStore, DefaultPanelPreference, InstalledApp, MatchConfidence,
+    OrphanGroup, OrphanScanReport, PrivilegedAction, PrivilegedOutcomeItem,
+    PrivilegedRestoreAction, PrivilegedRollbackOutcomeItem, RecordPrivilegedRequest,
+    RecordPrivilegedRollbackRequest, RinseConfig, RollbackOutcome, RollbackReport, RollbackRequest,
+    RollbackStatus, RunningAppProcess, ScheduleConfig, UninstallApplyReport, UninstallApplyRequest,
+    UninstallCategory, UninstallExecuteItem, UninstallItem, UninstallPlanReport,
+    UninstallRollbackReport, UninstallScanRequest,
 };
 pub use rinse_macos::PlatformError;
 pub use scan::{PanelChoice, ScanRequest, WalkerChoice, plan_scan};

@@ -14,6 +14,8 @@ struct ScanApplyResultPage: View {
     private static let pageInset: CGFloat = 24
 
     let report: ApplyReport
+    /// 离线复核建议：没有可用建议时仍展示原有完成态。
+    let review: ApplyReviewAdvice?
     /// 扫描根：路径列用它显示 `Caches/Google` 这样的短路径。
     let home: String
     /// 直接重试本批未移出的条目。
@@ -165,6 +167,21 @@ struct ScanApplyResultPage: View {
                 .font(Theme.fontReadout)
                 .foregroundStyle(Theme.textSecondary)
                 .monospacedDigit()
+
+            if let review {
+                VStack(spacing: Theme.spacing4) {
+                    Text(review.headline)
+                        .font(Theme.fontCaption)
+                        .foregroundStyle(Theme.textPrimary)
+                    ForEach(review.suggestions.prefix(3), id: \.self) { suggestion in
+                        Text(suggestion)
+                            .font(Theme.fontCaption)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: Self.completionCardMaxWidth)
+            }
 
             HStack(spacing: Theme.spacing8) {
                 if report.canRollback {

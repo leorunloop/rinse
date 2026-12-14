@@ -21,6 +21,7 @@
 pub mod apps;
 pub mod bundles;
 mod cf;
+pub mod config_store;
 pub mod cpu;
 pub mod disk_io;
 mod entitlements;
@@ -53,6 +54,7 @@ pub use apps::{
     AppRoots, installed_app, installed_app_with_signals, is_app_bundle, list_installed_apps,
 };
 pub use bundles::{BundleInfo, BundleSignals, bundle_info, bundle_signals, self_bundle_path};
+pub use config_store::{CONFIG_FILE_NAME, FileConfigStore};
 pub use cpu::{CoreBusy, CpuSampler, cpu_snapshot, cpu_ticks, per_core_usage};
 pub use disk_io::disk_io_totals;
 pub use error::PlatformError;

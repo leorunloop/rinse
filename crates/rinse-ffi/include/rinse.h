@@ -23,13 +23,14 @@
 // - `7`：新增空间透视安全暂存入口 `rinse_space_apply_json`。
 // - `8`：新增重复文件查重的启动/轮询/取消入口。
 // - `9`：新增 APFS 本地快照与启发式空间诊断入口。
-#define RINSE_ABI_VERSION 9
+// - `10`：新增配置读取/保存与清理后离线复核入口。
+#define RINSE_ABI_VERSION 10
 
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
 
-// 返回本库的 C ABI 版本（当前为 9）。
+// 返回本库的 C ABI 版本（当前为 10）。
 //
 // 调用方应在启动时检查一次：与编译时假定的版本不一致，说明链接到了别的库或别的头文件。
 //
@@ -179,6 +180,34 @@ char *rinse_rollback_json(const char *request_json);
 // `string` 必须是空指针，或某个 `rinse_*_json` 返回且尚未释放的指针。同一指针只能释放一次，
 // 释放后不得再使用。不能改用 `free()`：Rust 与 C 的分配器不保证相同。
 void rinse_string_free(char *string);
+
+// 读取用户配置；`request_json` 可为空指针、`"{}"` 或 `{"home":"/Users/alice"}`。
+//
+// # Safety
+//
+// `request_json` 必须为空指针或指向以 NUL 结尾、调用期间有效的 UTF-8 内存。
+// 返回值必须用 `rinse_string_free` 释放。
+char *rinse_config_get_json(const char *request_json);
+
+// 规范化并原子保存完整配置。
+//
+// 请求体为 `{"home":"/Users/alice","config":{...}}`；`home` 可省略。
+//
+// # Safety
+//
+// `request_json` 必须指向以 NUL 结尾、调用期间有效的 UTF-8 内存；
+// 返回值必须用 `rinse_string_free` 释放。
+char *rinse_config_update_json(const char *request_json);
+
+// 由完整清理报告生成确定性离线复核建议。
+//
+// 请求体为 [`ApplyReport`] 字段，可额外带 `scope_label`。
+//
+// # Safety
+//
+// `request_json` 必须指向以 NUL 结尾、调用期间有效的 UTF-8 内存；
+// 返回值必须用 `rinse_string_free` 释放。
+char *rinse_review_apply_json(const char *request_json);
 
 // 生成一份内存诊断快照，返回 `MemoryDrainSnapshotReport` JSON。
 //

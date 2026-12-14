@@ -162,6 +162,10 @@ extension SpaceViewModel {
             let report = try await sendApply(nodeIDs: candidates.map(\.id))
             lastApplyReport = report
             lastRollbackReport = nil
+            lastReview = try? await engine.reviewClean(
+                scopeLabel: "空间透视",
+                report: report.apply
+            )
             adoptVolume(report.volume)
             discardTrashedStaging(report)
             isShowingConfirmSheet = false
@@ -199,6 +203,7 @@ extension SpaceViewModel {
     package func dismissApplyResult() {
         lastApplyReport = nil
         lastRollbackReport = nil
+        lastReview = nil
     }
 
     /// 把暂存节点交给引擎移入废纸篓。

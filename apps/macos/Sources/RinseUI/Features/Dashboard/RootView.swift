@@ -34,6 +34,7 @@ package struct RootView: View {
                     isScanning: model.scanPhase == .scanning,
                     isSpaceScanning: model.isSpaceScanning,
                     isFullDiskAccess: model.fullDiskAccess == .granted,
+                    onExcludePath: { await model.excludePath($0) },
                     onNavigate: { route in
                         switch route {
                         case .overview: model.openOverview()

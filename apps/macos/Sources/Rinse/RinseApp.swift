@@ -21,11 +21,12 @@ struct RinseApp: App {
 
     /// 冒烟验证与截图用：设了 `RINSE_AUTOSCAN=1` 时，启动后立即扫描一次。
     private static let isAutoscanRequested = ProcessInfo.processInfo.environment["RINSE_AUTOSCAN"] == "1"
+    /// 主窗口与设置窗共用的内核入口。
+    private static let sharedEngine = RustEngine()
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @AppStorage(CompletionChime.preferenceKey) private var isCompletionChimeEnabled = true
     @State private var model = AppModel(
-        engine: RustEngine(),
+        engine: RinseApp.sharedEngine,
         uninstallSystem: MacUninstallSystemService(),
         memoryDrainSystem: MacMemoryDrainSystemService()
     )
@@ -34,6 +35,7 @@ struct RinseApp: App {
         WindowGroup("Rinse") {
             RootView(model: model)
                 .task {
+                    await model.loadConfig()
                     if Self.isAutoscanRequested {
                         await model.scan()
                     }
@@ -44,6 +46,7 @@ struct RinseApp: App {
         .windowResizability(.automatic)
         .defaultSize(width: Self.defaultWindowWidth, height: Self.defaultWindowHeight)
         .defaultPosition(.center)
+
         .commands {
             // 单窗口工具，不需要「新建」。
             CommandGroup(replacing: .newItem) {}
@@ -56,6 +59,9 @@ struct RinseApp: App {
 
                 Button("卸载") { model.openUninstall() }
                     .keyboardShortcut("3", modifiers: [.command])
+
+                Button("空间") { model.openSpace() }
+                    .keyboardShortcut("4", modifiers: [.command])
 
                 Divider()
 
@@ -76,8 +82,25 @@ struct RinseApp: App {
 
                 Divider()
 
-                Toggle("扫描完成提示音", isOn: $isCompletionChimeEnabled)
+                Toggle(
+                    "扫描完成提示音",
+                    isOn: Binding(
+                        get: { model.config.soundEnabled },
+                        set: { next in
+                            Task { await model.setSoundEnabled(next) }
+                        }
+                    )
+                )
             }
+        }
+
+        Settings {
+            RinseSettingsView(
+                engine: model.engine,
+                onSaved: { saved in
+                    await model.adoptSavedConfig(saved)
+                }
+            )
         }
     }
 }

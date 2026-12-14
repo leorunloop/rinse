@@ -6,6 +6,7 @@ import SwiftUI
 struct SpaceApplyResultBanner: View {
     let report: SpaceApplyReport
     let rollback: RollbackReport?
+    let review: ApplyReviewAdvice?
     let isBusy: Bool
     let onRollback: () -> Void
     let onOpenTrash: () -> Void
@@ -27,6 +28,19 @@ struct SpaceApplyResultBanner: View {
                     .font(Theme.fontMicro)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
                     .fixedSize(horizontal: false, vertical: true)
+
+                if let review {
+                    Text(review.headline)
+                        .font(Theme.fontMicro)
+                        .foregroundStyle(Theme.textTertiary(for: contrast))
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(review.suggestions.prefix(3), id: \.self) { suggestion in
+                        Text(suggestion)
+                            .font(Theme.fontMicro)
+                            .foregroundStyle(Theme.textTertiary(for: contrast))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
 
             Spacer(minLength: Theme.spacing8)

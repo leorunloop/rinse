@@ -37,6 +37,8 @@ struct ScanFindingRow: View {
     /// 这一条是否已移入废纸篓：置灰、禁用勾选与 Finder。
     var isCleaned = false
     var onToggleCheck: (() -> Void)? = nil
+    /// 把当前路径加入全局排除列表。
+    var onExclude: (() -> Void)? = nil
     var skipReason: String? = nil
     var showsHairline = true
 
@@ -134,6 +136,11 @@ struct ScanFindingRow: View {
             }
         }
         .onHover { isHovered = $0 }
+        .contextMenu {
+            if let onExclude {
+                Button("加入排除列表", action: onExclude)
+            }
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
     }
 

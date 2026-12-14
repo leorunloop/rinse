@@ -198,6 +198,7 @@ done < <(
 # M2 引入了真正的写路径，但只允许落在两个文件里：
 #   - crates/rinse-macos/src/trash.rs    ← 只经系统废纸篓，绝不 unlink
 #   - crates/rinse-macos/src/journal.rs  ← 只写 $HOME/Library/Application Support/Rinse/journals
+#   - crates/rinse-macos/src/config_store.rs ← 只原子替换 Rinse 自己的 config.json
 #
 # 白名单是「文件级」而不是「crate 级」或「模式级」：新增写路径必须同时改这份清单，
 # 评审时一眼能看出这次 PR 多开了哪扇门。
@@ -205,6 +206,7 @@ WRITE_APIS='fs::write|fs::remove_|fs::rename|fs::copy|fs::create_dir|File::creat
 WRITABLE_ALLOWLIST=(
     'crates/rinse-macos/src/trash.rs'
     'crates/rinse-macos/src/journal.rs'
+    'crates/rinse-macos/src/config_store.rs'
 )
 # 只读外部命令：快照透视只允许调用 `diskutil ... -plist`，不允许任何写盘 API。
 READ_ONLY_COMMAND_ALLOWLIST=(
