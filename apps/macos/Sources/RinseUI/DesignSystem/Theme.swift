@@ -273,6 +273,10 @@ enum Theme {
     static let menuBarPopoverWidth: CGFloat = 288
     /// 完全磁盘访问权限引导页宽度。
     static let fdaGuideWidth: CGFloat = 520
+    /// 应用内更新弹窗宽度。
+    static let updateSheetWidth: CGFloat = 460
+    /// 应用内更新说明滚动区域最大高度。
+    static let updateReleaseNotesMaxHeight: CGFloat = 180
     /// 菜单栏待处理提示圆点直径。
     static let menuBarBadgeSize: CGFloat = 6
     /// 统一标题栏高度与非全屏交通灯安全内缩。

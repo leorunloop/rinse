@@ -137,13 +137,13 @@ package final class AppModel {
     package let shellState: AppShellState
     /// 待处理摘要与调度状态的可观察容器。
     package let pendingPlanState: PendingPlanState
+    /// 应用内更新状态机；菜单栏与设置窗共用。
+    package let updater: AppUpdateModel
     /// 内核接口对不上时的说明；对得上为 `nil`。对不上就不再调用内核的任何入口。
     private let engineIncompatibility: String?
 
     /// 内核接口不兼容时的错误说明；兼容时为 `nil`。
-    package var engineIncompatibilityMessage: String? {
-        engineIncompatibility
-    }
+    package var engineIncompatibilityMessage: String? { engineIncompatibility }
 
     private var hasAppeared = false
     /// 窗口完全不可见时停止刷新；只是失焦或被部分遮挡不算。
@@ -160,13 +160,15 @@ package final class AppModel {
         memoryDrainSystem: any MemoryDrainSystemService = NoopMemoryDrainSystemService(),
         scheduleAgent: any ScheduleAgentManaging = NoopScheduleAgentManager(),
         shellPreferences: ShellPreferences = ShellPreferences(),
-        fdaGuideSystem: any FDAGuideSystemOpening = SystemFDAGuideOpener()
+        fdaGuideSystem: any FDAGuideSystemOpening = SystemFDAGuideOpener(),
+        updater: AppUpdateModel? = nil
     ) {
         self.engine = engine
         self.scheduleAgent = scheduleAgent
         self.shellPreferences = shellPreferences
         shellState = AppShellState(system: fdaGuideSystem)
         pendingPlanState = PendingPlanState()
+        self.updater = updater ?? AppUpdateModel()
         uninstall = UninstallModel(
             engine: engine,
             system: uninstallSystem,
@@ -213,9 +215,7 @@ package final class AppModel {
     // MARK: 系统读数
 
     /// 现在该不该每秒刷新读数：内核可用、界面已经出现、窗口看得见、系统没在睡眠。
-    package var isLive: Bool {
-        engineIncompatibility == nil && hasAppeared && isWindowVisible && !isSystemSleeping
-    }
+    package var isLive: Bool { engineIncompatibility == nil && hasAppeared && isWindowVisible && !isSystemSleeping }
 
     /// 界面出现时调用一次。启动时窗口就被隐藏（例如 `open -j`）则先不刷新，等它可见。
     package func startLiveUpdates(isWindowVisible: Bool) {
@@ -494,5 +494,4 @@ package final class AppModel {
         lastReview = nil
         cleanPhase = .idle
     }
-
 }

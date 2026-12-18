@@ -11,7 +11,12 @@ struct MainWindowHost: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        @Bindable var updater = model.updater
+
         RootView(model: model)
+            .sheet(isPresented: $updater.isPresentingSheet) {
+                AppUpdateSheet(updater: updater)
+            }
             .onAppear {
                 configure()
             }
@@ -89,6 +94,14 @@ struct RinseSettingsHost: View {
                 Task { @MainActor in
                     await Task.yield()
                     model.presentFDAGuide()
+                }
+            },
+            updater: model.updater,
+            onOpenUpdateSheet: {
+                ShellWindowActivation.activateMainWindow(using: openWindow)
+                Task { @MainActor in
+                    await Task.yield()
+                    model.updater.presentSheet()
                 }
             }
         )

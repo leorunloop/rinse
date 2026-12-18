@@ -9,6 +9,8 @@ package struct RinseSettingsView: View {
     private let shellPreferences: ShellPreferences
     private let fullDiskAccess: FullDiskAccess
     private let onOpenFDAGuide: (() -> Void)?
+    private let updater: AppUpdateModel
+    private let onOpenUpdateSheet: (() -> Void)?
 
     @MainActor
     package init(
@@ -18,11 +20,15 @@ package struct RinseSettingsView: View {
         onPendingPlanChanged: (@MainActor (PendingPlanSnapshot?) async -> Void)? = nil,
         shellPreferences: ShellPreferences? = nil,
         fullDiskAccess: FullDiskAccess = .unknown,
-        onOpenFDAGuide: (() -> Void)? = nil
+        onOpenFDAGuide: (() -> Void)? = nil,
+        updater: AppUpdateModel? = nil,
+        onOpenUpdateSheet: (() -> Void)? = nil
     ) {
         self.shellPreferences = shellPreferences ?? ShellPreferences()
         self.fullDiskAccess = fullDiskAccess
         self.onOpenFDAGuide = onOpenFDAGuide
+        self.updater = updater ?? AppUpdateModel()
+        self.onOpenUpdateSheet = onOpenUpdateSheet
         _model = State(
             initialValue: SettingsModel(
                 engine: engine,
@@ -173,9 +179,92 @@ package struct RinseSettingsView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .monospacedDigit()
             }
-            if let releasesURL = AppVersion.releasesURL {
-                Link("前往 GitHub Releases 检查更新", destination: releasesURL)
+            HStack(spacing: Theme.spacing8) {
+                Button("检查更新") {
+                    Task { await updater.checkForUpdates() }
+                }
+                .disabled(updater.isBusy)
+                Spacer()
+                updateInlineStatus
             }
+            if let releasesURL = AppVersion.releasesURL {
+                Link("前往 GitHub Releases", destination: releasesURL)
+            }
+            Text("仅在手动检查更新时向 GitHub 只读查询最新版本，不上传本地信息。")
+                .font(Theme.fontCaption)
+                .foregroundStyle(Theme.textTertiary)
+        }
+    }
+
+    @ViewBuilder private var updateInlineStatus: some View {
+        switch updater.state {
+        case .idle:
+            EmptyView()
+        case .checking:
+            HStack(spacing: Theme.spacing6) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在检查…")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        case .upToDate(_, let latest):
+            Text("已是最新版本（\(latest)）")
+                .font(Theme.fontCaption)
+                .foregroundStyle(Theme.textSecondary)
+        case .developmentBuild(let info):
+            HStack(spacing: Theme.spacing8) {
+                Text("当前为开发版，最新正式版 \(info.latestVersion)")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textSecondary)
+                Button("查看详情") { openUpdateSheet() }
+                    .buttonStyle(.borderless)
+            }
+        case .available(let info):
+            HStack(spacing: Theme.spacing8) {
+                Text("发现新版本 \(info.latestVersion)")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.accent)
+                Button("查看并下载") { openUpdateSheet() }
+                    .buttonStyle(.borderless)
+            }
+        case .downloading(let info, _):
+            HStack(spacing: Theme.spacing8) {
+                Text("正在下载 \(info.latestVersion)…")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textSecondary)
+                Button("查看进度") { openUpdateSheet() }
+                    .buttonStyle(.borderless)
+            }
+        case .verifying(let info):
+            HStack(spacing: Theme.spacing8) {
+                Text("正在校验 \(info.latestVersion)…")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textSecondary)
+                Button("查看进度") { openUpdateSheet() }
+                    .buttonStyle(.borderless)
+            }
+        case .downloaded(let info, _):
+            HStack(spacing: Theme.spacing8) {
+                Text("安装包已就绪（\(info.latestVersion)）")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.safe)
+                Button("打开安装") { openUpdateSheet() }
+                    .buttonStyle(.borderless)
+            }
+        case .failed(let message, _):
+            Text(message)
+                .font(Theme.fontCaption)
+                .foregroundStyle(Theme.danger)
+                .lineLimit(2)
+        }
+    }
+
+    private func openUpdateSheet() {
+        if let onOpenUpdateSheet {
+            onOpenUpdateSheet()
+        } else {
+            updater.presentSheet()
         }
     }
 

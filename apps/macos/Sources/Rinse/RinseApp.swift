@@ -24,6 +24,7 @@ struct RinseApp: App {
     /// 主窗口与设置窗共用的内核入口。
     private static let sharedEngine = RustEngine()
 
+    @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel(
         engine: RinseApp.sharedEngine,
@@ -49,6 +50,11 @@ struct RinseApp: App {
         .defaultPosition(.center)
 
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("检查更新…") {
+                    checkForUpdatesFromMenu()
+                }
+            }
             // 单窗口工具，不需要「新建」。
             CommandGroup(replacing: .newItem) {}
             CommandMenu("操作") {
@@ -104,6 +110,22 @@ struct RinseApp: App {
 
         Settings {
             RinseSettingsHost(model: model)
+        }
+    }
+
+    private func checkForUpdatesFromMenu() {
+        let hasVisibleMainWindow = NSApp.windows.contains { window in
+            window.title == "Rinse" && !(window is NSPanel) && window.isVisible
+        }
+        if hasVisibleMainWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            model.updater.presentAndCheck()
+            return
+        }
+        ShellWindowActivation.activateMainWindow(using: openWindow)
+        Task { @MainActor in
+            await Task.yield()
+            model.updater.presentAndCheck()
         }
     }
 }
