@@ -41,7 +41,9 @@ extension SpaceViewModel {
         case .largeFiles: largeFileThreshold > 100_000_000
         case .staleFiles: staleDays > 90
         case .duplicates: duplicateMinBytes > 1_000_000
-        case .directory, .installersArchives: false
+        case .directory, .installersArchives,
+            .buildArtifacts, .mediaProjects, .modelImages:
+            false
         }
     }
 

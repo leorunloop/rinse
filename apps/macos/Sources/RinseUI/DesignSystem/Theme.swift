@@ -93,10 +93,6 @@ enum Theme {
     static let spaceCompositionPurgeable = spacePurgeableFill
     /// 真实可用空间段：极浅纸底，保留呼吸留白。
     static let spaceCompositionAvailable = spaceAvailableFill
-    /// 扫描扫光条的最大不透明度。
-    static let spaceShimmerOpacity = 0.34
-    /// 扫光条宽度占轨道的比例。
-    static let spaceShimmerWidthRatio = 0.28
 
     // MARK: 空间透视（四段构成条与目录占比条）
 
@@ -116,10 +112,12 @@ enum Theme {
     static let spaceSizeColumnWidth: CGFloat = 68
     /// 空间列表行的文件图标尺寸。
     static let spaceRowIconSize: CGFloat = 24
-    /// 空间引导卡最大宽度。
-    static let spaceIntroCardMaxWidth: CGFloat = 520
-    /// 空间扫描进度卡最大宽度。
-    static let spaceProgressCardMaxWidth: CGFloat = 620
+    /// 初始入口态快捷目录卡的圆形图标底托边长。
+    static let spaceQuickIconSize: CGFloat = 32
+    /// 扫描/查重计数 Bento 卡最小高度。
+    static let spaceMetricCardMinHeight: CGFloat = 88
+    /// 底部安全铭牌与主内容之间的上留白。
+    static let spaceSafetyFooterTopPadding: CGFloat = 24
     /// 底部悬浮暂存栏为列表预留的安全滚动留白。
     static let spaceStagingBarClearance: CGFloat = 88
     /// 暂存二次确认弹窗宽度。
@@ -215,6 +213,8 @@ enum Theme {
     static let fontScanHero = Font.system(size: 33, weight: .semibold, design: .rounded)
     /// 等宽读数与可回收高亮数值。
     static let fontReadout = Font.system(size: 14, weight: .medium, design: .monospaced)
+    /// 空间扫描中态的等宽大号计时器。
+    static let fontScanClock = Font.system(size: 24, weight: .medium, design: .monospaced)
     static let fontTableNumber = Font.system(size: 13, design: .monospaced)
     /// 主操作按钮上的字。
     static let fontAction = Font.system(size: 13, weight: .semibold)

@@ -58,6 +58,8 @@ struct SpaceResultsView: View {
             } else {
                 listCard
             }
+
+            SpaceSafetyFooter(isScanning: space.isScanning || space.isDuplicateScanning)
         }
     }
 
@@ -147,6 +149,12 @@ struct SpaceResultsView: View {
             return "久未变动"
         case .installersArchives:
             return "安装包与归档"
+        case .buildArtifacts:
+            return "构建产物"
+        case .mediaProjects:
+            return "媒体与工程"
+        case .modelImages:
+            return "模型与镜像"
         case .duplicates:
             return ""
         }
@@ -172,6 +180,12 @@ struct SpaceResultsView: View {
             return "没有找到超过当前未变动天数的文件，可以放宽门槛再看看。"
         case .installersArchives:
             return "没有找到安装包或归档文件。"
+        case .buildArtifacts:
+            return "没有找到构建产物目录或文件。"
+        case .mediaProjects:
+            return "没有找到媒体或工程文件。"
+        case .modelImages:
+            return "没有找到模型或镜像文件。"
         case .duplicates:
             return "没有发现内容完全相同的文件。"
         }

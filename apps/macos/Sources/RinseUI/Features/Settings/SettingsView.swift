@@ -2,7 +2,7 @@ import AppKit
 import RinseContract
 import SwiftUI
 
-/// 原生 `⌘,` 设置窗：默认档位、提示音、全局排除路径与定时只读扫描。
+/// 原生 `⌘,` 设置窗：默认档位、提示音、全局排除路径、定时只读扫描与关于信息。
 package struct RinseSettingsView: View {
     @State private var model: SettingsModel
     @State private var draftPath = ""
@@ -139,6 +139,8 @@ package struct RinseSettingsView: View {
                 .disabled(model.isRunningOnce || model.isSaving || model.isLoading)
             }
 
+            aboutSection
+
             if let error = model.error {
                 HStack(spacing: Theme.spacing8) {
                     Text(error)
@@ -160,6 +162,21 @@ package struct RinseSettingsView: View {
         .formStyle(.grouped)
         .frame(width: Theme.settingsWindowWidth)
         .task { await model.load() }
+    }
+
+    private var aboutSection: some View {
+        Section("关于") {
+            HStack {
+                Text("当前版本")
+                Spacer()
+                Text(AppVersion.settingsDisplayText)
+                    .foregroundStyle(Theme.textSecondary)
+                    .monospacedDigit()
+            }
+            if let releasesURL = AppVersion.releasesURL {
+                Link("前往 GitHub Releases 检查更新", destination: releasesURL)
+            }
+        }
     }
 
     private func addDraftPath() {

@@ -8,56 +8,6 @@ import RinseContract
 @MainActor
 @Observable
 package final class SpaceViewModel {
-    /// 当前页面状态。
-    package enum Phase: Equatable, Sendable {
-        /// 尚未扫描。
-        case intro
-        /// 正在扫描。
-        case scanning
-        /// 已有结果，可浏览。
-        case browsing
-        /// 扫描或查询失败。
-        case failed(String)
-    }
-
-    /// 结果区的四种视角。
-    package enum Mode: String, CaseIterable, Identifiable, Sendable {
-        /// 目录透视。
-        case directory
-        /// 大文件。
-        case largeFiles
-        /// 久未变动。
-        case staleFiles
-        /// 安装包与归档。
-        case installersArchives
-        /// 重复文件。
-        case duplicates
-
-        package var id: Self { self }
-
-        /// 紧凑分段控件上的标题。
-        package var title: String {
-            switch self {
-            case .directory: "目录透视"
-            case .largeFiles: "大文件"
-            case .staleFiles: "久未变动"
-            case .installersArchives: "安装包"
-            case .duplicates: "重复文件"
-            }
-        }
-
-        /// 对应的 FFI 切片类型；目录视角没有切片。
-        package var sliceKind: SpaceSliceKind? {
-            switch self {
-            case .directory: nil
-            case .largeFiles: .largeFiles
-            case .staleFiles: .staleFiles
-            case .installersArchives: .installersArchives
-            case .duplicates: nil
-            }
-        }
-    }
-
     /// 页面状态。
     package private(set) var phase: Phase = .intro
     /// 最近一次扫描快照。
@@ -96,6 +46,8 @@ package final class SpaceViewModel {
     package private(set) var scope: SpaceScanScope = .home
     /// 当前视角。
     package var mode: Mode = .directory
+    /// 本次扫描的目标视角；扫描中顶栏据此区分「扫描目录」与「查找类目」。
+    package private(set) var scanTargetMode: Mode = .directory
     /// 当前排序。
     package var sort: SpaceSortBy = .allocBytesDesc
     /// 大文件门槛。
@@ -114,6 +66,8 @@ package final class SpaceViewModel {
     package var isLoadingSnapshots = false
     /// 是否展示本地快照弹窗。
     package var isShowingSnapshotsSheet = false
+    /// 本次扫描的起始时刻；水线丝绸动效据此稳定驱动相位，避免进度刷新重置。
+    package private(set) var scanStartedAt: Date?
 
     /// 扫描状态变化回调；AppModel 用它点亮顶栏呼吸点。
     @ObservationIgnored package var onScanningChanged: ((Bool) -> Void)?
@@ -152,10 +106,15 @@ package final class SpaceViewModel {
     }
 
     /// 开始扫描；已有会话会先释放。
-    package func startScan(scope: SpaceScanScope? = nil) async {
+    ///
+    /// `initialMode` 决定扫描完成后的落点：`.directory` 加载根目录树，
+    /// 切片视角直接切到该视角并查询，`.duplicates` 直接进入查重。
+    package func startScan(scope: SpaceScanScope? = nil, initialMode: Mode = .directory) async {
         if let scope {
             self.scope = scope
         }
+        scanTargetMode = initialMode
+        scanStartedAt = Date()
         scanGeneration += 1
         let generation = scanGeneration
         scanTask?.cancel()
@@ -175,7 +134,7 @@ package final class SpaceViewModel {
         }
         guard isCurrent(generation) else { return }
         setScanning(true)
-        let task = Task { await self.runScan(generation: generation) }
+        let task = Task { await self.runScan(generation: generation, initialMode: initialMode) }
         scanTask = task
         await task.value
         guard isCurrent(generation) else { return }
@@ -191,6 +150,7 @@ package final class SpaceViewModel {
         sessionID = nil
         setScanning(false)
         phase = .intro
+        scanTargetMode = .directory
         progress = nil
         errorMessage = nil
         resetDuplicateState()
@@ -200,14 +160,14 @@ package final class SpaceViewModel {
         _ = try? await engine.freeSpaceSession(sessionId: cancelledSession)
     }
 
-    /// 重试当前扫描范围。
+    /// 重试当前扫描范围与目标视角。
     package func retryScan() async {
-        await startScan(scope: scope)
+        await startScan(scope: scope, initialMode: scanTargetMode)
     }
 
-    /// 按当前范围重新扫描。
+    /// 按当前范围重新扫描，并保留当前所在视角。
     package func rescan() async {
-        await startScan(scope: scope)
+        await startScan(scope: scope, initialMode: mode)
     }
 
     /// 回到首次引导态，并释放旧会话。
@@ -216,9 +176,11 @@ package final class SpaceViewModel {
         let generation = scanGeneration
         scanTask?.cancel()
         scanTask = nil
+        scanStartedAt = nil
         await releaseSession()
         guard isCurrent(generation) else { return }
         phase = .intro
+        scanTargetMode = .directory
         errorMessage = nil
         progress = nil
         snapshot = nil
@@ -298,7 +260,7 @@ package final class SpaceViewModel {
             } else if duplicateMinBytes > 1_000_000 {
                 await selectDuplicateMinBytes(1_000_000)
             }
-        case .directory, .installersArchives:
+        case .directory, .installersArchives, .buildArtifacts, .mediaProjects, .modelImages:
             break
         }
     }
@@ -319,7 +281,7 @@ package final class SpaceViewModel {
         }
     }
 
-    private func runScan(generation: Int) async {
+    private func runScan(generation: Int, initialMode: Mode) async {
         let requestedScope = scope
         do {
             let response = try await engine.startSpaceScan(scope: requestedScope)
@@ -328,7 +290,7 @@ package final class SpaceViewModel {
                 return
             }
             sessionID = response.sessionID
-            await poll(sessionID: response.sessionID, generation: generation)
+            await poll(sessionID: response.sessionID, generation: generation, initialMode: initialMode)
         } catch {
             guard isCurrent(generation) else { return }
             fail(error)
@@ -337,7 +299,7 @@ package final class SpaceViewModel {
 
     private func isCurrent(_ generation: Int) -> Bool { generation == scanGeneration && !Task.isCancelled }
 
-    private func poll(sessionID: String, generation: Int) async {
+    private func poll(sessionID: String, generation: Int, initialMode: Mode) async {
         while isCurrent(generation), self.sessionID == sessionID {
             do {
                 let next = try await engine.pollSpaceScan(sessionId: sessionID)
@@ -347,9 +309,8 @@ package final class SpaceViewModel {
                 case .completed:
                     setScanning(false)
                     phase = .browsing
-                    if isCurrent(generation), let rootID = snapshot?.rootID, self.sessionID == sessionID {
-                        await loadChildren(sessionID: sessionID, nodeID: rootID)
-                        await loadInsightAndSnapshots(sessionID: sessionID)
+                    if isCurrent(generation), self.sessionID == sessionID {
+                        await enterBrowsing(initialMode: initialMode, sessionID: sessionID)
                     }
                     return
                 case .failed:
@@ -372,6 +333,25 @@ package final class SpaceViewModel {
                 return
             }
         }
+    }
+
+    /// 扫描完成后按 `initialMode` 落到目录树、切片视角或查重。
+    private func enterBrowsing(initialMode: Mode, sessionID: String) async {
+        if initialMode == .directory {
+            if let rootID = snapshot?.rootID {
+                await loadChildren(sessionID: sessionID, nodeID: rootID)
+            }
+            await loadInsightAndSnapshots(sessionID: sessionID)
+            return
+        }
+        mode = initialMode
+        selectedEntryID = nil
+        if initialMode == .duplicates {
+            await ensureDuplicates()
+        } else if initialMode.sliceKind != nil {
+            await loadSlice()
+        }
+        await loadInsightAndSnapshots(sessionID: sessionID)
     }
 
     package func loadChildren(sessionID: String, nodeID: UInt32) async {

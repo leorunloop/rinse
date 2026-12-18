@@ -197,7 +197,7 @@ private struct ProcessRowView: View {
     }
 }
 
-/// 窗口底部极简本机铭牌页脚：收拢芯片、机型、系统版本与已运行时长。
+/// 窗口底部极简本机铭牌页脚：收拢芯片、机型、系统版本、已运行时长与应用版本号。
 struct SystemInfoFooter: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @ObserveInjection private var inject
@@ -208,8 +208,8 @@ struct SystemInfoFooter: View {
         VStack(alignment: .leading, spacing: Theme.spacing12) {
             Hairline(color: Theme.borderSubtle)
 
-            if let info = model.systemInfo {
-                HStack(alignment: .firstTextBaseline, spacing: Theme.spacing12) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.spacing12) {
+                if let info = model.systemInfo {
                     Text(info.hardwareSummaryCaption)
                         .font(Theme.fontMicro)
                         .foregroundStyle(Theme.textTertiary(for: contrast))
@@ -219,16 +219,27 @@ struct SystemInfoFooter: View {
 
                     Spacer(minLength: Theme.spacing12)
 
-                    Text(info.uptimeCaption)
+                    Text("\(info.uptimeCaption) · \(AppVersion.footerCaption)")
+                        .font(Theme.fontMicro)
+                        .foregroundStyle(Theme.textTertiary(for: contrast))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                } else {
+                    Text(model.statusError == nil ? "读取本机信息中…" : "本机信息读取失败")
+                        .font(Theme.fontMicro)
+                        .foregroundStyle(
+                            model.statusError != nil ? Theme.danger : Theme.textTertiary(for: contrast)
+                        )
+                        .lineLimit(1)
+
+                    Spacer(minLength: Theme.spacing12)
+
+                    Text(AppVersion.footerCaption)
                         .font(Theme.fontMicro)
                         .foregroundStyle(Theme.textTertiary(for: contrast))
                         .monospacedDigit()
                         .lineLimit(1)
                 }
-            } else {
-                Text(model.statusError == nil ? "读取本机信息中…" : "本机信息读取失败")
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(model.statusError != nil ? Theme.danger : Theme.textTertiary(for: contrast))
             }
         }
         .enableInjection()

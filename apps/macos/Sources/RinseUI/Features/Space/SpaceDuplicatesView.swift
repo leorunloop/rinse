@@ -14,7 +14,7 @@ struct SpaceDuplicatesView: View {
             if let snapshot = space.duplicateSnapshot {
                 switch snapshot.status {
                 case .idle, .scanning, .unknown:
-                    scanningCard(snapshot)
+                    scanningStage(snapshot)
                 case .failed:
                     messageCard(
                         title: "查重没有完成",
@@ -37,7 +37,7 @@ struct SpaceDuplicatesView: View {
                     }
                 }
             } else {
-                scanningCard(nil)
+                scanningStage(nil)
             }
         }
         .animation(
@@ -46,25 +46,36 @@ struct SpaceDuplicatesView: View {
         )
     }
 
-    private func scanningCard(_ snapshot: SpaceDuplicateSnapshot?) -> some View {
+    /// 查重进行中：与空间扫描态同源的开放式水线丝绸舞台，不使用居中白卡。
+    private func scanningStage(_ snapshot: SpaceDuplicateSnapshot?) -> some View {
         let progress = snapshot?.progress
         let fraction = progressFraction(progress)
-        return VStack(spacing: Theme.spacing16) {
-            Image(systemName: "square.on.square")
-                .font(Theme.fontMessageIcon)
-                .foregroundStyle(Theme.accent)
-            Text(space.duplicateStageTitle)
-                .font(Theme.fontTitle)
-                .foregroundStyle(Theme.textPrimary)
-            Text("只比较内容，不修改文件；遇到云端占位或符号链接会跳过。")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
+        return VStack(alignment: .leading, spacing: Theme.spacing16) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.spacing16) {
+                VStack(alignment: .leading, spacing: Theme.spacing6) {
+                    Text(space.duplicateStageTitle)
+                        .font(Theme.fontTitle)
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("只比较内容，不修改文件；遇到云端占位或符号链接会跳过。")
+                        .font(Theme.fontCaption)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: Theme.spacing16)
+                Button("停止", action: { Task { await space.cancelDuplicates() } })
+                    .buttonStyle(SecondaryButtonStyle())
+            }
 
-            ProgressView(value: fraction)
-                .progressViewStyle(.linear)
-                .tint(Theme.accent)
-                .frame(maxWidth: Theme.spaceProgressCardMaxWidth)
+            ScanFluidHorizonView(startedAt: space.scanStartedAt ?? Date())
+
+            VStack(alignment: .leading, spacing: Theme.spacing6) {
+                ProgressView(value: fraction)
+                    .progressViewStyle(.linear)
+                    .tint(Theme.accent)
+                Text(progressCaption(progress, fraction: fraction))
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .monospacedDigit()
+            }
 
             HStack(spacing: Theme.spacing12) {
                 metric("候选", DisplayFormat.groupedCount(progress?.candidatesCount ?? 0))
@@ -72,25 +83,18 @@ struct SpaceDuplicatesView: View {
                 metric("已读取", DisplayFormat.byteCount(progress?.bytesHashed ?? 0))
                 metric("耗时", DisplayFormat.seconds(milliseconds: progress?.elapsedMs ?? 0))
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, Theme.spacing8)
+    }
 
-            Button("停止", action: { Task { await space.cancelDuplicates() } })
-                .buttonStyle(SecondaryButtonStyle())
+    private func progressCaption(_ progress: SpaceDuplicateProgress?, fraction: Double) -> String {
+        guard let progress, progress.totalToHash > 0 else {
+            return "正在按体积分组，准备校验内容…"
         }
-        .padding(Theme.spacing32)
-        .frame(maxWidth: Theme.spaceProgressCardMaxWidth)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusCard))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radiusCard)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false))
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.spacing32)
+        let pct = DisplayFormat.percent(fraction * 100)
+        return "已校验 \(DisplayFormat.groupedCount(progress.hashedFiles))"
+            + " / \(DisplayFormat.groupedCount(progress.totalToHash)) 个候选 · \(pct)"
     }
 
     private func progressFraction(_ progress: SpaceDuplicateProgress?) -> Double {
@@ -99,16 +103,20 @@ struct SpaceDuplicatesView: View {
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
-        VStack(spacing: Theme.spacing2) {
-            Text(value)
-                .font(Theme.fontCardTitle)
-                .foregroundStyle(Theme.textPrimary)
-                .monospacedDigit()
-            Text(title)
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
+        OverviewBentoCard(padding: Theme.spacing12) {
+            VStack(alignment: .leading, spacing: Theme.spacing2) {
+                Text(title)
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                Text(value)
+                    .font(Theme.fontTitle)
+                    .foregroundStyle(Theme.textPrimary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .frame(maxWidth: .infinity, minHeight: Theme.spaceMetricCardMinHeight, alignment: .leading)
         }
-        .frame(minWidth: Theme.spaceSizeColumnWidth)
     }
 
     private func resultContent(_ page: SpaceDuplicatePage) -> some View {

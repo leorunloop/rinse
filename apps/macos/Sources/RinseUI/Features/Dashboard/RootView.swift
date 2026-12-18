@@ -30,6 +30,7 @@ package struct RootView: View {
             case .space:
                 SpaceView(
                     space: model.space,
+                    disk: model.disk,
                     isFullScreen: isFullScreen,
                     isScanning: model.scanPhase == .scanning,
                     isSpaceScanning: model.isSpaceScanning,

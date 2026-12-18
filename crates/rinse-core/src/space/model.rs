@@ -240,6 +240,12 @@ pub enum SpaceSliceKind {
     StaleFiles,
     /// 安装包与归档。
     InstallersArchives,
+    /// 构建产物（`node_modules`、`target` 等，按目录子树聚合）。
+    BuildArtifacts,
+    /// 媒体与工程文件。
+    MediaProjects,
+    /// 模型与镜像文件。
+    ModelImages,
 }
 
 /// 列表排序方式。

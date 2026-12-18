@@ -7,6 +7,7 @@ struct SpaceStagingBar: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
 
     var body: some View {
         HStack(spacing: Theme.spacing12) {
@@ -17,7 +18,7 @@ struct SpaceStagingBar: View {
 
             VStack(alignment: .leading, spacing: Theme.spacing2) {
                 Text(
-                    "已选 \(DisplayFormat.groupedCount(UInt64(space.effectiveStagedEntries.count))) 项"
+                    "已暂存 \(DisplayFormat.groupedCount(UInt64(space.effectiveStagedEntries.count))) 项"
                         + " · 预计释放 \(DisplayFormat.byteCount(space.stagedAllocBytes))"
                 )
                 .font(Theme.fontBodyMedium)
@@ -45,7 +46,7 @@ struct SpaceStagingBar: View {
                         .controlSize(.small)
                         .tint(Theme.onAccent)
                 } else {
-                    Text("移入废纸篓…")
+                    Text("审阅并移入废纸篓")
                 }
             }
             .buttonStyle(PrimaryButtonStyle())
@@ -57,14 +58,16 @@ struct SpaceStagingBar: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false))
+                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: isHovered))
         }
         .shadow(
-            color: Theme.cardShadow,
+            color: isHovered ? Theme.cardShadowHover : Theme.cardShadow,
             radius: Theme.cardShadowRadius,
             x: 0,
             y: Theme.cardShadowY
         )
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : Theme.gentleSpring, value: isHovered)
         .transition(
             reduceMotion
                 ? .opacity

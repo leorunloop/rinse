@@ -8,6 +8,12 @@ package enum SpaceSliceKind: String, LenientDecodable, Encodable, Sendable {
     case staleFiles = "stale_files"
     /// 安装包与归档。
     case installersArchives = "installers_archives"
+    /// 构建产物。
+    case buildArtifacts = "build_artifacts"
+    /// 媒体与工程文件。
+    case mediaProjects = "media_projects"
+    /// 模型与镜像文件。
+    case modelImages = "model_images"
     /// 本 App 不认识的切片。
     case unknown
 }

@@ -1,12 +1,21 @@
 import RinseContract
 import SwiftUI
 
-/// 空间页工具栏：五段视角、排序与按视角变化的门槛。
+/// 空间页工具栏：主视角分段栏 + 文件类目菜单、排序与按视角变化的门槛。
+///
+/// 视角扩到 8 个后，主视角（目录 / 大文件 / 久未变动 / 重复文件）保留为分段栏，
+/// 四个「文件类目」切片收进一个紧凑菜单，保证最小窗口宽度下不换行、不截断。
 struct SpaceToolbarView: View {
     @Bindable var space: SpaceViewModel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let primaryModes: [SpaceViewModel.Mode] = [
+        .directory, .largeFiles, .staleFiles, .duplicates,
+    ]
+    private static let categoryModes: [SpaceViewModel.Mode] = [
+        .installersArchives, .buildArtifacts, .mediaProjects, .modelImages,
+    ]
     private static let largeThresholds: [(value: UInt64, label: String)] = [
         (100_000_000, "100 MB"),
         (500_000_000, "500 MB"),
@@ -41,41 +50,93 @@ struct SpaceToolbarView: View {
     }
 
     private var modeControl: some View {
+        HStack(spacing: Theme.spacing8) {
+            segmentedControl
+            categoryMenu
+        }
+    }
+
+    private var segmentedControl: some View {
         HStack(spacing: 0) {
-            ForEach(SpaceViewModel.Mode.allCases, id: \.title) { mode in
-                Button {
-                    Task { await space.selectMode(mode) }
-                } label: {
-                    Text(mode.title)
-                        .font(Theme.fontCaption)
-                        .foregroundStyle(
-                            space.mode == mode ? Theme.textPrimary : Theme.textSecondary
-                        )
-                        .padding(.horizontal, Theme.spacing12)
-                        .padding(.vertical, Theme.spacing6)
-                        .background {
-                            if space.mode == mode {
-                                Capsule()
-                                    .fill(Theme.surface)
-                                    .shadow(
-                                        color: Theme.cardShadow,
-                                        radius: Theme.segmentedShadowRadius,
-                                        x: 0,
-                                        y: Theme.segmentedShadowY
-                                    )
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(space.mode == mode ? [.isSelected] : [])
+            ForEach(Self.primaryModes, id: \.title) { mode in
+                modeSegment(mode)
             }
         }
         .padding(Theme.segmentedPadding)
         .background(Capsule().fill(Theme.segmentedTrack))
+        .fixedSize()
         .animation(
             reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
             value: space.mode
+        )
+    }
+
+    private func modeSegment(_ mode: SpaceViewModel.Mode) -> some View {
+        Button {
+            Task { await space.selectMode(mode) }
+        } label: {
+            Text(mode.title)
+                .font(Theme.fontCaption)
+                .foregroundStyle(
+                    space.mode == mode ? Theme.textPrimary : Theme.textSecondary
+                )
+                .padding(.horizontal, Theme.spacing12)
+                .padding(.vertical, Theme.spacing6)
+                .background {
+                    if space.mode == mode {
+                        Capsule()
+                            .fill(Theme.surface)
+                            .shadow(
+                                color: Theme.cardShadow,
+                                radius: Theme.segmentedShadowRadius,
+                                x: 0,
+                                y: Theme.segmentedShadowY
+                            )
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(space.mode == mode ? [.isSelected] : [])
+    }
+
+    private var categoryMenu: some View {
+        Menu {
+            ForEach(Self.categoryModes, id: \.title) { mode in
+                Button {
+                    Task { await space.selectMode(mode) }
+                } label: {
+                    if space.mode == mode {
+                        Label(mode.title, systemImage: "checkmark")
+                    } else {
+                        Text(mode.title)
+                    }
+                }
+            }
+        } label: {
+            categoryMenuLabel
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("文件类目视角")
+    }
+
+    private var categoryMenuLabel: some View {
+        let isCategory = Self.categoryModes.contains(space.mode)
+        return HStack(spacing: Theme.spacing4) {
+            Image(systemName: "folder.badge.gearshape")
+                .font(Theme.fontMicro)
+            Text(isCategory ? space.mode.title : "文件类目")
+                .font(Theme.fontCaption)
+            Image(systemName: "chevron.down")
+                .font(Theme.fontMicro)
+        }
+        .foregroundStyle(isCategory ? Theme.textPrimary : Theme.textSecondary)
+        .padding(.horizontal, Theme.spacing8)
+        .padding(.vertical, Theme.spacing6)
+        .background(
+            isCategory ? Theme.accentSubtle : Theme.surfaceSubtle,
+            in: Capsule()
         )
     }
 
@@ -147,7 +208,7 @@ struct SpaceToolbarView: View {
             return Self.staleThresholds.map { (UInt64($0.value), $0.label) }
         case .duplicates:
             return SpaceViewModel.duplicateThresholds
-        case .directory, .installersArchives:
+        case .directory, .installersArchives, .buildArtifacts, .mediaProjects, .modelImages:
             return nil
         }
     }
@@ -162,7 +223,7 @@ struct SpaceToolbarView: View {
             return SpaceViewModel.duplicateThresholds.first {
                 $0.value == space.duplicateMinBytes
             }?.label ?? "门槛"
-        case .directory, .installersArchives:
+        case .directory, .installersArchives, .buildArtifacts, .mediaProjects, .modelImages:
             return "门槛"
         }
     }
@@ -175,7 +236,7 @@ struct SpaceToolbarView: View {
             await space.selectStaleDays(UInt32(value))
         case .duplicates:
             await space.selectDuplicateMinBytes(value)
-        case .directory, .installersArchives:
+        case .directory, .installersArchives, .buildArtifacts, .mediaProjects, .modelImages:
             break
         }
     }

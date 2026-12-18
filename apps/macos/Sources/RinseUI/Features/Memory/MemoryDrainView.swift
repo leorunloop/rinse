@@ -213,16 +213,10 @@ private struct MemoryDrainHeaderBar: View {
             .help(isConfirming ? "取消行内确认 (Esc)" : "返回概览 (Esc)")
             .accessibilityLabel(isConfirming ? "取消行内确认" : "返回概览")
 
-            HStack(spacing: Theme.spacing6) {
-                Text("释放内存")
-                    .font(Theme.fontAction)
-                    .foregroundStyle(Theme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-
-                if let pressure = model.snapshot?.memory.pressure, pressure != .unknown {
-                    MemoryDrainPressureBadge(pressure: pressure)
-                }
-            }
+            Text("释放内存")
+                .font(Theme.fontAction)
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: Theme.spacing16)
 

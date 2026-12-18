@@ -2,7 +2,9 @@ import AppKit
 import RinseContract
 import SwiftUI
 
-/// 空间页 Hero：范围、重新扫描、四段构成条与十进制 GB 图例。
+/// 空间页 Hero：开放式无框布局，范围切换、快照与刷新、四段构成条与十进制 GB 图例。
+///
+/// 直接铺在 `Theme.background` 上，与概览页 `StorageHeroZone` 统一，不再套整块白卡。
 struct SpaceHeroCard: View {
     @Bindable var space: SpaceViewModel
     let isFullDiskAccess: Bool
@@ -14,69 +16,103 @@ struct SpaceHeroCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.spacing16) {
-            header
             if let volume = space.snapshot?.volume {
-                heroBody(volume)
+                topRow(volume)
+                details(volume)
             } else {
                 Text("正在准备容量摘要…")
                     .font(Theme.fontCaption)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
             }
         }
-        .padding(Theme.spacing20)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusCard))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radiusCard)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false))
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
     }
 
-    private var header: some View {
-        HStack(spacing: Theme.spacing8) {
-            Menu {
-                Button("主目录 (~)") {
-                    Task { await space.startScan(scope: .home) }
-                }
-                Button("整个磁盘") {
-                    Task { await space.startScan(scope: .fullDisk) }
-                }
-                Button("选择文件夹…", action: onChooseDirectory)
-                    .help(isFullDiskAccess ? "选择要只读扫描的目录" : "选择目录后，macOS 可能请求访问权限")
-            } label: {
-                HStack(spacing: Theme.spacing6) {
-                    Image(systemName: "scope")
-                        .font(Theme.fontMicro)
-                    Text(space.scopeTitle)
-                        .font(Theme.fontCaption)
-                    Image(systemName: "chevron.down")
-                        .font(Theme.fontMicro)
-                }
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.horizontal, Theme.spacing12)
-                .padding(.vertical, Theme.spacing6)
-                .background(Theme.surfaceSubtle, in: Capsule())
+    // MARK: 顶部：大号已扫体积 + 范围/项数摘要 + 紧凑操作
+
+    private func topRow(_ volume: SpaceVolumeSummary) -> some View {
+        HStack(alignment: .top, spacing: Theme.spacing16) {
+            summary(volume)
+            Spacer(minLength: Theme.spacing16)
+            controls
+        }
+    }
+
+    private func summary(_ volume: SpaceVolumeSummary) -> some View {
+        let parts = DisplayFormat.byteParts(volume.scannedBytes)
+        return VStack(alignment: .leading, spacing: Theme.spacing6) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.spacing4) {
+                Text(parts.value)
+                    .font(Theme.fontHero)
+                    .tracking(Theme.trackingHero)
+                    .foregroundStyle(Theme.textPrimary)
+                    .monospacedDigit()
+                Text(parts.unit)
+                    .font(Theme.fontTitle)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            Text(scopeSummaryLine)
+                .font(Theme.fontCaption)
+                .foregroundStyle(Theme.textSecondary)
+                .monospacedDigit()
+            Text(usageLine(volume))
+                .font(Theme.fontMicro)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
+                .monospacedDigit()
+        }
+    }
 
-            Spacer()
+    private var scopeSummaryLine: String {
+        "\(space.scopeTitle) · 已扫描 \(DisplayFormat.groupedCount(UInt64(space.totalCount))) 项"
+    }
 
+    private var controls: some View {
+        HStack(spacing: Theme.spacing8) {
+            scopeMenu
             Button(snapshotsButtonTitle) {
                 space.openSnapshotsSheet()
             }
             .buttonStyle(SecondaryButtonStyle())
-
-            Button("重新扫描") {
+            Button {
                 Task { await space.rescan() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(Theme.fontInlineIcon)
             }
             .buttonStyle(SecondaryButtonStyle())
+            .help("重新扫描")
         }
+        .fixedSize()
+    }
+
+    private var scopeMenu: some View {
+        Menu {
+            Button("切换目录…") {
+                onChooseDirectory()
+            }
+            .help(isFullDiskAccess ? "选择要只读扫描的目录" : "选择目录后，macOS 可能请求访问权限")
+            Divider()
+            Button("主目录 (~)") {
+                Task { await space.startScan(scope: .home) }
+            }
+            Button("整个磁盘") {
+                Task { await space.startScan(scope: .fullDisk) }
+            }
+        } label: {
+            HStack(spacing: Theme.spacing6) {
+                Image(systemName: "scope")
+                    .font(Theme.fontMicro)
+                Text(space.scopeTitle)
+                    .font(Theme.fontCaption)
+                Image(systemName: "chevron.down")
+                    .font(Theme.fontMicro)
+            }
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.horizontal, Theme.spacing12)
+            .padding(.vertical, Theme.spacing6)
+            .background(Theme.surfaceSubtle, in: Capsule())
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
     }
 
     private var snapshotsButtonTitle: String {
@@ -86,27 +122,10 @@ struct SpaceHeroCard: View {
         return "本地快照"
     }
 
-    private func heroBody(_ volume: SpaceVolumeSummary) -> some View {
+    // MARK: 下方：构成条 + 图例 + 诊断 + 受限目录提示
+
+    private func details(_ volume: SpaceVolumeSummary) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacing12) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.spacing12) {
-                VStack(alignment: .leading, spacing: Theme.spacing4) {
-                    Text(DisplayFormat.byteCount(volume.scannedBytes))
-                        .font(Theme.fontScanHero)
-                        .foregroundStyle(Theme.textPrimary)
-                        .monospacedDigit()
-                    Text("已扫描目录")
-                        .font(Theme.fontCaption)
-                        .foregroundStyle(Theme.textTertiary(for: contrast))
-                }
-
-                Spacer()
-
-                Text(usageLine(volume))
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textSecondary)
-                    .monospacedDigit()
-            }
-
             SpaceCompositionBar(volume: volume)
 
             HStack(spacing: Theme.spacing16) {
@@ -207,7 +226,6 @@ struct SpaceHeroCard: View {
                 .foregroundStyle(Theme.textTertiary(for: contrast))
         }
     }
-
 }
 
 /// 无底轨的四段空间构成条。

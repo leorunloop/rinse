@@ -28,6 +28,21 @@ ensure_release_rust_library() {
     fi
 }
 
+# 优先取环境变量 RINSE_VERSION，其次取最新 Git tag，兜底 Info.plist 里的版本。
+resolve_app_version() {
+    if [[ -n "${RINSE_VERSION:-}" ]]; then
+        printf '%s\n' "${RINSE_VERSION#v}"
+        return
+    fi
+    local tag
+    tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+    if [[ -n "$tag" ]]; then
+        printf '%s\n' "${tag#v}"
+        return
+    fi
+    /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PACKAGE/Resources/Info.plist"
+}
+
 echo "== 1/4 构建 Rust FFI 静态库（release）=="
 # Package.swift 的 release 配置链接的就是这份产物，所以必须先于 swift build。
 cargo build --release -p rinse-ffi
@@ -48,6 +63,8 @@ cp "$BIN_DIR/Rinse" "$APP/Contents/MacOS/Rinse"
 cp "target/release/rinsed" "$APP/Contents/MacOS/rinsed"
 chmod +x "$APP/Contents/MacOS/rinsed"
 cp "$PACKAGE/Resources/Info.plist" "$APP/Contents/Info.plist"
+APP_VERSION="$(resolve_app_version)"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION}" "$APP/Contents/Info.plist"
 cp "$PACKAGE/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "== 4/4 ad-hoc 签名 =="

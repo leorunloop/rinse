@@ -18,6 +18,20 @@ if [[ "${1:-}" == "--build-only" ]]; then
     shift
 fi
 
+resolve_app_version() {
+    if [[ -n "${RINSE_VERSION:-}" ]]; then
+        printf '%s\n' "${RINSE_VERSION#v}"
+        return
+    fi
+    local tag
+    tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+    if [[ -n "$tag" ]]; then
+        printf '%s\n' "${tag#v}"
+        return
+    fi
+    /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PACKAGE/Resources/Info.plist"
+}
+
 LOGS_DIR="$DERIVED/Logs/Build"
 BASELINE_LOG="$LOGS_DIR/rinse-baseline.xcactivitylog"
 BASELINE_STAMP="$LOGS_DIR/.rinse-baseline.stamp"
@@ -107,6 +121,8 @@ rm -rf "$DEV_APP"
 mkdir -p "$DEV_APP/Contents/MacOS" "$DEV_APP/Contents/Resources"
 cp "$BIN" "$DEV_APP/Contents/MacOS/Rinse"
 cp "$PACKAGE/Resources/Info.plist" "$DEV_APP/Contents/Info.plist"
+APP_VERSION="$(resolve_app_version)"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION}" "$DEV_APP/Contents/Info.plist"
 cp "$PACKAGE/Resources/AppIcon.icns" "$DEV_APP/Contents/Resources/AppIcon.icns"
 codesign --force --sign - "$DEV_APP"
 

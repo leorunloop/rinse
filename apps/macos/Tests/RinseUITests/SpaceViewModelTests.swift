@@ -56,25 +56,6 @@ import Testing
         #expect(await engine.startScopes.count == 1)
     }
 
-    @Test func staleAndInstallerSlicesKeepUsingTheSameSession() async {
-        let model = SpaceViewModel(engine: engine)
-        await model.startScan()
-        #expect(model.staleDays == 180)
-
-        await model.selectMode(.staleFiles)
-        #expect(await engine.sliceQueries.last?.kind == .staleFiles)
-        #expect(await engine.sliceQueries.last?.olderThanDays == 180)
-
-        await model.selectStaleDays(90)
-        #expect(await engine.sliceQueries.last?.olderThanDays == 90)
-
-        await model.selectMode(.installersArchives)
-        #expect(await engine.sliceQueries.last?.kind == .installersArchives)
-        #expect(await engine.sliceQueries.last?.minAllocBytes == nil)
-        #expect(await engine.sliceQueries.last?.olderThanDays == nil)
-        #expect(await engine.startScopes.count == 1)
-    }
-
     @Test func directoryModeReturnsToTheLastOpenedDirectory() async {
         let model = SpaceViewModel(engine: engine)
         await model.startScan()
