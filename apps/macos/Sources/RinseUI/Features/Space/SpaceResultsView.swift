@@ -2,17 +2,21 @@ import AppKit
 import RinseContract
 import SwiftUI
 
-/// 空间结果浏览区：Hero、工具栏、面包屑与只读列表。
+/// 空间结果浏览区左侧主卡片：集成式单行标题栏与去分割线的内部独立滚动列表。
 struct SpaceResultsView: View {
     @Bindable var space: SpaceViewModel
     let isFullDiskAccess: Bool
-    let onChooseDirectory: () -> Void
     let onOpenFDAGuide: () -> Void
     let onGuide: (SpaceGuideTarget) -> Void
     /// 把路径加入全局排除列表。
     let onExclude: (SpaceEntry) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hoveredEntryID: UInt32?
+
+    private var maxEntryBytes: UInt64 {
+        max(1, space.entries.map(\.allocBytes).max() ?? 1)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.spacing12) {
@@ -28,89 +32,57 @@ struct SpaceResultsView: View {
                 )
             }
 
-            SpaceHeroCard(
-                space: space,
-                isFullDiskAccess: isFullDiskAccess,
-                onChooseDirectory: onChooseDirectory,
-                onOpenFDAGuide: onOpenFDAGuide
-            )
-
-            SpaceToolbarView(space: space)
-
-            if space.mode == .directory {
-                SpaceBreadcrumbBar(
-                    breadcrumbs: space.breadcrumbs,
-                    totalAllocBytes: space.totalAllocBytes,
-                    canGoBack: space.canGoBack,
-                    onBack: { Task { await space.goBack() } },
-                    onSelect: { item in
-                        Task { await space.openDirectory(id: item.id) }
-                    }
-                )
-            }
-
             if let error = space.errorMessage {
                 SpaceErrorBanner(message: error)
             }
 
             if space.mode == .duplicates {
-                SpaceDuplicatesView(space: space, onExclude: onExclude)
+                duplicatesLayout
             } else {
                 listCard
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
 
-            SpaceSafetyFooter(isScanning: space.isScanning || space.isDuplicateScanning)
+    private var duplicatesLayout: some View {
+        VStack(alignment: .leading, spacing: Theme.cardGap) {
+            HStack(spacing: Theme.spacing8) {
+                Text("重复文件")
+                    .font(Theme.fontCardTitle)
+                    .foregroundStyle(Theme.textPrimary)
+                if let page = space.duplicateSnapshot?.page, page.totalGroups > 0 {
+                    Text(
+                        "\(DisplayFormat.groupedCount(UInt64(page.totalGroups))) 组"
+                            + " · 最多可释放 \(DisplayFormat.byteCount(page.totalReclaimableBytes))"
+                    )
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .monospacedDigit()
+                }
+                if !isFullDiskAccess,
+                    let skipped = space.snapshot?.volume?.inaccessibleDirCount,
+                    skipped > 0
+                {
+                    restrictedBadge(skipped)
+                }
+                Spacer(minLength: Theme.spacing8)
+                SpaceToolbarView(space: space)
+            }
+            SpaceDuplicatesView(space: space, onExclude: onExclude)
         }
     }
 
     private var listCard: some View {
         VStack(spacing: 0) {
-            listHeader
-            Divider()
-                .overlay(Theme.borderSubtle)
-            if space.entries.isEmpty {
-                emptyState
-            } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(space.entries.enumerated()), id: \.element.id) { index, entry in
-                        SpaceEntryRow(
-                            entry: entry,
-                            isSelected: space.selectedEntryID == entry.id,
-                            isStaged: space.stagedEntries[entry.id] != nil,
-                            canStage: space.canStage(entry),
-                            onSelect: {
-                                space.select(entry)
-                            },
-                            onToggleStage: {
-                                space.toggleStage(entry)
-                            },
-                            onOpen: {
-                                Task { await space.open(entry) }
-                            },
-                            onPreview: {
-                                SpaceQuickLook.toggle(path: entry.path)
-                            },
-                            onReveal: {
-                                SpaceQuickLook.reveal(path: entry.path)
-                            },
-                            onCopyPath: {
-                                SpaceQuickLook.copyPath(entry.path)
-                            },
-                            onExclude: { onExclude(entry) },
-                            onGuide: onGuide
-                        )
-                        if index < space.entries.count - 1 {
-                            Divider()
-                                .overlay(Theme.borderSubtle)
-                                .padding(.leading, Theme.spacing32)
-                        }
-                    }
-                }
-            }
+            cardHeader
+            Hairline(color: Theme.borderSubtle)
+            listBody
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusCard))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: Theme.radiusCard)
+            RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
                 .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false))
         }
         .shadow(
@@ -119,45 +91,205 @@ struct SpaceResultsView: View {
             x: 0,
             y: Theme.cardShadowY
         )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
     }
 
-    private var listHeader: some View {
-        HStack(spacing: Theme.spacing12) {
-            Text(headerTitle)
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
-            Spacer()
-            Text("物理体积")
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
-                .frame(minWidth: Theme.spaceSizeColumnWidth, alignment: .trailing)
-            Text(" ")
-                .frame(width: Theme.spacing8)
+    private var cardHeader: some View {
+        HStack(spacing: Theme.spacing8) {
+            headerIdentity
+            Spacer(minLength: Theme.spacing8)
+            SpaceToolbarView(space: space)
         }
         .padding(.horizontal, Theme.spacing16)
-        .frame(height: Theme.spacing32)
+        .padding(.vertical, Theme.spacing12)
     }
 
-    private var headerTitle: String {
-        switch space.mode {
-        case .directory:
-            return "名称 / 项目"
-        case .largeFiles:
-            return "大文件"
-        case .staleFiles:
-            return "久未变动"
-        case .installersArchives:
-            return "安装包与归档"
-        case .buildArtifacts:
-            return "构建产物"
-        case .mediaProjects:
-            return "媒体与工程"
-        case .modelImages:
-            return "模型与镜像"
-        case .duplicates:
-            return ""
+    @ViewBuilder private var headerIdentity: some View {
+        if space.mode == .directory {
+            directoryHeaderIdentity
+        } else {
+            HStack(spacing: Theme.spacing8) {
+                Text(space.mode.title)
+                    .font(Theme.fontCardTitle)
+                    .foregroundStyle(Theme.textPrimary)
+                Text(headerSummary)
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .monospacedDigit()
+            }
         }
+    }
+
+    private var directoryHeaderIdentity: some View {
+        HStack(spacing: Theme.spacing8) {
+            if space.canGoBack {
+                Button {
+                    Task { await space.goBack() }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(Theme.fontCaption)
+                }
+                .buttonStyle(IconButtonStyle())
+                .help("返回上级目录")
+                .accessibilityLabel("返回上级目录")
+
+                ScrollView(.horizontal) {
+                    HStack(spacing: Theme.spacing4) {
+                        ForEach(Array(space.breadcrumbs.enumerated()), id: \.element.id) { index, item in
+                            if index > 0 {
+                                Image(systemName: "chevron.right")
+                                    .font(Theme.fontMicro)
+                                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                                    .accessibilityHidden(true)
+                            }
+                            Button(item.name) {
+                                Task { await space.openDirectory(id: item.id) }
+                            }
+                            .buttonStyle(.plain)
+                            .font(
+                                index == space.breadcrumbs.count - 1
+                                    ? Theme.fontCardTitle
+                                    : Theme.fontCaption
+                            )
+                            .foregroundStyle(
+                                index == space.breadcrumbs.count - 1
+                                    ? Theme.textPrimary
+                                    : Theme.textSecondary
+                            )
+                            .lineLimit(1)
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+            } else {
+                headerFolderIcon
+                Text(space.breadcrumbs.last?.name ?? space.scopeTitle)
+                    .font(Theme.fontCardTitle)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+            }
+
+            Text(headerSummary)
+                .font(Theme.fontCaption)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+
+            if !isFullDiskAccess,
+                let skipped = space.snapshot?.volume?.inaccessibleDirCount,
+                skipped > 0
+            {
+                restrictedBadge(skipped)
+            }
+        }
+    }
+
+    @ViewBuilder private var headerFolderIcon: some View {
+        if let path = space.breadcrumbs.last?.path {
+            Image(nsImage: SpaceIconCache.icon(for: path))
+                .resizable()
+                .scaledToFit()
+                .frame(width: Theme.spaceHeaderFolderIconSize, height: Theme.spaceHeaderFolderIconSize)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "folder.fill")
+                .font(Theme.fontBody)
+                .foregroundStyle(Theme.accent)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var headerSummary: String {
+        let size = DisplayFormat.byteCount(space.totalAllocBytes)
+        let count = DisplayFormat.groupedCount(UInt64(space.totalCount))
+        return "\(size) · \(count) 项"
+    }
+
+    private func restrictedBadge(_ skipped: UInt64) -> some View {
+        Button(action: onOpenFDAGuide) {
+            HStack(spacing: Theme.spacing4) {
+                Image(systemName: "lock.fill")
+                    .font(Theme.fontMicro)
+                Text("\(DisplayFormat.groupedCount(skipped)) 受限")
+                    .font(Theme.fontMicro)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Theme.caution)
+            .padding(.horizontal, Theme.spacing6)
+            .padding(.vertical, Theme.spacing2)
+            .background(Theme.caution.opacity(Theme.tintFillOpacity), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("有 \(skipped) 个目录因权限跳过，点此开启完全磁盘访问")
+    }
+
+    private var listBody: some View {
+        Group {
+            if space.entries.isEmpty {
+                emptyState
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                let ceiling = maxEntryBytes
+                ScrollView(.vertical) {
+                    LazyVStack(spacing: Theme.spacing2) {
+                        ForEach(space.entries) { entry in
+                            SpaceEntryRow(
+                                entry: entry,
+                                barRatio: barRatio(for: entry, ceiling: ceiling),
+                                isSelected: space.selectedEntryID == entry.id,
+                                isHovered: hoveredEntryID == entry.id,
+                                isStaged: space.stagedEntries[entry.id] != nil,
+                                canStage: space.canStage(entry),
+                                onHoverChanged: { hovering in
+                                    if hovering {
+                                        hoveredEntryID = entry.id
+                                    } else if hoveredEntryID == entry.id {
+                                        hoveredEntryID = nil
+                                    }
+                                },
+                                onSelect: {
+                                    space.select(entry)
+                                },
+                                onToggleStage: {
+                                    space.toggleStage(entry)
+                                },
+                                onOpen: {
+                                    Task { await space.open(entry) }
+                                },
+                                onPreview: {
+                                    SpaceQuickLook.toggle(path: entry.path)
+                                },
+                                onReveal: {
+                                    SpaceQuickLook.reveal(path: entry.path)
+                                },
+                                onCopyPath: {
+                                    SpaceQuickLook.copyPath(entry.path)
+                                },
+                                onExclude: { onExclude(entry) },
+                                onGuide: onGuide
+                            )
+                        }
+                    }
+                    .padding(.vertical, Theme.spacing6)
+                }
+                .scrollIndicators(.never)
+                .onReliableHover { inside in
+                    if !inside { hoveredEntryID = nil }
+                }
+                .onChange(of: space.mode) { hoveredEntryID = nil }
+                .onChange(of: space.breadcrumbs.count) { hoveredEntryID = nil }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func barRatio(for entry: SpaceEntry, ceiling: UInt64) -> Double {
+        if space.mode == .directory {
+            return entry.shareRatio
+        }
+        return Double(entry.allocBytes) / Double(ceiling)
     }
 
     private var emptyState: some View {

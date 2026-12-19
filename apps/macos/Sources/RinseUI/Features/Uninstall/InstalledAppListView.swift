@@ -7,6 +7,7 @@ struct InstalledAppListView: View {
     let model: UninstallModel
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hoveredAppID: String?
     private static let railWidth: CGFloat = 276
 
     var body: some View {
@@ -114,22 +115,34 @@ struct InstalledAppListView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             ScrollView {
-                LazyVStack(spacing: 0) {
+                LazyVStack(spacing: Theme.spacing2) {
                     ForEach(model.visibleApps) { app in
                         InstalledAppRow(
                             app: app,
                             selected: model.selectedApp?.id == app.id,
-                            isEnabled: !model.isBusy
+                            isHovered: hoveredAppID == app.id,
+                            isEnabled: !model.isBusy,
+                            onHoverChanged: { hovering in
+                                if hovering {
+                                    hoveredAppID = app.id
+                                } else if hoveredAppID == app.id {
+                                    hoveredAppID = nil
+                                }
+                            }
                         ) {
                             Task { await model.select(app) }
                         }
-                        if app.id != model.visibleApps.last?.id {
-                            Hairline(color: Theme.borderSubtle)
-                        }
                     }
                 }
+                .padding(Theme.spacing8)
             }
             .scrollIndicators(.never)
+            .onReliableHover { hovering in
+                if !hovering { hoveredAppID = nil }
+            }
+            .onChange(of: model.visibleApps.count) { _, _ in
+                hoveredAppID = nil
+            }
         }
     }
 
@@ -172,12 +185,12 @@ struct InstalledAppListView: View {
 private struct InstalledAppRow: View {
     let app: InstalledApp
     let selected: Bool
+    let isHovered: Bool
     let isEnabled: Bool
+    let onHoverChanged: (Bool) -> Void
     let onSelect: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     private static let iconSize: CGFloat = 30
 
@@ -223,11 +236,7 @@ private struct InstalledAppRow: View {
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
-        .onHover { hovering in isHovered = hovering }
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-            value: isHovered
-        )
+        .onReliableHover { hovering in onHoverChanged(hovering) }
         .accessibilityLabel("\(app.name)，\(UninstallFormat.byteCount(app.bundleBytes))")
     }
 

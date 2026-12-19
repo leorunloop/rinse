@@ -2,12 +2,16 @@ import AppKit
 import RinseContract
 import SwiftUI
 
-/// 空间列表的一行：底层占比条、真实图标、语义标签、物理体积与目录下钻。
+/// 空间列表的一行：悬浮/选中显现的圆形暂存框、真实图标、名称与副标题、占比微条与等宽数字体积。
 struct SpaceEntryRow: View {
     let entry: SpaceEntry
+    /// 列表内可视化比例条宽度比例（目录透视用目录占比，扁平切片用当前列表最大值归一化）。
+    let barRatio: Double
     let isSelected: Bool
+    let isHovered: Bool
     let isStaged: Bool
     let canStage: Bool
+    let onHoverChanged: (Bool) -> Void
     let onSelect: () -> Void
     let onToggleStage: () -> Void
     let onOpen: () -> Void
@@ -19,28 +23,22 @@ struct SpaceEntryRow: View {
     let onGuide: (SpaceGuideTarget) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
-
-    private static let iconSize: CGFloat = 24
-    private static let shareBarHeight: CGFloat = 3
-    private static let guideWidth: CGFloat = 68
 
     var body: some View {
         ZStack(alignment: .leading) {
             rowBackground
-            HStack(spacing: Theme.spacing12) {
+            HStack(spacing: Theme.spacing8) {
                 stageButton
                 Button(action: onSelect) {
                     content
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, Theme.spacing16)
+            .padding(.horizontal, Theme.spacing12)
             .frame(
                 maxWidth: .infinity,
-                minHeight: Theme.spacing32 + Theme.spacing16,
-                maxHeight: Theme.spacing32 + Theme.spacing16,
+                minHeight: Theme.spaceRowHeight,
+                maxHeight: Theme.spaceRowHeight,
                 alignment: .leading
             )
         }
@@ -53,9 +51,7 @@ struct SpaceEntryRow: View {
                 }
             }
         )
-        .onHover { hovering in
-            isHovered = hovering
-        }
+        .onReliableHover(perform: onHoverChanged)
         .contextMenu {
             Button("快速查看", action: onPreview)
             Button("在 Finder 中显示", action: onReveal)
@@ -71,26 +67,14 @@ struct SpaceEntryRow: View {
     }
 
     private var rowBackground: some View {
-        Group {
-            if isSelected {
-                Theme.surfaceRaised
-            } else if isHovered {
-                Theme.surfaceSubtle
-            } else {
-                Color.clear
-            }
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
-        .overlay(alignment: .bottomLeading) {
-            Rectangle()
-                .fill(Theme.accent.opacity(Theme.spaceRowShareOpacity))
-                .frame(height: Self.shareBarHeight)
-                .scaleEffect(
-                    x: max(0, min(1, entry.shareRatio)),
-                    y: 1,
-                    anchor: .leading
-                )
-        }
+        RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
+            .fill(
+                isSelected
+                    ? Theme.railSelectedFill
+                    : (isHovered ? Theme.surfaceSubtle : Color.clear)
+            )
+            .padding(.horizontal, Theme.spacing6)
+            .padding(.vertical, Theme.spacing2)
     }
 
     private var content: some View {
@@ -98,7 +82,7 @@ struct SpaceEntryRow: View {
             Image(nsImage: SpaceIconCache.icon(for: entry.path))
                 .resizable()
                 .scaledToFit()
-                .frame(width: Self.iconSize, height: Self.iconSize)
+                .frame(width: Theme.spaceRowIconSize, height: Theme.spaceRowIconSize)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: Theme.spacing2) {
@@ -107,8 +91,8 @@ struct SpaceEntryRow: View {
                         .font(Theme.fontBodyMedium)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
-                    ForEach(entry.tags.displayLabels, id: \.self) { label in
-                        SpaceTagChip(label: label)
+                    if entry.protected {
+                        SpaceTagChip(label: "受保护")
                     }
                 }
 
@@ -116,53 +100,51 @@ struct SpaceEntryRow: View {
                     .font(Theme.fontMicro)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
                     .lineLimit(1)
+                    .truncationMode(.middle)
             }
 
-            Spacer(minLength: Theme.spacing8)
+            Spacer(minLength: Theme.spacing12)
+
+            shareBar
 
             Text(DisplayFormat.byteCount(entry.allocBytes))
-                .font(Theme.fontTableNumber)
-                .foregroundStyle(Theme.textPrimary)
+                .font(isSelected ? Theme.fontBodyMedium : Theme.fontBody)
+                .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
                 .monospacedDigit()
-                .frame(minWidth: Self.guideWidth, alignment: .trailing)
+                .frame(minWidth: Theme.spaceSizeColumnWidth, alignment: .trailing)
 
-            if let guide = entry.guide, guide != .unknown {
-                Button(guideTitle(guide)) {
-                    onGuide(guide)
-                }
+            Image(systemName: "chevron.right")
                 .font(Theme.fontMicro)
-                .foregroundStyle(Theme.accent)
-                .buttonStyle(.plain)
-                .help("前往\(guide == .clean ? "清理" : "卸载")页")
-            }
-
-            Group {
-                if entry.kind == .dir {
-                    Image(systemName: "chevron.right")
-                        .font(Theme.fontMicro)
-                        .foregroundStyle(Theme.textTertiary(for: contrast))
-                } else {
-                    Color.clear
-                        .frame(width: Theme.spacing8, height: Theme.spacing8)
-                }
-            }
-            .frame(width: Theme.spacing8)
-            .accessibilityHidden(true)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
+                .frame(width: Theme.spacing8)
+                .opacity(entry.kind == .dir ? 1 : 0)
+                .accessibilityHidden(true)
         }
         .contentShape(Rectangle())
     }
 
+    private var shareBar: some View {
+        let clampedRatio = max(0.03, min(1, barRatio))
+        return ZStack(alignment: .leading) {
+            Capsule()
+                .fill(Theme.segmentedTrack)
+            Capsule()
+                .fill(Theme.accent)
+                .frame(width: Theme.spaceShareBarWidth * clampedRatio)
+        }
+        .frame(width: Theme.spaceShareBarWidth, height: Theme.spaceShareBarHeight)
+        .accessibilityHidden(true)
+    }
+
     private var stageButton: some View {
         Button(action: onToggleStage) {
-            Image(systemName: isStaged ? "checkmark.square.fill" : "square")
+            Image(systemName: isStaged ? "checkmark.circle.fill" : "circle")
                 .font(Theme.fontBody)
                 .foregroundStyle(
-                    canStage
-                        ? (isStaged ? Theme.accent : Theme.textTertiary(for: contrast))
-                        : Theme.textTertiary(for: contrast)
+                    isStaged ? Theme.accent : Theme.textTertiary(for: contrast)
                 )
-                .opacity(canStage ? 1 : Theme.disabledOpacity)
                 .frame(width: Theme.spacing20, height: Theme.spacing20)
+                .opacity(canStage ? 1 : Theme.disabledOpacity)
         }
         .buttonStyle(.plain)
         .disabled(!canStage)
@@ -175,22 +157,24 @@ struct SpaceEntryRow: View {
             return "\(DisplayFormat.groupedCount(UInt64(entry.itemCount))) 项"
         }
         if entry.tags.contains(.dataless) {
-            return "仅在云端 · \(shortPath)"
+            return "\(parentDirectoryPath) · 仅在云端"
         }
-        return "\(modifiedAge) · \(shortPath)"
+        return "\(parentDirectoryPath) · \(modifiedAge)"
     }
 
     private var modifiedAge: String {
         guard entry.modifiedUnix > 0 else { return "时间未知" }
         let now = UInt64(Date().timeIntervalSince1970)
         let days = entry.modifiedUnix < now ? (now - entry.modifiedUnix) / 86_400 : 0
+        if days > 3_650 {
+            return String(DisplayFormat.dateTime(unixSeconds: entry.modifiedUnix).prefix(10))
+        }
         return DisplayFormat.age(days: days)
     }
 
-    private var shortPath: String {
-        let components = entry.path.split(separator: "/")
-        guard components.count > 2 else { return entry.path }
-        return components.suffix(2).joined(separator: "/")
+    private var parentDirectoryPath: String {
+        let parent = (entry.path as NSString).deletingLastPathComponent
+        return DisplayFormat.abbreviatedHomePath(parent)
     }
 
     private func guideTitle(_ target: SpaceGuideTarget) -> String {

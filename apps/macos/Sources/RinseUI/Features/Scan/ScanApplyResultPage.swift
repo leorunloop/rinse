@@ -10,8 +10,6 @@ struct ScanApplyResultPage: View {
     private static let badgeSize: CGFloat = 32
     private static let summaryMaxWidth: CGFloat = 920
     private static let completionCardMaxWidth: CGFloat = 560
-    private static let summarySpacing: CGFloat = 24
-    private static let pageInset: CGFloat = 24
 
     let report: ApplyReport
     /// 离线复核建议：没有可用建议时仍展示原有完成态。
@@ -29,10 +27,9 @@ struct ScanApplyResultPage: View {
         let rows = ApplyProblemRow.rows(for: report)
         let digest = ApplySkipDigest.digest(of: report.outcomes)
 
-        VStack(spacing: 0) {
+        VStack(spacing: Theme.cardGap) {
             summary(problemCount: rows.count, digest: digest)
                 .frame(maxWidth: Self.summaryMaxWidth, alignment: .leading)
-                .padding(.bottom, Self.summarySpacing)
 
             if rows.isEmpty {
                 completionCard
@@ -47,8 +44,6 @@ struct ScanApplyResultPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.horizontal, Theme.spacing32)
-        .padding(.vertical, Self.pageInset)
         .background(Theme.background)
         .onExitCommand {
             onDone()

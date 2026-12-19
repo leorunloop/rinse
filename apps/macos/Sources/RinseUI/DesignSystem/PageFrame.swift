@@ -1,7 +1,8 @@
 import SwiftUI
 
 extension View {
-    /// 为顶栏以下的主页面内容区施加四边严格一致的外边距（`Theme.pagePadding`）与居中可读宽度约束。
+    /// 为主页面内容区施加统一外边距（顶部 `Theme.pageTopPadding`，其余三边 `Theme.pagePadding`）
+    /// 与居中可读宽度约束。
     ///
     /// 当外层包有垂直 `ScrollView` 时传入容器可用高度，以确保内容未溢出时依然严格贴合上下等距外边距。
     func pageContentFrame(scrollableMinHeight: CGFloat? = nil) -> some View {
@@ -14,6 +15,7 @@ extension View {
             .padding(.trailing, Theme.pagePadding)
             .frame(height: Theme.chromeBarHeight)
             .background(Theme.headerSurface)
+            .zIndex(1)
     }
 }
 
@@ -21,7 +23,9 @@ private struct PageContentFrameModifier: ViewModifier {
     let scrollableMinHeight: CGFloat?
 
     func body(content: Content) -> some View {
-        let innerMinHeight = scrollableMinHeight.map { max(0, $0 - Theme.pagePadding * 2) }
+        let innerMinHeight = scrollableMinHeight.map {
+            max(0, $0 - Theme.pageTopPadding - Theme.pagePadding)
+        }
 
         Group {
             if let innerMinHeight {
@@ -32,7 +36,9 @@ private struct PageContentFrameModifier: ViewModifier {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .padding(Theme.pagePadding)
+        .padding(.top, Theme.pageTopPadding)
+        .padding(.horizontal, Theme.pagePadding)
+        .padding(.bottom, Theme.pagePadding)
         .frame(maxWidth: Theme.pageMaxWidth)
         .frame(maxWidth: .infinity, alignment: .top)
     }

@@ -1,18 +1,14 @@
 import RinseContract
 import SwiftUI
 
-/// 空间页工具栏：主视角分段栏 + 文件类目菜单、排序与按视角变化的门槛。
+/// 空间结果页轻量化筛选条：文件类目、视角门槛与排序方式。
 ///
-/// 视角扩到 8 个后，主视角（目录 / 大文件 / 久未变动 / 重复文件）保留为分段栏，
-/// 四个「文件类目」切片收进一个紧凑菜单，保证最小窗口宽度下不换行、不截断。
+/// 主视角四段分段栏已收拢至顶栏 `SpaceHeaderBar`，此处只保留安静的筛选与排序控件。
 struct SpaceToolbarView: View {
     @Bindable var space: SpaceViewModel
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
-    private static let primaryModes: [SpaceViewModel.Mode] = [
-        .directory, .largeFiles, .staleFiles, .duplicates,
-    ]
     private static let categoryModes: [SpaceViewModel.Mode] = [
         .installersArchives, .buildArtifacts, .mediaProjects, .modelImages,
     ]
@@ -28,9 +24,7 @@ struct SpaceToolbarView: View {
     ]
 
     var body: some View {
-        HStack(spacing: Theme.spacing8) {
-            modeControl
-            Spacer(minLength: Theme.spacing8)
+        HStack(spacing: Theme.spacing12) {
             if thresholdOptions != nil {
                 thresholdMenu
             }
@@ -38,7 +32,7 @@ struct SpaceToolbarView: View {
                 Button {
                     Task { await space.recheckDuplicates() }
                 } label: {
-                    actionLabel("重新查找", systemImage: "arrow.clockwise")
+                    pillLabel("重新查找", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
@@ -46,58 +40,8 @@ struct SpaceToolbarView: View {
             } else {
                 sortMenu
             }
-        }
-    }
-
-    private var modeControl: some View {
-        HStack(spacing: Theme.spacing8) {
-            segmentedControl
             categoryMenu
         }
-    }
-
-    private var segmentedControl: some View {
-        HStack(spacing: 0) {
-            ForEach(Self.primaryModes, id: \.title) { mode in
-                modeSegment(mode)
-            }
-        }
-        .padding(Theme.segmentedPadding)
-        .background(Capsule().fill(Theme.segmentedTrack))
-        .fixedSize()
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-            value: space.mode
-        )
-    }
-
-    private func modeSegment(_ mode: SpaceViewModel.Mode) -> some View {
-        Button {
-            Task { await space.selectMode(mode) }
-        } label: {
-            Text(mode.title)
-                .font(Theme.fontCaption)
-                .foregroundStyle(
-                    space.mode == mode ? Theme.textPrimary : Theme.textSecondary
-                )
-                .padding(.horizontal, Theme.spacing12)
-                .padding(.vertical, Theme.spacing6)
-                .background {
-                    if space.mode == mode {
-                        Capsule()
-                            .fill(Theme.surface)
-                            .shadow(
-                                color: Theme.cardShadow,
-                                radius: Theme.segmentedShadowRadius,
-                                x: 0,
-                                y: Theme.segmentedShadowY
-                            )
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(space.mode == mode ? [.isSelected] : [])
     }
 
     private var categoryMenu: some View {
@@ -116,7 +60,9 @@ struct SpaceToolbarView: View {
         } label: {
             categoryMenuLabel
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("文件类目视角")
     }
@@ -124,19 +70,18 @@ struct SpaceToolbarView: View {
     private var categoryMenuLabel: some View {
         let isCategory = Self.categoryModes.contains(space.mode)
         return HStack(spacing: Theme.spacing4) {
-            Image(systemName: "folder.badge.gearshape")
-                .font(Theme.fontMicro)
             Text(isCategory ? space.mode.title : "文件类目")
                 .font(Theme.fontCaption)
             Image(systemName: "chevron.down")
                 .font(Theme.fontMicro)
+                .foregroundStyle(isCategory ? Theme.accent : Theme.textTertiary(for: contrast))
         }
-        .foregroundStyle(isCategory ? Theme.textPrimary : Theme.textSecondary)
-        .padding(.horizontal, Theme.spacing8)
-        .padding(.vertical, Theme.spacing6)
+        .foregroundStyle(isCategory ? Theme.accent : Theme.textSecondary)
+        .padding(.horizontal, isCategory ? Theme.spacing8 : Theme.spacing4)
+        .padding(.vertical, Theme.spacing4)
         .background(
-            isCategory ? Theme.accentSubtle : Theme.surfaceSubtle,
-            in: Capsule()
+            isCategory ? Theme.accentSubtle : Color.clear,
+            in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
         )
     }
 
@@ -149,9 +94,11 @@ struct SpaceToolbarView: View {
                     }
                 }
             } label: {
-                menuLabel(thresholdLabel, systemImage: "line.3.horizontal.decrease")
+                menuLabel(thresholdLabel)
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("门槛筛选")
         }
@@ -165,29 +112,29 @@ struct SpaceToolbarView: View {
                 }
             }
         } label: {
-            menuLabel(space.sort.title, systemImage: "arrow.up.arrow.down")
+            menuLabel(space.sort.title)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("排序方式")
     }
 
-    private func menuLabel(_ title: String, systemImage: String) -> some View {
+    private func menuLabel(_ title: String) -> some View {
         HStack(spacing: Theme.spacing4) {
-            Image(systemName: systemImage)
-                .font(Theme.fontMicro)
             Text(title)
                 .font(Theme.fontCaption)
             Image(systemName: "chevron.down")
                 .font(Theme.fontMicro)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
         }
         .foregroundStyle(Theme.textSecondary)
-        .padding(.horizontal, Theme.spacing8)
-        .padding(.vertical, Theme.spacing6)
-        .background(Theme.surfaceSubtle, in: Capsule())
+        .padding(.horizontal, Theme.spacing4)
+        .padding(.vertical, Theme.spacing4)
     }
 
-    private func actionLabel(_ title: String, systemImage: String) -> some View {
+    private func pillLabel(_ title: String, systemImage: String) -> some View {
         HStack(spacing: Theme.spacing4) {
             Image(systemName: systemImage)
                 .font(Theme.fontMicro)
@@ -195,9 +142,8 @@ struct SpaceToolbarView: View {
                 .font(Theme.fontCaption)
         }
         .foregroundStyle(Theme.textSecondary)
-        .padding(.horizontal, Theme.spacing8)
-        .padding(.vertical, Theme.spacing6)
-        .background(Theme.surfaceSubtle, in: Capsule())
+        .padding(.horizontal, Theme.spacing6)
+        .padding(.vertical, Theme.spacing4)
     }
 
     private var thresholdOptions: [(value: UInt64, label: String)]? {

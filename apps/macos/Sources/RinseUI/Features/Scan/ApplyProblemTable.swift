@@ -6,6 +6,7 @@ import SwiftUI
 /// 成功页与撤销明细共用这一张表；外框与 `ScanResultsView.detailCard` 同一套陶瓷浮卡质感。
 struct ApplyProblemTable: View {
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hoveredRowID: String?
 
     let rows: [ApplyProblemRow]
     let labelHeader: String
@@ -26,11 +27,25 @@ struct ApplyProblemTable: View {
                         if row.id != rows.first?.id {
                             Hairline(color: Theme.borderSubtle)
                         }
-                        ProblemRowView(row: row, home: home)
+                        ProblemRowView(
+                            row: row,
+                            home: home,
+                            isHovered: hoveredRowID == row.id,
+                            onHoverChanged: { hovering in
+                                if hovering {
+                                    hoveredRowID = row.id
+                                } else if hoveredRowID == row.id {
+                                    hoveredRowID = nil
+                                }
+                            }
+                        )
                     }
                 }
             }
             .scrollIndicators(.automatic)
+            .onReliableHover { inside in
+                if !inside { hoveredRowID = nil }
+            }
         }
         .background(Theme.surface)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
@@ -73,10 +88,11 @@ struct ApplyProblemTable: View {
 /// 明细里的一行：悬停时整行泛起浅纸色，帮助横向对齐长路径与右栏标签。
 private struct ProblemRowView: View {
     @Environment(\.colorSchemeContrast) private var contrast
-    @State private var isHovered = false
 
     let row: ApplyProblemRow
     let home: String
+    let isHovered: Bool
+    let onHoverChanged: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: Theme.spacing16) {
@@ -97,7 +113,7 @@ private struct ProblemRowView: View {
         .padding(.horizontal, Theme.spacing20)
         .frame(height: Metrics.rowHeight)
         .background(isHovered ? Theme.surfaceRaised : Theme.surface)
-        .onHover { isHovered = $0 }
+        .onReliableHover(perform: onHoverChanged)
         .help("\(row.path)\n\(row.detail)")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.path)：\(row.label)")

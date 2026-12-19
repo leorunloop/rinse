@@ -45,6 +45,7 @@ private struct ProcessColumn: View {
     private static let rowHeight: CGFloat = 28
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hoveredEntryID: Int32?
     @ObserveInjection private var inject
 
     let title: String
@@ -82,9 +83,20 @@ private struct ProcessColumn: View {
                             ratio: barRatio(for: entry),
                             barFill: barFill,
                             valueText: primaryValue(for: entry),
-                            tooltip: rowTooltip(entry)
+                            tooltip: rowTooltip(entry),
+                            isHovered: hoveredEntryID == entry.id,
+                            onHoverChanged: { hovering in
+                                if hovering {
+                                    hoveredEntryID = entry.id
+                                } else if hoveredEntryID == entry.id {
+                                    hoveredEntryID = nil
+                                }
+                            }
                         )
                     }
+                }
+                .onReliableHover { inside in
+                    if !inside { hoveredEntryID = nil }
                 }
             }
         }
@@ -135,8 +147,6 @@ private struct ProcessRowView: View {
     private static let rowHeight: CGFloat = 28
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
     @ObserveInjection private var inject
 
     let rank: Int
@@ -145,6 +155,8 @@ private struct ProcessRowView: View {
     let barFill: Color
     let valueText: String
     let tooltip: String
+    let isHovered: Bool
+    let onHoverChanged: (Bool) -> Void
 
     var body: some View {
         let rowShape = RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
@@ -188,10 +200,7 @@ private struct ProcessRowView: View {
         .frame(height: Self.rowHeight)
         .background(rowShape.fill(isHovered ? Theme.surfaceRaised : Color.clear))
         .contentShape(rowShape)
-        .onHover { hovering in
-            isHovered = hovering
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+        .onReliableHover(perform: onHoverChanged)
         .help(tooltip)
         .enableInjection()
     }

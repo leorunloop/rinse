@@ -174,20 +174,6 @@ enum DisplayFormat {
         return String(format: "%02d:%02d", minutes, secs)
     }
 
-    /// 精细实时计时（`MM:SS.t`；满 1 小时为 `H:MM:SS.t`），用于扫描页等宽计时器。
-    static func elapsedPreciseClock(milliseconds: UInt64) -> String {
-        let totalTenths = milliseconds / 100
-        let tenths = totalTenths % 10
-        let totalSeconds = totalTenths / 10
-        let hours = totalSeconds / 3_600
-        let minutes = (totalSeconds % 3_600) / 60
-        let secs = totalSeconds % 60
-        if hours > 0 {
-            return String(format: "%d:%02d:%02d.%d", hours, minutes, secs, tenths)
-        }
-        return String(format: "%02d:%02d.%d", minutes, secs, tenths)
-    }
-
     /// 将当前用户主目录前缀折叠为 `~`，避免在界面裸露用户名并留出更多深层路径宽度。
     static func abbreviatedHomePath(_ path: String, home: String = NSHomeDirectory()) -> String {
         guard !home.isEmpty else { return path }

@@ -45,17 +45,15 @@ struct OverviewView: View {
 
                     alertBannerIfNeeded
 
-                    Spacer(minLength: Theme.spacing16)
-
                     OverviewLiveColumns(model: model)
                         .frame(maxWidth: .infinity)
-
-                    Spacer(minLength: Theme.spacing16)
+                        .padding(.top, Theme.cardGap)
 
                     OverviewProcessesBand(model: model)
                         .frame(maxWidth: .infinity)
+                        .padding(.top, Theme.cardGap)
 
-                    Spacer(minLength: Theme.spacing16)
+                    Spacer(minLength: Theme.cardGap)
 
                     SystemInfoFooter(model: model)
                         .frame(maxWidth: .infinity)
@@ -121,7 +119,7 @@ struct OverviewBentoCard<Content: View>: View {
                 x: 0,
                 y: Theme.cardShadowY
             )
-            .onHover { hovering in
+            .onReliableHover { hovering in
                 isHovered = hovering
             }
             .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)

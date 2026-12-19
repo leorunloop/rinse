@@ -8,7 +8,7 @@ struct OverviewLiveColumns: View {
     let model: AppModel
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.spacing16) {
+        HStack(alignment: .top, spacing: Theme.cardGap) {
             OverviewBentoCard {
                 CPULiveColumn(model: model)
             }

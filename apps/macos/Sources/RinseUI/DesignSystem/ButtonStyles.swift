@@ -78,7 +78,7 @@ struct PrimaryButtonStyle: ButtonStyle {
                 reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
                 value: configuration.isPressed
             )
-            .onHover { hovering in isHovered = hovering }
+            .onReliableHover { hovering in isHovered = hovering }
     }
 }
 
@@ -127,7 +127,7 @@ struct SecondaryButtonStyle: ButtonStyle {
                 reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
                 value: configuration.isPressed
             )
-            .onHover { hovering in isHovered = hovering }
+            .onReliableHover { hovering in isHovered = hovering }
     }
 }
 
@@ -159,7 +159,7 @@ struct TextButtonStyle: ButtonStyle {
                 reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
                 value: configuration.isPressed
             )
-            .onHover { hovering in isHovered = hovering }
+            .onReliableHover { hovering in isHovered = hovering }
     }
 }
 
@@ -190,6 +190,6 @@ struct IconButtonStyle: ButtonStyle {
                 reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
                 value: configuration.isPressed
             )
-            .onHover { hovering in isHovered = hovering }
+            .onReliableHover { hovering in isHovered = hovering }
     }
 }

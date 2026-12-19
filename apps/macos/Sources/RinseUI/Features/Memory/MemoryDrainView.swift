@@ -23,7 +23,7 @@ struct MemoryDrainView: View {
             )
 
             if let memory = model.snapshot?.memory {
-                VStack(alignment: .leading, spacing: Theme.spacing16) {
+                VStack(alignment: .leading, spacing: Theme.cardGap) {
                     MemoryDrainHeroCard(
                         model: model,
                         memory: memory,
@@ -43,18 +43,11 @@ struct MemoryDrainView: View {
                     )
                     .frame(maxHeight: .infinity, alignment: .top)
                 }
-                .padding(.horizontal, Theme.pagePadding)
-                .padding(.top, Theme.spacing8)
-                .padding(.bottom, Theme.pagePadding)
-                .frame(maxWidth: Theme.pageMaxWidth)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .pageContentFrame()
             } else {
                 stateContent
-                    .padding(.horizontal, Theme.pagePadding)
-                    .padding(.top, Theme.spacing8)
-                    .padding(.bottom, Theme.pagePadding)
-                    .frame(maxWidth: Theme.pageMaxWidth)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .pageContentFrame()
             }
         }
         .animation(reduceMotion ? nil : Theme.gentleSpring, value: model.lastDrainResult)

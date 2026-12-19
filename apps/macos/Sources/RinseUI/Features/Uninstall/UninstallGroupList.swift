@@ -9,6 +9,7 @@ struct UninstallGroupList: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var collapsed: Set<UninstallCategory> = []
+    @State private var hoveredItemID: String?
 
     private var groups: [(category: UninstallCategory, items: [UninstallItem])] {
         var order: [UninstallCategory] = []
@@ -25,6 +26,9 @@ struct UninstallGroupList: View {
             ForEach(groups, id: \.category) { group in
                 groupSection(group)
             }
+        }
+        .onReliableHover { inside in
+            if !inside { hoveredItemID = nil }
         }
     }
 
@@ -73,16 +77,24 @@ struct UninstallGroupList: View {
             .background(Theme.surfaceSubtle)
 
             if expanded {
-                ForEach(group.items) { item in
-                    UninstallItemRow(
-                        item: item,
-                        checked: model.checkedItemIDs.contains(item.id),
-                        onToggle: { model.toggleItem(item.id) }
-                    )
-                    if item.id != group.items.last?.id {
-                        Hairline(color: Theme.borderSubtle)
+                VStack(spacing: Theme.spacing2) {
+                    ForEach(group.items) { item in
+                        UninstallItemRow(
+                            item: item,
+                            checked: model.checkedItemIDs.contains(item.id),
+                            isHovered: hoveredItemID == item.id,
+                            onHoverChanged: { hovering in
+                                if hovering {
+                                    hoveredItemID = item.id
+                                } else if hoveredItemID == item.id {
+                                    hoveredItemID = nil
+                                }
+                            },
+                            onToggle: { model.toggleItem(item.id) }
+                        )
                     }
                 }
+                .padding(.vertical, Theme.spacing4)
             }
         }
     }
@@ -122,15 +134,15 @@ struct UninstallGroupList: View {
     }
 }
 
-/// 单条关联项：白色行、悬停浅纸面，右侧保留固定访达槽位避免数字抖动。
+/// 单条关联项：无行间分割线，悬停浮出内缩圆角浅纸底，右侧保留固定访达槽位避免数字抖动。
 private struct UninstallItemRow: View {
     let item: UninstallItem
     let checked: Bool
+    let isHovered: Bool
+    let onHoverChanged: (Bool) -> Void
     let onToggle: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     private static let finderSlotWidth: CGFloat = 20
 
@@ -195,15 +207,15 @@ private struct UninstallItemRow: View {
             }
             .frame(width: Self.finderSlotWidth, alignment: .trailing)
         }
-        .padding(.horizontal, Theme.spacing16)
+        .padding(.horizontal, Theme.spacing8)
         .padding(.vertical, Theme.spacing8)
-        .background(isHovered ? Theme.surfaceSubtle : Theme.surface)
-        .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-            value: isHovered
+        .background(
+            RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+                .fill(isHovered ? Theme.surfaceSubtle : Color.clear)
         )
+        .padding(.horizontal, Theme.spacing8)
+        .contentShape(Rectangle())
+        .onReliableHover(perform: onHoverChanged)
     }
 
     private var name: String {

@@ -24,11 +24,9 @@ struct ScanProgressView: View {
     }
 
     private var stageContent: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: Theme.cardGap) {
             ScanFluidHorizonView(startedAt: startedAt)
                 .layoutPriority(1)
-
-            Spacer(minLength: Theme.spacing16)
 
             domainBentoGrid(activeIndex: reduceMotion ? -1 : activeDomainIndex)
                 .layoutPriority(1)
@@ -42,14 +40,14 @@ struct ScanProgressView: View {
         let firstRow = Array(Self.domains.prefix(columns))
         let secondRow = Array(Self.domains.dropFirst(columns))
 
-        return VStack(spacing: Theme.spacing20) {
+        return VStack(spacing: Theme.cardGap) {
             domainRow(firstRow, activeIndex: activeIndex)
             domainRow(secondRow, activeIndex: activeIndex)
         }
     }
 
     private func domainRow(_ rowDomains: [ScanDomainDescriptor], activeIndex: Int) -> some View {
-        HStack(spacing: Theme.spacing16) {
+        HStack(spacing: Theme.cardGap) {
             ForEach(rowDomains) { domain in
                 ScanDomainCard(
                     domain: domain,

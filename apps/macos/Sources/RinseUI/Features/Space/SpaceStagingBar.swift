@@ -66,7 +66,7 @@ struct SpaceStagingBar: View {
             x: 0,
             y: Theme.cardShadowY
         )
-        .onHover { isHovered = $0 }
+        .onReliableHover { isHovered = $0 }
         .animation(reduceMotion ? nil : Theme.gentleSpring, value: isHovered)
         .transition(
             reduceMotion

@@ -102,14 +102,38 @@ enum Theme {
     static let spacePurgeableFill = Color(light: 0xCFC6B6, dark: 0x4B4742)
     /// 四段构成条中的真实可用空间：极浅纸底。
     static let spaceAvailableFill = Color(light: 0xEDE8DE, dark: 0x41474E)
-    /// 目录行底层占比条的极低不透明度。
-    static let spaceRowShareOpacity = 0.08
+    /// 空间列表行内占比微条宽度。
+    static let spaceShareBarWidth: CGFloat = 76
+    /// 空间列表行内占比微条高度。
+    static let spaceShareBarHeight: CGFloat = 5
+    /// 空间列表单行高度。
+    static let spaceRowHeight: CGFloat = 52
+    /// 空间右侧检查器卡片固定宽度。
+    static let spaceInspectorWidth: CGFloat = 324
+    /// 空间右侧检查器顶部缩略图区域高度。
+    static let spaceInspectorPreviewHeight: CGFloat = 132
+    /// 空间右侧检查器紧凑头部图标尺寸。
+    static let spaceInspectorHeaderIconSize: CGFloat = 44
+    /// 空间右侧检查器主要占用子项图标尺寸。
+    static let spaceInspectorChildIconSize: CGFloat = 16
+    /// 空间右侧检查器主要占用微条宽度。
+    static let spaceInspectorMiniBarWidth: CGFloat = 56
+    /// 空间右侧检查器底部行动按钮高度。
+    static let spaceInspectorButtonHeight: CGFloat = 36
+    /// 空间右侧检查器目录态 Finder 按钮最小宽度。
+    static let spaceInspectorFinderMinWidth: CGFloat = 104
+    /// 空间右侧检查器文件态 Finder 按钮最小宽度。
+    static let spaceInspectorFileFinderMinWidth: CGFloat = 84
+    /// 空间左卡头部目录小图标尺寸。
+    static let spaceHeaderFolderIconSize: CGFloat = 18
+    /// 空间右侧检查器主指标数字。
+    static let fontInspectorHero = Font.system(size: 24, weight: .semibold)
     /// 空间构成条高度。
     static let spaceBarHeight: CGFloat = 8
     /// 图例圆点尺寸。
     static let spaceLegendDot: CGFloat = 6
     /// 空间列表的物理体积列宽。
-    static let spaceSizeColumnWidth: CGFloat = 68
+    static let spaceSizeColumnWidth: CGFloat = 76
     /// 空间列表行的文件图标尺寸。
     static let spaceRowIconSize: CGFloat = 24
     /// 初始入口态快捷目录卡的圆形图标底托边长。
@@ -118,8 +142,6 @@ enum Theme {
     static let spaceMetricCardMinHeight: CGFloat = 88
     /// 底部安全铭牌与主内容之间的上留白。
     static let spaceSafetyFooterTopPadding: CGFloat = 24
-    /// 底部悬浮暂存栏为列表预留的安全滚动留白。
-    static let spaceStagingBarClearance: CGFloat = 88
     /// 暂存二次确认弹窗宽度。
     static let spaceConfirmSheetWidth: CGFloat = 540
     /// 暂存二次确认清单最大高度。
@@ -264,8 +286,12 @@ enum Theme {
     /// 分段胶囊内边距。
     static let segmentedPadding: CGFloat = 3
     static let hairlineWidth: CGFloat = 1
-    /// 所有主页面内容区（顶栏以下）的四边等距外边距与最大可读宽度。
+    /// 所有主页面内容区（顶栏以下）的左右、底部外边距与最大可读宽度。
     static let pagePadding: CGFloat = spacing24
+    /// 顶部内容内边距：扣除 52pt 顶栏内部留白，使视觉顶部外边距与 `pagePadding` 对齐。
+    static let pageTopPadding: CGFloat = spacing16
+    /// 并列卡片、双栏工作台与底部暂存栏的统一卡间缝隙。
+    static let cardGap: CGFloat = spacing16
     static let pageMaxWidth: CGFloat = 1_180
     /// 原生设置窗的固定内容宽度。
     static let settingsWindowWidth: CGFloat = 560

@@ -8,6 +8,8 @@ struct OrphanResiduesView: View {
     let onRequestCleanup: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hoveredGroupID: String?
+    @State private var hoveredItemID: String?
     private static let railWidth: CGFloat = 276
 
     var body: some View {
@@ -96,7 +98,7 @@ struct OrphanResiduesView: View {
     }
 
     private var reviewContent: some View {
-        HStack(alignment: .top, spacing: Theme.spacing16) {
+        HStack(alignment: .top, spacing: Theme.cardGap) {
             groupSidebar
             groupDetail
         }
@@ -197,7 +199,15 @@ struct OrphanResiduesView: View {
                     ForEach(orphans.visibleGroups) { group in
                         OrphanGroupRow(
                             group: group,
-                            selected: orphans.selectedGroupID == group.id
+                            selected: orphans.selectedGroupID == group.id,
+                            isHovered: hoveredGroupID == group.id,
+                            onHoverChanged: { hovering in
+                                if hovering {
+                                    hoveredGroupID = group.id
+                                } else if hoveredGroupID == group.id {
+                                    hoveredGroupID = nil
+                                }
+                            }
                         ) {
                             orphans.select(group)
                         }
@@ -206,6 +216,10 @@ struct OrphanResiduesView: View {
                 .padding(Theme.spacing8)
             }
             .scrollIndicators(.never)
+            .onReliableHover { inside in
+                if !inside { hoveredGroupID = nil }
+            }
+            .onChange(of: orphans.visibleGroups.count) { hoveredGroupID = nil }
         }
     }
 
@@ -336,19 +350,32 @@ struct OrphanResiduesView: View {
 
     private func itemsList(_ group: OrphanGroup) -> some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
+            LazyVStack(spacing: Theme.spacing2) {
                 ForEach(group.items) { item in
-                    OrphanResidueRow(item: item, checked: orphans.checkedItemIDs.contains(item.id)) {
+                    OrphanResidueRow(
+                        item: item,
+                        checked: orphans.checkedItemIDs.contains(item.id),
+                        isHovered: hoveredItemID == item.id,
+                        onHoverChanged: { hovering in
+                            if hovering {
+                                hoveredItemID = item.id
+                            } else if hoveredItemID == item.id {
+                                hoveredItemID = nil
+                            }
+                        }
+                    ) {
                         orphans.toggleItem(item.id)
-                    }
-                    if item.id != group.items.last?.id {
-                        Hairline(color: Theme.borderSubtle)
                     }
                 }
             }
+            .padding(.vertical, Theme.spacing6)
         }
         .id(group.id)
         .scrollIndicators(.never)
+        .onReliableHover { inside in
+            if !inside { hoveredItemID = nil }
+        }
+        .onChange(of: group.id) { hoveredItemID = nil }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

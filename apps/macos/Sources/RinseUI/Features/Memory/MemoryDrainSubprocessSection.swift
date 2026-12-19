@@ -33,6 +33,9 @@ struct MemoryDrainSubprocessSection: View {
                 }
             }
         }
+        .onReliableHover { inside in
+            if !inside { hoveredGroupID = nil }
+        }
     }
 
     private var emptyState: some View {
@@ -136,13 +139,13 @@ struct MemoryDrainSubprocessSection: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel(group: group, isExpanded: isExpanded))
-        .onHover { hovering in
-            hoveredGroupID = hovering ? group.id : nil
+        .onReliableHover { hovering in
+            if hovering {
+                hoveredGroupID = group.id
+            } else if hoveredGroupID == group.id {
+                hoveredGroupID = nil
+            }
         }
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-            value: isHovered
-        )
     }
 
     @ViewBuilder private func expandedChildren(of group: SubprocessGroup) -> some View {

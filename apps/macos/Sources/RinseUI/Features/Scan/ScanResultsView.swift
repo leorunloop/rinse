@@ -31,6 +31,7 @@ struct ScanResultsView: View {
     @State private var cleanStageHoldTask: Task<Void, Never>?
     @State private var cleaningItemCount = 0
     @State private var cleaningBytes: UInt64 = 0
+    @State private var hoveredRowID: String?
 
     let scan: CompletedScan
     let isShowingStaleFromFailure: Bool
@@ -299,7 +300,7 @@ struct ScanResultsView: View {
     }
 
     private var workbench: some View {
-        HStack(alignment: .top, spacing: Theme.spacing16) {
+        HStack(alignment: .top, spacing: Theme.cardGap) {
             ScanDomainRail(
                 tab: query.tab,
                 summaries: snapshot.domainSummaries,
@@ -318,37 +319,20 @@ struct ScanResultsView: View {
 
     private var detailCard: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-
         return VStack(spacing: 0) {
             detailToolbar
-
             Hairline(color: Theme.borderSubtle)
-
             tableSubhead
-
             Hairline(color: Theme.borderSubtle)
-
-            if query.tab == .skipped {
-                skippedContent
-            } else {
-                findingsContent
-            }
+            if query.tab == .skipped { skippedContent } else { findingsContent }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.surface)
         .clipShape(shape)
         .overlay(
-            shape.strokeBorder(
-                Theme.cardBorder(for: contrast, isHovered: false),
-                lineWidth: Theme.hairlineWidth
-            )
+            shape.strokeBorder(Theme.cardBorder(for: contrast, isHovered: false), lineWidth: Theme.hairlineWidth)
         )
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .shadow(color: Theme.cardShadow, radius: Theme.cardShadowRadius, x: 0, y: Theme.cardShadowY)
     }
 
     @ViewBuilder
@@ -359,7 +343,6 @@ struct ScanResultsView: View {
             let showsCategoryTag = (query.selectedCategory == nil)
             let showsSelectionDot = (query.tab == .all)
             let rows = snapshot.findingRows
-
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -371,6 +354,8 @@ struct ScanResultsView: View {
                             showsSelectionDot: showsSelectionDot,
                             relativeShare: row.relativeShare,
                             isSelected: row.isSelected,
+                            isHovered: hoveredRowID == row.id,
+                            onHoverChanged: { setHoveredRow(row.id, $0) },
                             showsCheckbox: canCheckRows,
                             isChecked: row.isChecked,
                             isCleaned: row.isCleaned,
@@ -384,6 +369,7 @@ struct ScanResultsView: View {
                 .padding(.bottom, Theme.spacing8)
             }
             .scrollIndicators(.automatic)
+            .onReliableHover { if !$0 { hoveredRowID = nil } }
         }
     }
 
@@ -394,7 +380,6 @@ struct ScanResultsView: View {
         } else {
             let showsCategoryTag = (query.selectedCategory == nil)
             let rows = snapshot.skippedRows
-
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -404,6 +389,8 @@ struct ScanResultsView: View {
                             home: scan.home,
                             showsCategoryTag: showsCategoryTag,
                             relativeShare: row.relativeShare,
+                            isHovered: hoveredRowID == row.id,
+                            onHoverChanged: { setHoveredRow(row.id, $0) },
                             showsHairline: index < rows.count - 1
                         )
                     }
@@ -411,6 +398,15 @@ struct ScanResultsView: View {
                 .padding(.bottom, Theme.spacing8)
             }
             .scrollIndicators(.automatic)
+            .onReliableHover { if !$0 { hoveredRowID = nil } }
+        }
+    }
+
+    private func setHoveredRow(_ id: String, _ hovering: Bool) {
+        if hovering {
+            hoveredRowID = id
+        } else if hoveredRowID == id {
+            hoveredRowID = nil
         }
     }
 
@@ -458,6 +454,7 @@ struct ScanResultsView: View {
     }
 
     private func rebuildSnapshot(for scan: CompletedScan? = nil) {
+        hoveredRowID = nil
         snapshot = query.snapshot(for: scan ?? self.scan)
     }
 

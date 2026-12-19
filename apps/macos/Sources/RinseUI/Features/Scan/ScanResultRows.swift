@@ -20,8 +20,6 @@ struct ScanFindingRow: View {
     private static let tagPaddingV: CGFloat = 2
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     let finding: Finding
     let home: String
@@ -30,6 +28,8 @@ struct ScanFindingRow: View {
     let showsSelectionDot: Bool
     let relativeShare: Double
     let isSelected: Bool
+    let isHovered: Bool
+    let onHoverChanged: (Bool) -> Void
     /// 是否显示行首复选框（只有可清理的视角才给）。
     var showsCheckbox = false
     /// 复选框是否勾选。
@@ -135,13 +135,12 @@ struct ScanFindingRow: View {
                 Hairline(color: Theme.borderSubtle)
             }
         }
-        .onHover { isHovered = $0 }
+        .onReliableHover(perform: onHoverChanged)
         .contextMenu {
             if let onExclude {
                 Button("加入排除列表", action: onExclude)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
     }
 
     /// 悬停说明：把「这是什么、删了会怎样」直接给到用户，而不是只给一个路径。
@@ -173,14 +172,14 @@ struct ScanSkippedRow: View {
     private static let indexWidth: CGFloat = 38
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     let index: Int
     let item: SkippedFindingItem
     let home: String
     let showsCategoryTag: Bool
     let relativeShare: Double
+    let isHovered: Bool
+    let onHoverChanged: (Bool) -> Void
     var showsHairline = true
 
     var body: some View {
@@ -245,8 +244,7 @@ struct ScanSkippedRow: View {
                 Hairline(color: Theme.borderSubtle)
             }
         }
-        .onHover { isHovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+        .onReliableHover(perform: onHoverChanged)
     }
 }
 
@@ -340,7 +338,7 @@ struct ScanRowCheckbox: View {
         .buttonStyle(.plain)
         .disabled(isDisabled)
         .opacity(isDisabled ? Theme.disabledOpacity : 1)
-        .onHover { isHovered = $0 }
+        .onReliableHover { isHovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isChecked)
         .accessibilityLabel(isChecked ? "取消勾选" : "勾选以清理")
         .accessibilityAddTraits(isChecked ? [.isSelected] : [])

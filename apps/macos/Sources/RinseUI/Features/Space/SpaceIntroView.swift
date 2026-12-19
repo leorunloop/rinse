@@ -17,17 +17,19 @@ struct SpaceIntroView: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var itemCounts: [String: Int] = [:]
+    @State private var hoveredDirectoryID: String?
+    @State private var hoveredPerspectiveID: String?
 
     private let groups = SpaceQuickDirectoryCatalog.groups()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            storageHero
-            Spacer(minLength: Theme.spacing16)
-            directorySection
-            Spacer(minLength: Theme.spacing16)
-            perspectiveSection
-            Spacer(minLength: Theme.spacing16)
+            VStack(alignment: .leading, spacing: Theme.cardGap) {
+                storageHero
+                directorySection
+                perspectiveSection
+            }
+            Spacer(minLength: Theme.cardGap)
             SpaceSafetyFooter(includeTopPadding: false)
         }
         .task { await loadItemCounts() }
@@ -136,33 +138,55 @@ struct SpaceIntroView: View {
     // MARK: 中段 · 3 张常用目录浮卡
 
     private var directorySection: some View {
-        HStack(alignment: .top, spacing: Theme.spacing16) {
+        HStack(alignment: .top, spacing: Theme.cardGap) {
             ForEach(groups) { group in
                 SpaceIntroDirectoryCard(
                     group: group,
                     itemCounts: itemCounts,
+                    hoveredDirectoryID: hoveredDirectoryID,
+                    onHoverChanged: { id, hovering in
+                        if hovering {
+                            hoveredDirectoryID = id
+                        } else if hoveredDirectoryID == id {
+                            hoveredDirectoryID = nil
+                        }
+                    },
                     onSelect: { directory in onScan(directory.scope, .directory) }
                 )
                 .frame(maxWidth: .infinity)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+        .onReliableHover { inside in
+            if !inside { hoveredDirectoryID = nil }
+        }
     }
 
     // MARK: 下段 · 2 张视角浮卡
 
     private var perspectiveSection: some View {
-        HStack(alignment: .top, spacing: Theme.spacing16) {
+        HStack(alignment: .top, spacing: Theme.cardGap) {
             ForEach(perspectiveSections) { section in
                 SpaceIntroPerspectiveCard(
                     title: section.title,
                     items: section.items,
+                    hoveredItemID: hoveredPerspectiveID,
+                    onHoverChanged: { id, hovering in
+                        if hovering {
+                            hoveredPerspectiveID = id
+                        } else if hoveredPerspectiveID == id {
+                            hoveredPerspectiveID = nil
+                        }
+                    },
                     onSelect: handlePerspective
                 )
                 .frame(maxWidth: .infinity)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+        .onReliableHover { inside in
+            if !inside { hoveredPerspectiveID = nil }
+        }
     }
 
     private func handlePerspective(_ item: SpacePerspectiveItem) {

@@ -39,7 +39,7 @@ struct SubprocessConfirmResetButton: View {
         .buttonStyle(.plain)
         .disabled(isDisabled)
         .opacity(isDisabled ? Theme.disabledOpacity : 1)
-        .onHover { isHovered = $0 }
+        .onReliableHover { isHovered = $0 }
         .animation(
             reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
             value: isHovered
@@ -93,7 +93,7 @@ struct SubprocessResetButton: View {
         .buttonStyle(.plain)
         .disabled(isDisabled)
         .opacity(isDisabled ? Theme.disabledOpacity : 1)
-        .onHover { isHovered = $0 }
+        .onReliableHover { isHovered = $0 }
         .animation(
             reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
             value: isHovered
@@ -132,7 +132,7 @@ struct SubprocessGroupResetButton: View {
         .buttonStyle(.plain)
         .disabled(isDisabled)
         .opacity(isDisabled ? Theme.disabledOpacity : 1)
-        .onHover { isHovered = $0 }
+        .onReliableHover { isHovered = $0 }
         .animation(
             reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
             value: isHovered

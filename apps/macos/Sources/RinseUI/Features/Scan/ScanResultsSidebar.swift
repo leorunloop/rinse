@@ -150,6 +150,7 @@ struct ScanDomainRail: View {
     private static let footerPaddingV = ScanStageMetrics.railFooterPaddingV
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hoveredKey: String?
 
     let tab: ScanResultTab
     let summaries: [ScanDomainSummary]
@@ -187,23 +188,43 @@ struct ScanDomainRail: View {
                         title: "全部",
                         valueText: allValueText,
                         isSelected: selectedCategory == nil,
+                        isHovered: hoveredKey == "__all__",
                         isMuted: false,
+                        onHoverChanged: { hovering in
+                            if hovering {
+                                hoveredKey = "__all__"
+                            } else if hoveredKey == "__all__" {
+                                hoveredKey = nil
+                            }
+                        },
                         onSelect: { onSelect(nil) }
                     )
 
                     ForEach(summaries) { summary in
+                        let key = summary.id
                         ScanRailOptionRow(
                             icon: summary.category.icon,
                             title: summary.category.title,
                             valueText: metricText(for: summary),
                             isSelected: selectedCategory == summary.category,
+                            isHovered: hoveredKey == key,
                             isMuted: summary.count == 0 && !summary.isIncludedInScan,
+                            onHoverChanged: { hovering in
+                                if hovering {
+                                    hoveredKey = key
+                                } else if hoveredKey == key {
+                                    hoveredKey = nil
+                                }
+                            },
                             onSelect: { onSelect(summary.category) }
                         )
                     }
                 }
             }
             .scrollIndicators(.never)
+            .onReliableHover { inside in
+                if !inside { hoveredKey = nil }
+            }
             .padding(Self.menuPadding)
 
             Spacer(minLength: 0)
@@ -281,13 +302,14 @@ private struct ScanRailOptionRow: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     let icon: String
     let title: String
     let valueText: String
     let isSelected: Bool
+    let isHovered: Bool
     let isMuted: Bool
+    let onHoverChanged: (Bool) -> Void
     let onSelect: () -> Void
 
     var body: some View {
@@ -320,9 +342,8 @@ private struct ScanRailOptionRow: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .onReliableHover(perform: onHoverChanged)
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isSelected)
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

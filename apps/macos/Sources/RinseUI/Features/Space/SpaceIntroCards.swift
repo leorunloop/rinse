@@ -18,36 +18,37 @@ struct SpacePerspectiveItem: Identifiable, Equatable {
     let target: SpacePerspectiveTarget
 }
 
-/// 中段浮卡：一组常用目录，内部两行可点击目录，行间极细发丝线。
+/// 中段浮卡：一组常用目录，无行间分割线，采用纯留白与内缩圆角悬停底块。
 struct SpaceIntroDirectoryCard: View {
     let group: SpaceQuickDirectoryGroup
     let itemCounts: [String: Int]
+    let hoveredDirectoryID: String?
+    let onHoverChanged: (String, Bool) -> Void
     let onSelect: (SpaceQuickDirectory) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        OverviewBentoCard(padding: Theme.spacing16) {
-            VStack(alignment: .leading, spacing: Theme.spacing8) {
+        OverviewBentoCard(padding: Theme.spacing8) {
+            VStack(alignment: .leading, spacing: Theme.spacing12) {
                 Text(group.title)
                     .font(Theme.fontCaption)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
-                VStack(spacing: 0) {
-                    ForEach(Array(group.directories.enumerated()), id: \.element.id) { index, directory in
-                        if index > 0 {
-                            Hairline(color: Theme.borderSubtle)
-                                .padding(.leading, Theme.spacing8 + Theme.spaceQuickIconSize + Theme.spacing12)
-                                .padding(.trailing, Theme.spacing8)
-                                .padding(.vertical, Theme.spacing2)
-                        }
+                    .padding(.horizontal, Theme.spacing8)
+                    .padding(.top, Theme.spacing8)
+                VStack(spacing: Theme.spacing4) {
+                    ForEach(group.directories) { directory in
                         SpaceIntroDirectoryRow(
                             directory: directory,
                             itemCount: itemCounts[directory.path],
+                            isHovered: hoveredDirectoryID == directory.id,
+                            onHoverChanged: { onHoverChanged(directory.id, $0) },
                             action: { onSelect(directory) }
                         )
                     }
                 }
             }
+            .padding(.bottom, Theme.spacing4)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -56,11 +57,11 @@ struct SpaceIntroDirectoryCard: View {
 private struct SpaceIntroDirectoryRow: View {
     let directory: SpaceQuickDirectory
     let itemCount: Int?
+    let isHovered: Bool
+    let onHoverChanged: (Bool) -> Void
     let action: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
@@ -92,16 +93,12 @@ private struct SpaceIntroDirectoryRow: View {
                     .opacity(itemCount == nil ? 0 : 1)
             }
             .padding(.horizontal, Theme.spacing8)
-            .padding(.vertical, Theme.spacing6)
+            .padding(.vertical, Theme.spacing8)
             .contentShape(Rectangle())
             .background(rowBackground)
         }
         .buttonStyle(.plain)
-        .onHover { hovering in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration)) {
-                isHovered = hovering
-            }
-        }
+        .onReliableHover(perform: onHoverChanged)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("扫描\(directory.title)目录：\(directory.displayPath)")
     }
@@ -118,32 +115,36 @@ private struct SpaceIntroDirectoryRow: View {
     }
 }
 
-/// 下段浮卡：一张视角分组，内部 4 行可点击视角，行间缩进发丝线。
+/// 下段浮卡：一张视角分组，无行间分割线，采用纯留白与内缩圆角悬停底块。
 struct SpaceIntroPerspectiveCard: View {
     let title: String
     let items: [SpacePerspectiveItem]
+    let hoveredItemID: String?
+    let onHoverChanged: (String, Bool) -> Void
     let onSelect: (SpacePerspectiveItem) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        OverviewBentoCard(padding: Theme.spacing16) {
-            VStack(alignment: .leading, spacing: Theme.spacing8) {
+        OverviewBentoCard(padding: Theme.spacing8) {
+            VStack(alignment: .leading, spacing: Theme.spacing12) {
                 Text(title)
                     .font(Theme.fontCaption)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
-                VStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 {
-                            Hairline(color: Theme.borderSubtle)
-                                .padding(.leading, Theme.spacing8 + Theme.spacing20 + Theme.spacing8)
-                                .padding(.trailing, Theme.spacing8)
-                                .padding(.vertical, Theme.spacing2)
-                        }
-                        SpaceIntroPerspectiveRow(item: item, action: { onSelect(item) })
+                    .padding(.horizontal, Theme.spacing8)
+                    .padding(.top, Theme.spacing8)
+                VStack(spacing: Theme.spacing6) {
+                    ForEach(items) { item in
+                        SpaceIntroPerspectiveRow(
+                            item: item,
+                            isHovered: hoveredItemID == item.id,
+                            onHoverChanged: { onHoverChanged(item.id, $0) },
+                            action: { onSelect(item) }
+                        )
                     }
                 }
             }
+            .padding(.bottom, Theme.spacing4)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -151,11 +152,11 @@ struct SpaceIntroPerspectiveCard: View {
 
 private struct SpaceIntroPerspectiveRow: View {
     let item: SpacePerspectiveItem
+    let isHovered: Bool
+    let onHoverChanged: (Bool) -> Void
     let action: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
@@ -184,11 +185,7 @@ private struct SpaceIntroPerspectiveRow: View {
             .background(rowBackground)
         }
         .buttonStyle(.plain)
-        .onHover { hovering in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration)) {
-                isHovered = hovering
-            }
-        }
+        .onReliableHover(perform: onHoverChanged)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.title)：\(item.detail)")
     }

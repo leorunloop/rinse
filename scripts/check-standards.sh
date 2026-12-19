@@ -319,6 +319,12 @@ done < <(grep -rnE '^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+CRins
     apps/macos/Sources apps/macos/Tests --include='*.swift' |
     grep -v '^apps/macos/Sources/RinseBridge/')
 
+# ── Swift：禁止直接使用原生 .onHover（规范 design/ui-layout-spec.md §5） ────
+while IFS= read -r hit; do
+    fail "UI 悬停规范" "${hit}（改用 DesignSystem/ReliableHover.swift 的 .onReliableHover）"
+done < <(grep -rnE '\.onHover[[:space:]]*(\(|\{)' apps/macos/Sources/RinseUI --include='*.swift' |
+    grep -vE ':[0-9]+:[[:space:]]*(//|///)')
+
 # ── Swift：格式与文档注释 ───────────────────────────────────────────────────
 if command -v swift >/dev/null 2>&1 && swift format --version >/dev/null 2>&1; then
     if ! lint_output=$(swift format lint --strict --recursive \

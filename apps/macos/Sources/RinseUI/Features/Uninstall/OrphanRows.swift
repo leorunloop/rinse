@@ -6,11 +6,11 @@ import SwiftUI
 struct OrphanGroupRow: View {
     let group: OrphanGroup
     let selected: Bool
+    let isHovered: Bool
+    let onHoverChanged: (Bool) -> Void
     let onSelect: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: onSelect) {
@@ -43,11 +43,7 @@ struct OrphanGroupRow: View {
             .contentShape(RoundedRectangle(cornerRadius: Theme.spacing8, style: .continuous))
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-            value: isHovered
-        )
+        .onReliableHover(perform: onHoverChanged)
         .accessibilityLabel("\(group.inferredName)，\(group.items.count) 项")
     }
 
@@ -80,11 +76,11 @@ struct OrphanGroupRow: View {
 struct OrphanResidueRow: View {
     let item: UninstallItem
     let checked: Bool
+    let isHovered: Bool
+    let onHoverChanged: (Bool) -> Void
     let onToggle: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     private static let finderSlotWidth: CGFloat = 20
 
@@ -148,15 +144,15 @@ struct OrphanResidueRow: View {
             .allowsHitTesting(isHovered)
             .frame(width: Self.finderSlotWidth, alignment: .trailing)
         }
-        .padding(.horizontal, Theme.spacing16)
+        .padding(.horizontal, Theme.spacing8)
         .padding(.vertical, Theme.spacing8)
-        .background(isHovered ? Theme.surfaceSubtle : Theme.surface)
-        .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-            value: isHovered
+        .background(
+            RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+                .fill(isHovered ? Theme.surfaceSubtle : Color.clear)
         )
+        .padding(.horizontal, Theme.spacing8)
+        .contentShape(Rectangle())
+        .onReliableHover(perform: onHoverChanged)
     }
 
     private var iconName: String {

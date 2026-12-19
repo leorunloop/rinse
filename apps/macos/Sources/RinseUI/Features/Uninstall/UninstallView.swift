@@ -177,7 +177,7 @@ struct UninstallView: View {
     }
 
     private var installedContent: some View {
-        HStack(alignment: .top, spacing: Theme.spacing16) {
+        HStack(alignment: .top, spacing: Theme.cardGap) {
             InstalledAppListView(model: uninstall)
             UninstallDetailView(model: uninstall) { intent in
                 pendingIntent = intent

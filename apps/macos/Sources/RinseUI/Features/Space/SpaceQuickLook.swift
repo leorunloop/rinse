@@ -1,5 +1,6 @@
 import AppKit
 import QuickLook
+import QuickLookThumbnailing
 import QuickLookUI
 
 /// 空间页的轻量 Quick Look、Finder 与剪贴板桥接。
@@ -58,5 +59,32 @@ enum SpaceQuickLook {
         func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
             url as NSURL?
         }
+    }
+}
+
+/// 异步生成并缓存文件缩略图，供右侧检查器即时展示视频、图片与文档预览。
+@MainActor
+enum SpaceThumbnailCache {
+    private static let cache = NSCache<NSString, NSImage>()
+    private static let requestSize = CGSize(width: 560, height: 320)
+
+    static func thumbnail(for path: String) async -> NSImage? {
+        let key = path as NSString
+        if let cached = cache.object(forKey: key) {
+            return cached
+        }
+        let url = URL(fileURLWithPath: path)
+        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+        let request = QLThumbnailGenerator.Request(
+            fileAt: url,
+            size: requestSize,
+            scale: scale,
+            representationTypes: .thumbnail
+        )
+        let representation = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request)
+        guard let cgImage = representation?.cgImage else { return nil }
+        let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        cache.setObject(image, forKey: key)
+        return image
     }
 }

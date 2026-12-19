@@ -2,7 +2,7 @@ import AppKit
 import RinseContract
 import SwiftUI
 
-/// 空间透视只读页：引导、扫描、结果与错误四态，以及键盘预览闭环。
+/// 空间透视只读页：引导、扫描、主从双栏结果与错误四态，以及键盘预览闭环。
 struct SpaceView: View {
     @Bindable var space: SpaceViewModel
     /// 真实磁盘读数；供初始入口态直接复用，避免额外内核调用。
@@ -26,19 +26,14 @@ struct SpaceView: View {
                 isFullScreen: isFullScreen,
                 isScanning: isScanning,
                 isSpaceScanning: isSpaceScanning,
+                isFullDiskAccess: isFullDiskAccess,
                 onNavigate: onNavigate,
-                onBackToIntro: backToIntro
+                onBackToIntro: backToIntro,
+                onChooseDirectory: chooseDirectory
             )
             content
         }
         .background(Theme.background)
-        .overlay(alignment: .bottom) {
-            if space.phase == .browsing, !space.effectiveStagedEntries.isEmpty {
-                SpaceStagingBar(space: space)
-                    .padding(.horizontal, Theme.spacing24)
-                    .padding(.bottom, Theme.spacing16)
-            }
-        }
         .sheet(isPresented: $space.isShowingConfirmSheet) {
             SpaceConfirmSheet(space: space)
         }
@@ -60,27 +55,7 @@ struct SpaceView: View {
     private var content: some View {
         GeometryReader { proxy in
             if space.phase == .browsing {
-                ScrollView(.vertical) {
-                    SpaceResultsView(
-                        space: space,
-                        isFullDiskAccess: isFullDiskAccess,
-                        onChooseDirectory: chooseDirectory,
-                        onOpenFDAGuide: onOpenFDAGuide,
-                        onGuide: { space.guide($0) },
-                        onExclude: { entry in
-                            Task {
-                                if let error = await onExcludePath(entry.path) {
-                                    space.errorMessage = error
-                                } else {
-                                    await space.reloadAfterExclusion(entry)
-                                }
-                            }
-                        }
-                    )
-                    .pageContentFrame(scrollableMinHeight: proxy.size.height)
-                    .padding(.bottom, stagingClearance)
-                }
-                .scrollIndicators(.never)
+                browsingContent(containerHeight: proxy.size.height)
             } else {
                 // 初始 / 扫描中 / 失败三态是整屏仪表台，必须贴合窗口高度、不出现滚动。
                 nonBrowsingContent
@@ -90,9 +65,113 @@ struct SpaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var stagingClearance: CGFloat {
-        guard space.phase == .browsing, !space.effectiveStagedEntries.isEmpty else { return 0 }
-        return Theme.spaceStagingBarClearance
+    @ViewBuilder
+    private func browsingContent(containerHeight: CGFloat) -> some View {
+        if space.mode == .duplicates {
+            VStack(spacing: Theme.cardGap) {
+                ScrollView(.vertical) {
+                    resultsStage
+                        .padding(.horizontal, Theme.pagePadding)
+                        .padding(.bottom, Theme.spacing8)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .scrollIndicators(.never)
+                .clipped()
+
+                if !space.effectiveStagedEntries.isEmpty {
+                    SpaceStagingBar(space: space)
+                        .padding(.horizontal, Theme.pagePadding)
+                }
+            }
+            .padding(.top, Theme.pageTopPadding)
+            .padding(.bottom, Theme.pagePadding)
+            .frame(
+                maxWidth: Theme.pageMaxWidth,
+                minHeight: containerHeight,
+                maxHeight: containerHeight,
+                alignment: .top
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else {
+            VStack(spacing: Theme.cardGap) {
+                HStack(alignment: .top, spacing: Theme.cardGap) {
+                    resultsStage
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                    inspectorPanel
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+                if !space.effectiveStagedEntries.isEmpty {
+                    SpaceStagingBar(space: space)
+                }
+            }
+            .padding(.top, Theme.pageTopPadding)
+            .padding(.horizontal, Theme.pagePadding)
+            .padding(.bottom, Theme.pagePadding)
+            .frame(
+                maxWidth: Theme.pageMaxWidth,
+                minHeight: containerHeight,
+                maxHeight: containerHeight,
+                alignment: .top
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    private var resultsStage: some View {
+        SpaceResultsView(
+            space: space,
+            isFullDiskAccess: isFullDiskAccess,
+            onOpenFDAGuide: onOpenFDAGuide,
+            onGuide: { space.guide($0) },
+            onExclude: { entry in
+                Task {
+                    if let error = await onExcludePath(entry.path) {
+                        space.errorMessage = error
+                    } else {
+                        await space.reloadAfterExclusion(entry)
+                    }
+                }
+            }
+        )
+    }
+
+    private var inspectorPanel: some View {
+        let selected = space.selectedEntry
+        let sameNameCount =
+            if let selected {
+                space.entries.filter { $0.name == selected.name }.count
+            } else {
+                0
+            }
+        return SpaceInspectorCard(
+            entry: selected,
+            sameNameCount: sameNameCount,
+            isDirectoryMode: space.mode == .directory,
+            isStaged: selected.map { space.stagedEntries[$0.id] != nil } ?? false,
+            canStage: selected.map { space.canStage($0) } ?? false,
+            isApplying: space.isApplying,
+            onLoadTopChildren: { entry in
+                await space.inspectorTopChildren(for: entry.id)
+            },
+            onOpenDirectory: { entry in
+                Task { await space.open(entry) }
+            },
+            onPreview: { entry in
+                SpaceQuickLook.toggle(path: entry.path)
+            },
+            onReveal: { entry in
+                SpaceQuickLook.reveal(path: entry.path)
+            },
+            onTrash: { entry in
+                if space.stagedEntries[entry.id] == nil {
+                    space.toggleStage(entry)
+                }
+                space.requestApply()
+            },
+            onGuide: { space.guide($0) }
+        )
     }
 
     /// 从扫描中或浏览结果态回到空间初始入口：扫描中先取消，浏览态释放旧会话。

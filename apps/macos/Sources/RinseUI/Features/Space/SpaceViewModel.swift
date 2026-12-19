@@ -354,6 +354,18 @@ package final class SpaceViewModel {
         await loadInsightAndSnapshots(sessionID: sessionID)
     }
 
+    /// 为右侧检查器轻量拉取指定目录内体积最大的前几项，不影响当前主列表状态。
+    package func inspectorTopChildren(for nodeID: UInt32, limit: UInt32 = 4) async -> [SpaceEntry] {
+        guard let sessionID else { return [] }
+        let page = try? await engine.listSpaceChildren(
+            sessionId: sessionID,
+            nodeId: nodeID,
+            sort: .allocBytesDesc,
+            limit: limit
+        )
+        return page?.entries ?? []
+    }
+
     package func loadChildren(sessionID: String, nodeID: UInt32) async {
         requestGeneration += 1
         let generation = requestGeneration

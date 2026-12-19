@@ -8,6 +8,7 @@ struct SpaceDuplicatesView: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hoveredEntryID: UInt32?
 
     var body: some View {
         Group {
@@ -40,6 +41,7 @@ struct SpaceDuplicatesView: View {
                 scanningStage(nil)
             }
         }
+        .onChange(of: space.duplicateSnapshot?.status) { hoveredEntryID = nil }
         .animation(
             reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
             value: space.duplicateSnapshot?.status
@@ -120,29 +122,25 @@ struct SpaceDuplicatesView: View {
     }
 
     private func resultContent(_ page: SpaceDuplicatePage) -> some View {
-        VStack(alignment: .leading, spacing: Theme.spacing12) {
-            HStack(spacing: Theme.spacing8) {
-                Text(
-                    "发现 \(DisplayFormat.groupedCount(UInt64(page.totalGroups))) 组重复文件"
-                        + " · 保留每组 1 份最多可释放 \(DisplayFormat.byteCount(page.totalReclaimableBytes))"
+        LazyVStack(spacing: Theme.cardGap) {
+            ForEach(page.groups) { group in
+                SpaceDuplicateGroupCard(
+                    space: space,
+                    group: group,
+                    hoveredEntryID: hoveredEntryID,
+                    onHoverChanged: { entryID, hovering in
+                        if hovering {
+                            hoveredEntryID = entryID
+                        } else if hoveredEntryID == entryID {
+                            hoveredEntryID = nil
+                        }
+                    },
+                    onExclude: onExclude
                 )
-                .font(Theme.fontBodyMedium)
-                .foregroundStyle(Theme.textPrimary)
-                Spacer()
-                Text("零默认勾选")
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
             }
-
-            LazyVStack(spacing: Theme.spacing12) {
-                ForEach(page.groups) { group in
-                    SpaceDuplicateGroupCard(
-                        space: space,
-                        group: group,
-                        onExclude: onExclude
-                    )
-                }
-            }
+        }
+        .onReliableHover { inside in
+            if !inside { hoveredEntryID = nil }
         }
     }
 
@@ -198,6 +196,5 @@ struct SpaceDuplicatesView: View {
             x: 0,
             y: Theme.cardShadowY
         )
-        .padding(.vertical, Theme.spacing24)
     }
 }

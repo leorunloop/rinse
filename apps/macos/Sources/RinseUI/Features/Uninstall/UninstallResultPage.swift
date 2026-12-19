@@ -29,9 +29,7 @@ struct UninstallResultPage: View {
                 }
                 actions
             }
-            .padding(Theme.spacing24)
-            .frame(maxWidth: Theme.pageMaxWidth, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .scrollIndicators(.never)
     }
