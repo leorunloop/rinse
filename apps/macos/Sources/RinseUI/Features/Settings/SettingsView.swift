@@ -249,8 +249,16 @@ package struct RinseSettingsView: View {
                 Text("安装包已就绪（\(info.latestVersion)）")
                     .font(Theme.fontCaption)
                     .foregroundStyle(Theme.safe)
-                Button("打开安装") { openUpdateSheet() }
+                Button(updater.canInstallInPlace ? "安装并重启" : "打开安装") { openUpdateSheet() }
                     .buttonStyle(.borderless)
+            }
+        case .installing(let info, _):
+            HStack(spacing: Theme.spacing6) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在安装 \(info.latestVersion)…")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textSecondary)
             }
         case .failed(let message, _):
             Text(message)

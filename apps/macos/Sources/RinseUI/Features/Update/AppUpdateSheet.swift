@@ -14,7 +14,7 @@ package struct AppUpdateSheet: View {
 
     package var body: some View {
         VStack(alignment: .leading, spacing: Theme.spacing16) {
-            AppUpdateSheetHeader(state: updater.state)
+            AppUpdateSheetHeader(state: updater.state, canInstallInPlace: updater.canInstallInPlace)
             detailSection
             AppUpdateSheetActions(updater: updater, onDismiss: { dismiss() })
         }
@@ -42,6 +42,8 @@ package struct AppUpdateSheet: View {
             verifyingDetailView(info: info)
         case .downloaded(let info, fileURL: let fileURL):
             downloadedDetailView(info: info, fileURL: fileURL)
+        case .installing(let info, _):
+            installingDetailView(info: info)
         case .failed(message: let message, release: let release):
             failedDetailView(message: message, release: release)
         }
@@ -193,10 +195,35 @@ package struct AppUpdateSheet: View {
             )
             .overlay(subtleCardStroke)
 
-            Text("拖拽覆盖安装后，若系统重置完全磁盘访问权限，可在系统设置中重新勾选。")
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                updater.canInstallInPlace
+                    ? "点击「安装并重启」将自动替换当前应用并重启；若系统重置完全磁盘访问权限，可在系统设置中重新勾选。"
+                    : "拖拽覆盖安装后，若系统重置完全磁盘访问权限，可在系统设置中重新勾选。"
+            )
+            .font(Theme.fontMicro)
+            .foregroundStyle(Theme.textTertiary(for: contrast))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func installingDetailView(info: AppUpdateReleaseInfo) -> some View {
+        VStack(alignment: .leading, spacing: Theme.spacing12) {
+            versionSummaryCard(info)
+            HStack(spacing: Theme.spacing12) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在静默解包并校验 \(info.latestVersion)，完成后将自动重启 Rinse…")
+                    .font(Theme.fontBody)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(Theme.spacing12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                Theme.surfaceSubtle,
+                in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
+            )
+            .overlay(subtleCardStroke)
         }
     }
 

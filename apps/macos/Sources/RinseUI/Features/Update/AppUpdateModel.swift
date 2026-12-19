@@ -38,6 +38,7 @@ package final class AppUpdateModel {
         case downloading(AppUpdateReleaseInfo, AppUpdateDownloadProgress)
         case verifying(AppUpdateReleaseInfo)
         case downloaded(AppUpdateReleaseInfo, fileURL: URL)
+        case installing(AppUpdateReleaseInfo, fileURL: URL)
         case failed(message: String, release: AppUpdateReleaseInfo?)
     }
 
@@ -48,18 +49,21 @@ package final class AppUpdateModel {
     @ObservationIgnored private let checker: any AppUpdateChecking
     @ObservationIgnored private let downloader: any AppUpdateDownloading
     @ObservationIgnored private let workspace: any AppUpdateWorkspaceOpening
+    @ObservationIgnored private let installer: any AppUpdateInstalling
     @ObservationIgnored private let currentVersionProvider: @Sendable () -> String
     @ObservationIgnored private let architectureProvider: @Sendable () -> String
     @ObservationIgnored private let fileExists: @Sendable (String) -> Bool
 
     @ObservationIgnored private var activeCheckTask: Task<Void, Never>?
     @ObservationIgnored private var activeDownloadTask: Task<Void, Never>?
+    @ObservationIgnored private var activeInstallTask: Task<Void, Never>?
     @ObservationIgnored private var isDownloadCancelled = false
 
     package init(
         checker: any AppUpdateChecking = GitHubUpdateService(),
         downloader: any AppUpdateDownloading = URLSessionUpdateDownloader(),
         workspace: any AppUpdateWorkspaceOpening = SystemAppUpdateWorkspaceOpener(),
+        installer: any AppUpdateInstalling = SystemAppUpdateInstaller(),
         currentVersionProvider: @escaping @Sendable () -> String = { AppVersion.current },
         architectureProvider: @escaping @Sendable () -> String = { AppUpdateAssetSelector.currentArchitecture },
         fileExists: @escaping @Sendable (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
@@ -67,19 +71,25 @@ package final class AppUpdateModel {
         self.checker = checker
         self.downloader = downloader
         self.workspace = workspace
+        self.installer = installer
         self.currentVersionProvider = currentVersionProvider
         self.architectureProvider = architectureProvider
         self.fileExists = fileExists
     }
 
-    /// 是否正在执行网络检查、下载或校验。
+    /// 是否正在执行网络检查、下载、校验或安装。
     package var isBusy: Bool {
         switch state {
-        case .checking, .downloading, .verifying:
+        case .checking, .downloading, .verifying, .installing:
             true
         case .idle, .upToDate, .developmentBuild, .available, .downloaded, .failed:
             false
         }
+    }
+
+    /// 当前运行实例是否支持一键原地覆盖安装并重启。
+    package var canInstallInPlace: Bool {
+        installer.canInstallInPlace
     }
 
     /// 仅弹出更新窗口，不自动发起网络请求。
@@ -219,6 +229,39 @@ package final class AppUpdateModel {
         }
     }
 
+    /// 在后台任务中发起一键安装并重启（不支持原地安装时自动退回打开安装包）。
+    package func beginInstall() {
+        guard !isBusy else { return }
+        activeInstallTask?.cancel()
+        activeInstallTask = Task { [weak self] in
+            await self?.installDownloadedPackage()
+        }
+    }
+
+    /// 执行原地静默覆盖安装并重启新版；不支持原地安装时退回打开安装包。
+    package func installDownloadedPackage() async {
+        guard !isBusy, case .downloaded(let release, fileURL: let fileURL) = state else { return }
+        guard fileExists(fileURL.path) else {
+            state = .failed(message: "已下载的安装包不存在或已被移动，请重新下载。", release: release)
+            return
+        }
+        guard installer.canInstallInPlace else {
+            workspace.open(fileURL)
+            return
+        }
+
+        state = .installing(release, fileURL: fileURL)
+        do {
+            try await installer.installAndRelaunch(packageURL: fileURL)
+        } catch AppUpdateInstallError.authorizationCancelled {
+            state = .downloaded(release, fileURL: fileURL)
+        } catch is CancellationError {
+            state = .downloaded(release, fileURL: fileURL)
+        } catch {
+            state = .failed(message: error.localizedDescription, release: release)
+        }
+    }
+
     /// 直接打开已下载校验通过的安装包（如挂载 DMG）。
     package func openDownloadedPackage() {
         guard case .downloaded(let release, fileURL: let fileURL) = state else { return }
@@ -259,7 +302,7 @@ package final class AppUpdateModel {
     private var currentRelease: AppUpdateReleaseInfo? {
         switch state {
         case .developmentBuild(let release), .available(let release), .downloading(let release, _),
-            .verifying(let release), .downloaded(let release, _):
+            .verifying(let release), .downloaded(let release, _), .installing(let release, _):
             release
         case .failed(_, release: let release):
             release

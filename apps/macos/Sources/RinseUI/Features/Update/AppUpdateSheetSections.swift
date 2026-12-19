@@ -3,6 +3,7 @@ import SwiftUI
 /// 应用内更新弹窗的顶部标题区与底部操作栏，拆出以保持弹窗文件简洁可读。
 struct AppUpdateSheetHeader: View {
     let state: AppUpdateModel.State
+    let canInstallInPlace: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.spacing12) {
@@ -37,7 +38,8 @@ struct AppUpdateSheetHeader: View {
         case .downloading(let info, _): "正在下载 \(info.latestVersion)"
         case .verifying: "正在校验安装包"
         case .downloaded(let info, _): "更新已就绪（\(info.latestVersion)）"
-        case .failed: "检查或下载失败"
+        case .installing(let info, _): "正在安装 \(info.latestVersion)"
+        case .failed: "检查或更新失败"
         }
     }
 
@@ -49,14 +51,18 @@ struct AppUpdateSheetHeader: View {
         case .available(let info): info.title
         case .downloading: "下载完成后将自动校验 SHA-256 摘要并存入下载目录。"
         case .verifying: "校验通过后才会保存到你的「下载」文件夹。"
-        case .downloaded: "SHA-256 完整性校验已通过，可直接打开挂载安装。"
+        case .downloaded:
+            canInstallInPlace
+                ? "SHA-256 完整性校验已通过，可一键替换并自动重启。"
+                : "SHA-256 完整性校验已通过，可直接打开挂载安装。"
+        case .installing: "请稍候，安装完成后将自动重启新版本。"
         case .failed: "请重试操作，或直接前往 GitHub 发布页下载安装包。"
         }
     }
 
     private var symbolName: String {
         switch state {
-        case .idle, .checking, .available, .downloading, .verifying:
+        case .idle, .checking, .available, .downloading, .verifying, .installing:
             "arrow.down.circle"
         case .upToDate, .downloaded:
             "checkmark.circle.fill"
@@ -71,7 +77,8 @@ struct AppUpdateSheetHeader: View {
         switch state {
         case .upToDate, .downloaded: Theme.safe
         case .failed: Theme.danger
-        case .idle, .checking, .developmentBuild, .available, .downloading, .verifying: Theme.accent
+        case .idle, .checking, .developmentBuild, .available, .downloading, .verifying, .installing:
+            Theme.accent
         }
     }
 
@@ -79,7 +86,8 @@ struct AppUpdateSheetHeader: View {
         switch state {
         case .upToDate, .downloaded: Theme.safe.opacity(Theme.tintFillOpacity)
         case .failed: Theme.danger.opacity(Theme.tintFillOpacity)
-        case .idle, .checking, .developmentBuild, .available, .downloading, .verifying: Theme.accentSubtle
+        case .idle, .checking, .developmentBuild, .available, .downloading, .verifying, .installing:
+            Theme.accentSubtle
         }
     }
 }
@@ -139,9 +147,22 @@ struct AppUpdateSheetActions: View {
                 Spacer(minLength: 0)
                 Button("在访达中显示") { updater.revealDownloadedPackage() }
                     .buttonStyle(SecondaryButtonStyle())
-                Button("打开安装包") { updater.openDownloadedPackage() }
+                if updater.canInstallInPlace {
+                    Button("安装并重启") { updater.beginInstall() }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("打开安装包") { updater.openDownloadedPackage() }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        case .installing:
+            HStack(spacing: Theme.spacing12) {
+                Spacer(minLength: 0)
+                Button("正在安装…") {}
                     .buttonStyle(PrimaryButtonStyle())
-                    .keyboardShortcut(.defaultAction)
+                    .disabled(true)
             }
         case .failed(_, release: let release):
             HStack(spacing: Theme.spacing12) {

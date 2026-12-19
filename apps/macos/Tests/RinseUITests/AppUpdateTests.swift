@@ -436,4 +436,58 @@ import Testing
         }
         #expect(info15.latestVersion == "0.1.15")
     }
+
+    @Test func modelInstallAndRelaunchTransitionsAndFallbacks() async {
+        let packageURL = URL(fileURLWithPath: "/tmp/Rinse-0.1.14-macos-arm64.dmg")
+        let release = makeSampleRelease(tag: "v0.1.14", digest: "sha256:\(String(repeating: "a", count: 64))")
+        let downloader = FakeUpdateDownloader()
+        downloader.mode = .succeed(destination: packageURL)
+        let workspace = FakeWorkspaceOpener()
+        let installer = FakeUpdateInstaller(canInstallInPlace: true)
+
+        let model = AppUpdateModel(
+            checker: FakeUpdateChecker(results: [
+                .success(AppUpdateCheckResult(release: release, usedCachedETag: false))
+            ]),
+            downloader: downloader,
+            workspace: workspace,
+            installer: installer,
+            currentVersionProvider: { "0.1.13" },
+            architectureProvider: { "arm64" },
+            fileExists: { _ in true }
+        )
+        await model.checkForUpdates()
+        await model.startDownload()
+        guard case .downloaded(let info, fileURL: packageURL) = model.state else {
+            Issue.record("应进入 downloaded 状态")
+            return
+        }
+
+        installer.mode = .fail(AppUpdateInstallError.authorizationCancelled)
+        await model.installDownloadedPackage()
+        #expect(model.state == .downloaded(info, fileURL: packageURL))
+
+        installer.mode = .succeed
+        await model.installDownloadedPackage()
+        #expect(installer.installedURLs == [packageURL, packageURL])
+        #expect(model.state == .installing(info, fileURL: packageURL))
+
+        let fallbackInstaller = FakeUpdateInstaller(canInstallInPlace: false)
+        let fallbackModel = AppUpdateModel(
+            checker: FakeUpdateChecker(results: [
+                .success(AppUpdateCheckResult(release: release, usedCachedETag: false))
+            ]),
+            downloader: downloader,
+            workspace: workspace,
+            installer: fallbackInstaller,
+            currentVersionProvider: { "0.1.13" },
+            architectureProvider: { "arm64" },
+            fileExists: { _ in true }
+        )
+        await fallbackModel.checkForUpdates()
+        await fallbackModel.startDownload()
+        await fallbackModel.installDownloadedPackage()
+        #expect(fallbackInstaller.installedURLs.isEmpty)
+        #expect(workspace.openedURLs == [packageURL])
+    }
 }

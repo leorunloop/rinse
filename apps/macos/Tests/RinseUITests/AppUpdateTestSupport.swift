@@ -165,6 +165,32 @@ final class FakeWorkspaceOpener: AppUpdateWorkspaceOpening {
     }
 }
 
+final class FakeUpdateInstaller: AppUpdateInstalling, @unchecked Sendable {
+    enum Mode {
+        case succeed
+        case fail(any Error)
+    }
+
+    var canInstallInPlace: Bool
+    var mode: Mode = .succeed
+    private let lock = NSLock()
+    private(set) var installedURLs: [URL] = []
+
+    init(canInstallInPlace: Bool = true) {
+        self.canInstallInPlace = canInstallInPlace
+    }
+
+    func installAndRelaunch(packageURL: URL) async throws {
+        lock.withLock { installedURLs.append(packageURL) }
+        switch mode {
+        case .succeed:
+            return
+        case .fail(let error):
+            throw error
+        }
+    }
+}
+
 final class LockedFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: Bool
