@@ -8,7 +8,6 @@ struct MemoryDrainView: View {
     let onBack: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmingPID: Int32?
     @State private var confirmingGroupID: String?
 
@@ -34,7 +33,9 @@ struct MemoryDrainView: View {
                         Task { await model.reclaimCaches() }
                     }
 
-                    noticeSlot
+                    if case .failed(let message) = model.phase {
+                        inlineFailure(message)
+                    }
 
                     MemoryDrainRows(
                         model: model,
@@ -50,8 +51,7 @@ struct MemoryDrainView: View {
                     .pageContentFrame()
             }
         }
-        .animation(reduceMotion ? nil : Theme.gentleSpring, value: model.lastDrainResult)
-        .animation(reduceMotion ? nil : Theme.gentleSpring, value: model.resetNotice)
+        .floatingToast(activeToast, onDismiss: dismissActiveToast)
         .task {
             if !model.isBusy {
                 await model.load()
@@ -59,19 +59,92 @@ struct MemoryDrainView: View {
         }
     }
 
-    @ViewBuilder private var noticeSlot: some View {
+    private var activeToast: FloatingToastItem? {
         if let result = model.lastDrainResult {
-            MemoryDrainResultBanner(
-                result: result,
-                onDismiss: model.dismissDrainResult
-            )
-            .transition(reduceMotion ? .identity : .opacity)
-        } else if let notice = model.resetNotice {
-            resetNotice(notice)
-                .transition(reduceMotion ? .identity : .opacity)
-        } else if case .failed(let message) = model.phase {
-            inlineFailure(message)
+            return toast(for: result)
         }
+        if let notice = model.resetNotice {
+            return toast(for: notice)
+        }
+        return nil
+    }
+
+    private func dismissActiveToast() {
+        if model.lastDrainResult != nil {
+            model.dismissDrainResult()
+        } else if model.resetNotice != nil {
+            model.dismissResetNotice()
+        }
+    }
+
+    private func toast(for result: MemoryDrainResult) -> FloatingToastItem {
+        switch result.cacheReclaimStatus {
+        case .succeeded:
+            return FloatingToastItem(
+                id: "drain:succeeded:\(result.after.fileCacheBytes):\(result.after.usedBytes)",
+                tone: .success,
+                message: successMessage(for: result),
+                autoDismissSeconds: Theme.toastSuccessDurationSeconds
+            )
+        case .cancelled:
+            return FloatingToastItem(
+                id: "drain:cancelled",
+                tone: .neutral,
+                message: "已取消缓存回收",
+                autoDismissSeconds: Theme.toastNeutralDurationSeconds
+            )
+        case .failed(let reason):
+            return FloatingToastItem(
+                id: "drain:failed:\(reason)",
+                tone: .danger,
+                message: "缓存回收未完成：\(reason)",
+                autoDismissSeconds: nil
+            )
+        }
+    }
+
+    private func successMessage(for result: MemoryDrainResult) -> String {
+        let reclaimedCache =
+            result.fileCacheDeltaBytes > 0
+            ? UInt64(result.fileCacheDeltaBytes)
+            : 0
+        let afterUsed = DisplayFormat.byteCount(result.after.usedBytes)
+
+        if reclaimedCache > 0, result.freedUsedBytes > 0 {
+            return "已回收 \(DisplayFormat.byteCount(reclaimedCache)) 缓存 · 已用降至 \(afterUsed)"
+        }
+        if reclaimedCache > 0 {
+            return "已回收 \(DisplayFormat.byteCount(reclaimedCache)) 文件缓存 · 已用内存未变"
+        }
+        if result.freedUsedBytes > 0 {
+            return "已释放 \(DisplayFormat.byteCount(result.freedUsedBytes)) 内存 · 已用降至 \(afterUsed)"
+        }
+        return "缓存回收完成 · 已用内存未变"
+    }
+
+    private func toast(for notice: String) -> FloatingToastItem {
+        if notice.contains("失败") {
+            return FloatingToastItem(
+                id: "reset:danger:\(notice)",
+                tone: .danger,
+                message: notice,
+                autoDismissSeconds: nil
+            )
+        }
+        if notice.contains("已取消") {
+            return FloatingToastItem(
+                id: "reset:neutral:\(notice)",
+                tone: .neutral,
+                message: notice,
+                autoDismissSeconds: Theme.toastNeutralDurationSeconds
+            )
+        }
+        return FloatingToastItem(
+            id: "reset:success:\(notice)",
+            tone: .success,
+            message: notice,
+            autoDismissSeconds: Theme.toastSuccessDurationSeconds
+        )
     }
 
     @ViewBuilder private var stateContent: some View {
@@ -98,36 +171,6 @@ struct MemoryDrainView: View {
             return
         }
         onBack()
-    }
-
-    private func resetNotice(_ notice: String) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-
-        return HStack(alignment: .center, spacing: Theme.spacing8) {
-            Image(systemName: "info.circle")
-                .foregroundStyle(Theme.textSecondary)
-                .accessibilityHidden(true)
-            Text(notice)
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Theme.spacing8)
-            Button(action: model.dismissResetNotice) {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(IconButtonStyle())
-            .accessibilityLabel("关闭重置提示")
-        }
-        .padding(.horizontal, Theme.spacing16)
-        .padding(.vertical, Theme.spacing8)
-        .background(Theme.surface, in: shape)
-        .overlay {
-            shape.strokeBorder(
-                Theme.cardBorder(for: contrast, isHovered: false),
-                lineWidth: Theme.hairlineWidth
-            )
-        }
     }
 
     private var loadingState: some View {

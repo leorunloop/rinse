@@ -39,3 +39,10 @@
 - macOS SwiftUI 原生 `.onHover` 在快速划过相邻行、嵌套悬停区、滚动或窗口失焦时容易丢失退出事件。
 - 全项目**禁止**直接调用 SwiftUI 原生 `.onHover`，统一使用 `DesignSystem/ReliableHover.swift` 提供的 **`.onReliableHover`**。
 - 多行列表与卡片组应将 `hoveredID` 提升至父容器单一托管，并在容器离场与数据源切换时清空，保证同一时刻最多只高亮一行；行级悬停背景不叠加 `.animation(..., value: isHovered)`。
+
+## 6. 悬浮轻提示（FloatingToast）〔评审〕
+
+- 瞬态操作结果（如缓存回收完成、子进程重置、取消操作）一律使用 `DesignSystem/FloatingToast.swift` 提供的 `.floatingToast(...)` 浮层展示，严禁插入主内容 `VStack` 流里顶动卡片。
+- **落位规则**：二级子页（顶栏中央留空）默认使用 `.topChrome` 居中停靠在 52pt 顶栏正中，与一级页 `TopNavPill` 保持同一视觉锚点且对内容零遮挡；顶栏中央已被导航胶囊占用的一级页使用 `.bottom`。
+- 视觉采用**浅色海盐青浅晕胶囊**（成功态 `Theme.toastSuccessSurface`，中性态 `Theme.toastNeutralSurface`，异常态 `Theme.toastDangerSurface`），紧贴内容宽度，单行精炼结论。
+- 成功态默认 **4 秒**自动淡出、取消态 **2.5 秒**自动淡出；悬停时通过 `.onReliableHover` 暂停倒计时，移出后 1.5 秒关闭；**失败提示不自动消失**，保留手动关闭按钮。

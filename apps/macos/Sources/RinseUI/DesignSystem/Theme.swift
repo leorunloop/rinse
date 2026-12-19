@@ -332,6 +332,54 @@ enum Theme {
     static let springResponse = 0.40
     static let springDamping = 0.86
 
+    // MARK: 悬浮轻提示（FloatingToast）
+
+    /// 成功态轻提示：极淡海盐青陶瓷底与轻柔青微边。
+    static let toastSuccessSurface = Color(light: 0xF2F8F7, dark: 0x192B29)
+    static let toastSuccessBorder = Color(
+        light: 0x0F766E,
+        lightAlpha: 0.18,
+        dark: 0x76D6CE,
+        darkAlpha: 0.26
+    )
+    /// 中性态轻提示（取消 / 一般状态）：微暖纸雾底与淡墨微边。
+    static let toastNeutralSurface = Color(light: 0xF7F5F0, dark: 0x24282C)
+    static let toastNeutralBorder = Color(
+        light: 0x16181A,
+        lightAlpha: 0.10,
+        dark: 0xFFFFFF,
+        darkAlpha: 0.14
+    )
+    /// 异常态轻提示（失败驻留）：淡暖绯底与警示微边。
+    static let toastDangerSurface = Color(light: 0xFDF3F3, dark: 0x2E1C1C)
+    static let toastDangerBorder = Color(
+        light: 0xC23030,
+        lightAlpha: 0.22,
+        dark: 0xF87171,
+        darkAlpha: 0.30
+    )
+    /// 轻提示前景漫射落影（底部浮在白卡上用较深落影，顶栏暖纸底上用更清透的轻落影）。
+    static let toastShadow = Color(light: 0x16181A, lightAlpha: 0.10, dark: 0x000000, darkAlpha: 0.40)
+    static let toastShadowRadius: CGFloat = 14
+    static let toastShadowY: CGFloat = 5
+    static let toastTopShadow = Color(
+        light: 0x16181A,
+        lightAlpha: 0.06,
+        dark: 0x000000,
+        darkAlpha: 0.28
+    )
+    static let toastTopShadowRadius: CGFloat = 10
+    static let toastTopShadowY: CGFloat = 3
+    /// 轻提示胶囊高度、最大宽度、顶栏左右安全内缩与关闭按钮尺寸。
+    static let toastMinHeight: CGFloat = 34
+    static let toastMaxWidth: CGFloat = 480
+    static let toastTopChromeHorizontalInset: CGFloat = 192
+    static let toastCloseSize: CGFloat = 20
+    /// 轻提示默认自动消失时长（秒）与悬停移出后宽限时长（秒）。
+    static let toastSuccessDurationSeconds: Double = 4.0
+    static let toastNeutralDurationSeconds: Double = 2.5
+    static let toastHoverResumeSeconds: Double = 1.5
+
     /// 统一的柔和弹簧动效（无夸张弹跳）。
     static var gentleSpring: Animation {
         .spring(response: springResponse, dampingFraction: springDamping)
