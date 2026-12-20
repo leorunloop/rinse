@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 
 /// 自动覆盖安装与重启能力协议，便于单元测试替换。
@@ -57,13 +58,28 @@ package struct SystemAppUpdateInstaller: AppUpdateInstalling {
         expectedBundleID: String = Bundle.main.bundleIdentifier ?? "io.rinse.app",
         currentPID: Int32 = ProcessInfo.processInfo.processIdentifier,
         terminateApp: @escaping @MainActor @Sendable () -> Void = {
-            NSApplication.shared.terminate(nil)
+            SystemAppUpdateInstaller.terminateCurrentApp()
         }
     ) {
         self.targetBundleURL = targetBundleURL
         self.expectedBundleID = expectedBundleID
         self.currentPID = currentPID
         self.terminateApp = terminateApp
+    }
+
+    @MainActor
+    private static func terminateCurrentApp() {
+        for window in NSApplication.shared.windows {
+            if let sheet = window.attachedSheet {
+                window.endSheet(sheet)
+            }
+            window.orderOut(nil)
+        }
+        NSApplication.shared.terminate(nil)
+        // 若 AppKit 因模态弹窗或菜单栏驻留拦截退出，短延迟后兜底结束旧进程以便替换脚本接管。
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) {
+            Darwin.exit(0)
+        }
     }
 
     package var canInstallInPlace: Bool {
@@ -194,7 +210,7 @@ package struct SystemAppUpdateInstaller: AppUpdateInstalling {
     private static func extractFromDMG(packageURL: URL, stagingDir: URL) throws -> URL {
         let attach = try runProcess(
             executable: "/usr/bin/hdiutil",
-            arguments: ["attach", "-nobrowse", "-readonly", "-plist", packageURL.path]
+            arguments: ["attach", "-nobrowse", "-readonly", "-noverify", "-plist", packageURL.path]
         )
         guard attach.exitCode == 0, let mountPoint = parseMountPoint(from: attach.stdout) else {
             throw AppUpdateInstallError.mountFailed(attach.errorSummary)
@@ -316,7 +332,7 @@ package struct SystemAppUpdateInstaller: AppUpdateInstalling {
             shellQuoted(targetPath),
             shellQuoted(stagedAppPath),
             shellQuoted(stagingDirPath),
-            ">/dev/null 2>&1 &",
+            "</dev/null >/dev/null 2>&1 &",
         ].joined(separator: " ")
         let escaped =
             command
@@ -361,19 +377,37 @@ package struct SystemAppUpdateInstaller: AppUpdateInstalling {
         }
     }
 
+    private final class PipeDataBox: @unchecked Sendable {
+        var data = Data()
+    }
+
     private static func runProcess(executable: String, arguments: [String]) throws -> ProcessOutput {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         let outPipe = Pipe()
         let errPipe = Pipe()
+        process.standardInput = FileHandle.nullDevice
         process.standardOutput = outPipe
         process.standardError = errPipe
         try process.run()
-        let stdout = outPipe.fileHandleForReading.readDataToEndOfFile()
-        let stderrData = errPipe.fileHandleForReading.readDataToEndOfFile()
+
+        let stdoutBox = PipeDataBox()
+        let stderrBox = PipeDataBox()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            stdoutBox.data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            stderrBox.data = errPipe.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
         process.waitUntilExit()
-        let stderr = String(data: stderrData, encoding: .utf8) ?? ""
-        return ProcessOutput(exitCode: process.terminationStatus, stdout: stdout, stderr: stderr)
+        group.wait()
+        let stderr = String(data: stderrBox.data, encoding: .utf8) ?? ""
+        return ProcessOutput(exitCode: process.terminationStatus, stdout: stdoutBox.data, stderr: stderr)
     }
 }
