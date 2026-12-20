@@ -209,10 +209,22 @@ enum Theme {
     static let bannerBorderOpacity = 0.35
     /// CPU 波形面积图顶部渐变不透明度。
     static let trendFillTopOpacity = 0.18
-    /// 分段滑块微投影参数。
+    /// 分段滑块微投影与未选中项悬停微晕。
     static let segmentedShadowOpacity = 0.08
-    static let segmentedShadowRadius: CGFloat = 3
-    static let segmentedShadowY: CGFloat = 1
+    static let segmentedShadowRadius: CGFloat = 4
+    static let segmentedShadowY: CGFloat = 1.5
+    static let segmentedThumbShadow = Color(
+        light: 0x16181A,
+        lightAlpha: 0.08,
+        dark: 0x000000,
+        darkAlpha: 0.34
+    )
+    static let segmentedHoverFill = Color(
+        light: 0x16181A,
+        lightAlpha: 0.045,
+        dark: 0xFFFFFF,
+        darkAlpha: 0.06
+    )
 
     // MARK: 字体
 
@@ -379,6 +391,15 @@ enum Theme {
     static let toastSuccessDurationSeconds: Double = 4.0
     static let toastNeutralDurationSeconds: Double = 2.5
     static let toastHoverResumeSeconds: Double = 1.5
+
+    /// 顶栏分段滑块切换的轻快丝滑弹簧参数。
+    static let navSpringResponse = 0.22
+    static let navSpringDamping = 0.88
+
+    /// 顶栏导航滑块丝滑切换动效。
+    static var navSpring: Animation {
+        .spring(response: navSpringResponse, dampingFraction: navSpringDamping)
+    }
 
     /// 统一的柔和弹簧动效（无夸张弹跳）。
     static var gentleSpring: Animation {

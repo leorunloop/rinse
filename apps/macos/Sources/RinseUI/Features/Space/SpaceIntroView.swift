@@ -8,6 +8,10 @@ import SwiftUI
 struct SpaceIntroView: View {
     /// 真实磁盘读数；为空时优雅降级。
     let disk: DiskStat?
+    /// 缓存的 6 个常用目录顶层项数；由 `SpaceViewModel` 持久化，切页不重扫。
+    let itemCounts: [String: Int]
+    /// 首次展示时异步填充目录项数缓存。
+    let onLoadItemCounts: ([SpaceQuickDirectoryGroup]) async -> Void
     /// 点击目录/视角时触发；携带扫描范围与落点视角。
     let onScan: (SpaceScanScope, SpaceViewModel.Mode) -> Void
     /// 「选择其他目录…」。
@@ -16,11 +20,13 @@ struct SpaceIntroView: View {
     let onOpenSnapshots: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @State private var itemCounts: [String: Int] = [:]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredDirectoryID: String?
     @State private var hoveredPerspectiveID: String?
 
-    private let groups = SpaceQuickDirectoryCatalog.groups()
+    private var groups: [SpaceQuickDirectoryGroup] {
+        SpaceQuickDirectoryCatalog.defaultGroups
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -32,7 +38,7 @@ struct SpaceIntroView: View {
             Spacer(minLength: Theme.cardGap)
             SpaceSafetyFooter(includeTopPadding: false)
         }
-        .task { await loadItemCounts() }
+        .task { await onLoadItemCounts(groups) }
     }
 
     // MARK: 上段 · 开放式存储主区
@@ -60,16 +66,22 @@ struct SpaceIntroView: View {
     @ViewBuilder
     private var headline: some View {
         if let disk {
-            let parts = DisplayFormat.byteParts(disk.usedBytes)
+            let parts = DisplayFormat.byteParts(disk.importantAvailableBytes)
             HStack(alignment: .firstTextBaseline, spacing: Theme.spacing4) {
                 Text(parts.value)
                     .font(Theme.fontHero)
                     .tracking(Theme.trackingHero)
                     .monospacedDigit()
+                    .foregroundStyle(Theme.textPrimary)
+                    .contentTransition(.numericText())
+                    .animation(
+                        reduceMotion ? nil : .easeOut(duration: Theme.numericTransitionDuration),
+                        value: parts.value
+                    )
                 Text(parts.unit)
                     .font(Theme.fontTitle)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
-                Text(usedSuffix(disk))
+                Text(availableSuffix(disk))
                     .font(Theme.fontBody)
                     .foregroundStyle(Theme.textSecondary)
                     .monospacedDigit()
@@ -79,17 +91,14 @@ struct SpaceIntroView: View {
             Text("看清磁盘，再决定删什么")
                 .font(Theme.fontHero)
                 .tracking(Theme.trackingHero)
+                .foregroundStyle(Theme.textPrimary)
         }
     }
 
-    private func usedSuffix(_ disk: DiskStat) -> String {
+    private func availableSuffix(_ disk: DiskStat) -> String {
         let total = DisplayFormat.byteCount(disk.totalBytes)
-        let usedPct =
-            disk.totalBytes > 0
-            ? Double(disk.usedBytes) / Double(disk.totalBytes) * 100
-            : 0
-        let pct = DisplayFormat.percent(usedPct)
-        return "/ \(total) 已用（\(pct)）"
+        let pct = DisplayFormat.percent(disk.availablePercent)
+        return "/ \(total) 可用（\(pct)）"
     }
 
     private var legendRow: some View {
@@ -247,26 +256,6 @@ struct SpaceIntroView: View {
         ]
     }
 
-    // MARK: 顶层项数并发读取
-
-    private func loadItemCounts() async {
-        let paths = groups.flatMap { $0.directories.map(\.path) }
-        let counts = await withTaskGroup(of: (String, Int?).self) { group in
-            for path in paths {
-                group.addTask(priority: .utility) {
-                    (path, SpaceDirectoryItemCounter.count(atPath: path))
-                }
-            }
-            var result: [String: Int] = [:]
-            for await (path, count) in group {
-                if let count {
-                    result[path] = count
-                }
-            }
-            return result
-        }
-        itemCounts = counts
-    }
 }
 
 /// 一张视角分组（标题 + 4 行视角）。

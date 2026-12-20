@@ -28,6 +28,9 @@ package struct SpaceQuickDirectoryGroup: Identifiable, Equatable, Sendable {
 }
 
 package enum SpaceQuickDirectoryCatalog {
+    /// 默认主目录分组缓存：避免每次切回空间页在主线程重复调用 `fileExists`。
+    package static let defaultGroups: [SpaceQuickDirectoryGroup] = groups()
+
     /// 三组共 6 个常用目录。`~/Developer` 不存在时回退为 `音乐 ~/Music`。
     package static func groups(
         homeDirectory: String = NSHomeDirectory(),
@@ -155,5 +158,36 @@ package enum SpaceDirectoryItemCounter {
         } catch {
             return nil
         }
+    }
+
+    /// 并发读取多个常用目录的顶层可见项数，供空间首页一次性填充缓存。
+    package static func loadCounts(
+        for groups: [SpaceQuickDirectoryGroup]
+    ) async -> [String: Int] {
+        let paths = groups.flatMap { $0.directories.map(\.path) }
+        return await withTaskGroup(of: (String, Int?).self) { group in
+            for path in paths {
+                group.addTask(priority: .utility) {
+                    (path, count(atPath: path))
+                }
+            }
+            var result: [String: Int] = [:]
+            for await (path, itemCount) in group {
+                if let itemCount {
+                    result[path] = itemCount
+                }
+            }
+            return result
+        }
+    }
+}
+
+extension SpaceViewModel {
+    /// 首次进入空间首页时并发加载 6 个常用目录的顶层项数并缓存。
+    package func loadQuickDirectoryItemCountsIfNeeded(
+        for groups: [SpaceQuickDirectoryGroup]
+    ) async {
+        guard quickDirectoryItemCounts.isEmpty else { return }
+        quickDirectoryItemCounts = await SpaceDirectoryItemCounter.loadCounts(for: groups)
     }
 }

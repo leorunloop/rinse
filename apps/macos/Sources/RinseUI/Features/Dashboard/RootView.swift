@@ -10,9 +10,30 @@ package struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let model: AppModel
     @State private var isFullScreen = false
+    @State private var isShowingCleanResult = false
 
     package init(model: AppModel) {
         self.model = model
+    }
+
+    private var isShowingUninstallResult: Bool {
+        switch model.uninstall.executePhase {
+        case .idle: false
+        case .executing, .rollingBack, .completed, .rolledBack, .failed: true
+        }
+    }
+
+    private var showsTopNavPill: Bool {
+        switch model.route {
+        case .overview:
+            !model.isShowingMemoryDrain
+        case .scan:
+            !isShowingCleanResult
+        case .uninstall:
+            !isShowingUninstallResult
+        case .space:
+            SpaceHeaderBar.showsTopNav(in: model.space.phase)
+        }
     }
 
     package var body: some View {
@@ -20,36 +41,38 @@ package struct RootView: View {
             switch model.route {
             case .overview:
                 OverviewView(model: model, isFullScreen: isFullScreen)
-                    .transition(reduceMotion ? .identity : .opacity)
             case .scan:
-                ScanView(model: model, isFullScreen: isFullScreen)
-                    .transition(reduceMotion ? .identity : .opacity)
+                ScanView(
+                    model: model,
+                    isFullScreen: isFullScreen,
+                    isShowingCleanResult: $isShowingCleanResult
+                )
             case .uninstall:
                 UninstallView(model: model, isFullScreen: isFullScreen)
-                    .transition(reduceMotion ? .identity : .opacity)
             case .space:
                 SpaceView(
                     space: model.space,
                     disk: model.disk,
                     isFullScreen: isFullScreen,
-                    isScanning: model.scanPhase == .scanning,
-                    isSpaceScanning: model.isSpaceScanning,
                     isFullDiskAccess: model.fullDiskAccess == .granted,
                     onOpenFDAGuide: { model.presentFDAGuide() },
-                    onExcludePath: { await model.excludePath($0) },
-                    onNavigate: { route in
-                        switch route {
-                        case .overview: model.openOverview()
-                        case .scan: model.openScanResults()
-                        case .uninstall: model.openUninstall()
-                        case .space: model.openSpace()
-                        }
-                    }
+                    onExcludePath: { await model.excludePath($0) }
                 )
+            }
+        }
+        .overlay(alignment: .top) {
+            if showsTopNavPill {
+                TopNavPill(
+                    selection: model.route,
+                    isScanning: model.scanPhase == .scanning,
+                    isSpaceScanning: model.isSpaceScanning,
+                    onSelect: navigate
+                )
+                .frame(height: Theme.chromeBarHeight)
                 .transition(reduceMotion ? .identity : .opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: model.route)
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: showsTopNavPill)
         .ignoresSafeArea(.container, edges: .top)
         .toolbar {
             toolbarAnchor
@@ -85,10 +108,24 @@ package struct RootView: View {
         ) {
             FullDiskAccessGuideView(model: model)
         }
+        .onChange(of: model.route) { _, newRoute in
+            if newRoute != .scan {
+                isShowingCleanResult = false
+            }
+        }
         .onChange(of: model.scanPhase) { oldPhase, newPhase in
             if oldPhase == .scanning, newPhase == .done {
                 CompletionChime.playIfEnabled()
             }
+        }
+    }
+
+    private func navigate(to route: AppRoute) {
+        switch route {
+        case .overview: model.openOverview()
+        case .scan: model.openScanResults()
+        case .uninstall: model.openUninstall()
+        case .space: model.openSpace()
         }
     }
 

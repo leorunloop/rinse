@@ -8,13 +8,10 @@ struct SpaceView: View {
     /// 真实磁盘读数；供初始入口态直接复用，避免额外内核调用。
     let disk: DiskStat?
     let isFullScreen: Bool
-    let isScanning: Bool
-    let isSpaceScanning: Bool
     let isFullDiskAccess: Bool
     let onOpenFDAGuide: () -> Void
     /// 由 AppModel 把路径原子写入全局排除列表。
     let onExcludePath: (String) async -> String?
-    let onNavigate: (AppRoute) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isFocused: Bool
@@ -24,10 +21,7 @@ struct SpaceView: View {
             SpaceHeaderBar(
                 space: space,
                 isFullScreen: isFullScreen,
-                isScanning: isScanning,
-                isSpaceScanning: isSpaceScanning,
                 isFullDiskAccess: isFullDiskAccess,
-                onNavigate: onNavigate,
                 onBackToIntro: backToIntro,
                 onChooseDirectory: chooseDirectory
             )
@@ -190,6 +184,10 @@ struct SpaceView: View {
         case .intro:
             SpaceIntroView(
                 disk: disk,
+                itemCounts: space.quickDirectoryItemCounts,
+                onLoadItemCounts: { groups in
+                    await space.loadQuickDirectoryItemCountsIfNeeded(for: groups)
+                },
                 onScan: { scope, mode in
                     Task { await space.startScan(scope: scope, initialMode: mode) }
                 },

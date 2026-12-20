@@ -9,11 +9,11 @@ struct ScanView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObserveInjection private var inject
     @State private var isViewingPreviousResults = false
-    /// 清理结果页是否在场：顶栏标题与唯一的返回入口都跟着它切换。
-    @State private var isShowingCleanResult = false
 
     let model: AppModel
     let isFullScreen: Bool
+    /// 清理结果页是否在场：顶栏标题与唯一的返回入口都跟着它切换，并同步控制 RootView 持久胶囊的显隐。
+    @Binding var isShowingCleanResult: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,15 +24,6 @@ struct ScanView: View {
                 isViewingPreviousResults: isViewingPreviousResults,
                 isShowingCleanResult: isShowingCleanResult,
                 isFullScreen: isFullScreen,
-                isSpaceScanning: model.isSpaceScanning,
-                onNavigate: { route in
-                    switch route {
-                    case .overview: model.openOverview()
-                    case .scan: model.openScanResults()
-                    case .uninstall: model.openUninstall()
-                    case .space: model.openSpace()
-                    }
-                },
                 onBack: {
                     if isShowingCleanResult {
                         isShowingCleanResult = false
@@ -171,8 +162,6 @@ private struct ScanHeaderBar: View {
     let isViewingPreviousResults: Bool
     let isShowingCleanResult: Bool
     let isFullScreen: Bool
-    let isSpaceScanning: Bool
-    let onNavigate: (AppRoute) -> Void
     let onBack: () -> Void
 
     var body: some View {
@@ -202,16 +191,6 @@ private struct ScanHeaderBar: View {
             trailingStatus
         }
         .pageHeaderChrome(isFullScreen: isFullScreen)
-        .overlay(alignment: .center) {
-            if !isShowingCleanResult {
-                TopNavPill(
-                    selection: .scan,
-                    isScanning: scanPhase == .scanning,
-                    isSpaceScanning: isSpaceScanning,
-                    onSelect: onNavigate
-                )
-            }
-        }
     }
 
     @ViewBuilder private var trailingStatus: some View {

@@ -8,10 +8,7 @@ import SwiftUI
 struct SpaceHeaderBar: View {
     let space: SpaceViewModel
     let isFullScreen: Bool
-    let isScanning: Bool
-    let isSpaceScanning: Bool
     var isFullDiskAccess = true
-    let onNavigate: (AppRoute) -> Void
     /// 回到空间初始入口态；扫描中由外层触发取消，浏览态释放会话。
     let onBackToIntro: () -> Void
     var onChooseDirectory: () -> Void = {}
@@ -25,10 +22,6 @@ struct SpaceHeaderBar: View {
 
     private var showsBack: Bool {
         Self.showsBack(in: space.phase)
-    }
-
-    private var showsTopNav: Bool {
-        Self.showsTopNav(in: space.phase)
     }
 
     /// 二级子页标题：扫描目录写「扫描XX」，直达视角写「查找XX」，浏览结果态写「空间」。
@@ -99,14 +92,7 @@ struct SpaceHeaderBar: View {
         }
         .pageHeaderChrome(isFullScreen: isFullScreen)
         .overlay(alignment: .center) {
-            if showsTopNav {
-                TopNavPill(
-                    selection: .space,
-                    isScanning: isScanning,
-                    isSpaceScanning: isSpaceScanning,
-                    onSelect: onNavigate
-                )
-            } else if space.phase == .browsing {
+            if space.phase == .browsing {
                 browsingModePill
             }
         }

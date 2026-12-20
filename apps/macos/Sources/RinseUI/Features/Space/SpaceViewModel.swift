@@ -68,6 +68,8 @@ package final class SpaceViewModel {
     package var isShowingSnapshotsSheet = false
     /// 本次扫描的起始时刻；水线丝绸动效据此稳定驱动相位，避免进度刷新重置。
     package private(set) var scanStartedAt: Date?
+    /// 空间首页 6 个常用目录的顶层项数缓存；避免每次切回空间页重复扫描并闪动。
+    package var quickDirectoryItemCounts: [String: Int] = [:]
 
     /// 扫描状态变化回调；AppModel 用它点亮顶栏呼吸点。
     @ObservationIgnored package var onScanningChanged: ((Bool) -> Void)?
