@@ -47,18 +47,7 @@ struct ApplyProblemTable: View {
                 if !inside { hoveredRowID = nil }
             }
         }
-        .background(Theme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false), lineWidth: Theme.hairlineWidth)
-        )
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome()
     }
 
     /// 表头把「这批是什么、有几条」与右栏说明放在同一行，不再额外占页脚。

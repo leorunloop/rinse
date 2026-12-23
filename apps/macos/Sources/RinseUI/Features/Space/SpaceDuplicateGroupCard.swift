@@ -30,18 +30,7 @@ struct SpaceDuplicateGroupCard: View {
             }
             .padding(.vertical, Theme.spacing6)
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false))
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
+        .cardChrome()
     }
 
     private var header: some View {
@@ -57,12 +46,12 @@ struct SpaceDuplicateGroupCard: View {
             Text("单文件")
                 .font(Theme.fontMicro)
                 .foregroundStyle(Theme.textTertiary(for: contrast))
-            Text("共 \(group.entries.count) 份")
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.horizontal, Theme.spacing8)
-                .padding(.vertical, Theme.spacing2)
-                .background(Theme.surfaceSubtle, in: Capsule())
+            StatusBadge(
+                title: "共 \(group.entries.count) 份",
+                foreground: Theme.textSecondary,
+                background: Theme.surfaceSubtle,
+                horizontalPadding: Theme.spacing8
+            )
             Spacer()
             Text("可释放 \(DisplayFormat.byteCount(group.reclaimableBytes))")
                 .font(Theme.fontCaption)
@@ -72,6 +61,7 @@ struct SpaceDuplicateGroupCard: View {
         .padding(.horizontal, Theme.spacing16)
         .frame(height: Theme.spacing32 + Theme.spacing16)
     }
+
 }
 
 /// 重复组内的一行文件：统一圆形勾选框、SF Pro 等宽数字与父级托管悬停态。
@@ -127,34 +117,27 @@ private struct SpaceDuplicateFileRow: View {
     }
 
     private var rowBackground: some View {
-        RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-            .fill(
-                isSelected
-                    ? Theme.railSelectedFill
-                    : (isHovered ? Theme.surfaceSubtle : Color.clear)
+        Color.clear
+            .listRowBackground(
+                isSelected: isSelected,
+                isHovered: isHovered,
+                cornerRadius: Theme.radiusSurface
             )
             .padding(.horizontal, Theme.spacing6)
             .padding(.vertical, Theme.spacing2)
     }
 
     private var stageButton: some View {
-        Button {
+        SelectionCircleButton(
+            isSelected: isStaged,
+            isEnabled: canStage,
+            font: Theme.fontBody,
+            frameSize: Theme.spacing20,
+            accessibilityLabel: isStaged ? "取消选择 \(entry.name)" : "选择 \(entry.name)",
+            helpText: stageHelp
+        ) {
             space.toggleStage(entry)
-        } label: {
-            Image(systemName: isStaged ? "checkmark.circle.fill" : "circle")
-                .font(Theme.fontBody)
-                .foregroundStyle(
-                    canStage
-                        ? (isStaged ? Theme.accent : Theme.textTertiary(for: contrast))
-                        : Theme.textTertiary(for: contrast)
-                )
-                .opacity(canStage ? 1 : Theme.disabledOpacity)
-                .frame(width: Theme.spacing20, height: Theme.spacing20)
         }
-        .buttonStyle(.plain)
-        .disabled(!canStage)
-        .help(stageHelp)
-        .accessibilityLabel(isStaged ? "取消选择 \(entry.name)" : "选择 \(entry.name)")
     }
 
     private var rowContent: some View {
@@ -165,10 +148,12 @@ private struct SpaceDuplicateFileRow: View {
                 .frame(width: Theme.spaceRowIconSize, height: Theme.spaceRowIconSize)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Theme.spacing2) {
-                Text(entry.name)
-                    .font(Theme.fontBodyMedium)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
+                HStack(spacing: Theme.spacing6) {
+                    Text(entry.name)
+                        .font(Theme.fontBodyMedium)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                }
                 Text(parentPath)
                     .font(Theme.fontMicro)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
@@ -213,6 +198,6 @@ private struct SpaceDuplicateFileRow: View {
         if isLocked {
             return "每组至少保留 1 份"
         }
-        return isStaged ? "已暂存，移入废纸篓后可撤销" : "暂存，移入废纸篓后可撤销"
+        return isStaged ? "已加入待清理，移入废纸篓后可撤销" : "加入待清理，移入废纸篓后可撤销"
     }
 }

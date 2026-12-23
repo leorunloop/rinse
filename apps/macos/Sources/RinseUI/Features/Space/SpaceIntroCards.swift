@@ -26,30 +26,17 @@ struct SpaceIntroDirectoryCard: View {
     let onHoverChanged: (String, Bool) -> Void
     let onSelect: (SpaceQuickDirectory) -> Void
 
-    @Environment(\.colorSchemeContrast) private var contrast
-
     var body: some View {
-        OverviewBentoCard(padding: Theme.spacing8) {
-            VStack(alignment: .leading, spacing: Theme.spacing12) {
-                Text(group.title)
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .padding(.horizontal, Theme.spacing8)
-                    .padding(.top, Theme.spacing8)
-                VStack(spacing: Theme.spacing4) {
-                    ForEach(group.directories) { directory in
-                        SpaceIntroDirectoryRow(
-                            directory: directory,
-                            itemCount: itemCounts[directory.path],
-                            isHovered: hoveredDirectoryID == directory.id,
-                            onHoverChanged: { onHoverChanged(directory.id, $0) },
-                            action: { onSelect(directory) }
-                        )
-                    }
-                }
+        GroupedListCard(title: group.title) {
+            ForEach(group.directories) { directory in
+                SpaceIntroDirectoryRow(
+                    directory: directory,
+                    itemCount: itemCounts[directory.path],
+                    isHovered: hoveredDirectoryID == directory.id,
+                    onHoverChanged: { onHoverChanged(directory.id, $0) },
+                    action: { onSelect(directory) }
+                )
             }
-            .padding(.bottom, Theme.spacing4)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -66,15 +53,12 @@ private struct SpaceIntroDirectoryRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Theme.spacing12) {
-                RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                    .fill(Theme.accentSubtle)
-                    .frame(width: Theme.spaceQuickIconSize, height: Theme.spaceQuickIconSize)
-                    .overlay {
-                        Image(systemName: directory.symbol)
-                            .font(Theme.fontCardIcon)
-                            .foregroundStyle(Theme.accent)
-                    }
-                    .accessibilityHidden(true)
+                IconBadge(
+                    systemName: directory.symbol,
+                    font: Theme.fontCardIcon,
+                    size: Theme.spaceQuickIconSize,
+                    shape: .roundedRect()
+                )
                 VStack(alignment: .leading, spacing: Theme.spacing2) {
                     Text(directory.title)
                         .font(Theme.fontCardTitle)
@@ -95,7 +79,7 @@ private struct SpaceIntroDirectoryRow: View {
             .padding(.horizontal, Theme.spacing8)
             .padding(.vertical, Theme.spacing8)
             .contentShape(Rectangle())
-            .background(rowBackground)
+            .listRowBackground(isHovered: isHovered)
         }
         .buttonStyle(.plain)
         .onReliableHover(perform: onHoverChanged)
@@ -108,11 +92,6 @@ private struct SpaceIntroDirectoryRow: View {
         guard itemCount > 0 else { return "空" }
         return "\(DisplayFormat.groupedCount(UInt64(itemCount))) 项"
     }
-
-    private var rowBackground: some View {
-        RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-            .fill(isHovered ? Theme.surfaceSubtle : Color.clear)
-    }
 }
 
 /// 下段浮卡：一张视角分组，无行间分割线，采用纯留白与内缩圆角悬停底块。
@@ -123,29 +102,16 @@ struct SpaceIntroPerspectiveCard: View {
     let onHoverChanged: (String, Bool) -> Void
     let onSelect: (SpacePerspectiveItem) -> Void
 
-    @Environment(\.colorSchemeContrast) private var contrast
-
     var body: some View {
-        OverviewBentoCard(padding: Theme.spacing8) {
-            VStack(alignment: .leading, spacing: Theme.spacing12) {
-                Text(title)
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .padding(.horizontal, Theme.spacing8)
-                    .padding(.top, Theme.spacing8)
-                VStack(spacing: Theme.spacing6) {
-                    ForEach(items) { item in
-                        SpaceIntroPerspectiveRow(
-                            item: item,
-                            isHovered: hoveredItemID == item.id,
-                            onHoverChanged: { onHoverChanged(item.id, $0) },
-                            action: { onSelect(item) }
-                        )
-                    }
-                }
+        GroupedListCard(title: title, rowSpacing: Theme.spacing6) {
+            ForEach(items) { item in
+                SpaceIntroPerspectiveRow(
+                    item: item,
+                    isHovered: hoveredItemID == item.id,
+                    onHoverChanged: { onHoverChanged(item.id, $0) },
+                    action: { onSelect(item) }
+                )
             }
-            .padding(.bottom, Theme.spacing4)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -182,16 +148,11 @@ private struct SpaceIntroPerspectiveRow: View {
             .padding(.horizontal, Theme.spacing8)
             .padding(.vertical, Theme.spacing8)
             .contentShape(Rectangle())
-            .background(rowBackground)
+            .listRowBackground(isHovered: isHovered)
         }
         .buttonStyle(.plain)
         .onReliableHover(perform: onHoverChanged)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.title)：\(item.detail)")
-    }
-
-    private var rowBackground: some View {
-        RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-            .fill(isHovered ? Theme.surfaceSubtle : Color.clear)
     }
 }

@@ -18,7 +18,7 @@ struct SpaceStagingBar: View {
 
             VStack(alignment: .leading, spacing: Theme.spacing2) {
                 Text(
-                    "已暂存 \(DisplayFormat.groupedCount(UInt64(space.effectiveStagedEntries.count))) 项"
+                    "已选 \(DisplayFormat.groupedCount(UInt64(space.effectiveStagedEntries.count))) 项"
                         + " · 预计释放 \(DisplayFormat.byteCount(space.stagedAllocBytes))"
                 )
                 .font(Theme.fontBodyMedium)
@@ -46,7 +46,7 @@ struct SpaceStagingBar: View {
                         .controlSize(.small)
                         .tint(Theme.onAccent)
                 } else {
-                    Text("审阅并移入废纸篓")
+                    Text("查看清单并删除")
                 }
             }
             .buttonStyle(PrimaryButtonStyle())
@@ -54,18 +54,7 @@ struct SpaceStagingBar: View {
         }
         .padding(.horizontal, Theme.spacing16)
         .padding(.vertical, Theme.spacing12)
-        .background(Theme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: isHovered))
-        }
-        .shadow(
-            color: isHovered ? Theme.cardShadowHover : Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome(isHovered: isHovered)
         .onReliableHover { isHovered = $0 }
         .animation(reduceMotion ? nil : Theme.gentleSpring, value: isHovered)
         .transition(

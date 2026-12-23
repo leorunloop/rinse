@@ -58,17 +58,23 @@ struct RinseApp: App {
             // 单窗口工具，不需要「新建」。
             CommandGroup(replacing: .newItem) {}
             CommandMenu("操作") {
+                let isRouteSwitchLocked = model.uninstall.isBusy || model.memoryDrain.isBusy
+
                 Button("概览") { model.openOverview() }
                     .keyboardShortcut("1", modifiers: [.command])
+                    .disabled(isRouteSwitchLocked)
 
                 Button("清理") { model.openScanResults() }
                     .keyboardShortcut("2", modifiers: [.command])
+                    .disabled(isRouteSwitchLocked)
 
                 Button("卸载") { model.openUninstall() }
                     .keyboardShortcut("3", modifiers: [.command])
+                    .disabled(isRouteSwitchLocked)
 
                 Button("空间") { model.openSpace() }
                     .keyboardShortcut("4", modifiers: [.command])
+                    .disabled(isRouteSwitchLocked)
 
                 Divider()
 

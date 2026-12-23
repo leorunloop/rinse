@@ -7,33 +7,13 @@ package struct RootView: View {
     package static let defaultWindowSize = CGSize(width: 960, height: 644)
     private static let minimumSize = CGSize(width: 880, height: 600)
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openSettings) private var openSettings
     private let model: AppModel
     @State private var isFullScreen = false
     @State private var isShowingCleanResult = false
 
     package init(model: AppModel) {
         self.model = model
-    }
-
-    private var isShowingUninstallResult: Bool {
-        switch model.uninstall.executePhase {
-        case .idle: false
-        case .executing, .rollingBack, .completed, .rolledBack, .failed: true
-        }
-    }
-
-    private var showsTopNavPill: Bool {
-        switch model.route {
-        case .overview:
-            !model.isShowingMemoryDrain
-        case .scan:
-            !isShowingCleanResult
-        case .uninstall:
-            !isShowingUninstallResult
-        case .space:
-            SpaceHeaderBar.showsTopNav(in: model.space.phase)
-        }
     }
 
     package var body: some View {
@@ -61,18 +41,16 @@ package struct RootView: View {
             }
         }
         .overlay(alignment: .top) {
-            if showsTopNavPill {
-                TopNavPill(
-                    selection: model.route,
-                    isScanning: model.scanPhase == .scanning,
-                    isSpaceScanning: model.isSpaceScanning,
-                    onSelect: navigate
-                )
-                .frame(height: Theme.chromeBarHeight)
-                .transition(reduceMotion ? .identity : .opacity)
-            }
+            TopNavPill(
+                selection: model.route,
+                isScanning: model.scanPhase == .scanning,
+                isSpaceScanning: model.isSpaceScanning,
+                isVisible: showsTopNavPill,
+                onSelect: navigate
+            )
+            .frame(height: Theme.chromeBarHeight)
+            .allowsHitTesting(showsTopNavPill)
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: showsTopNavPill)
         .ignoresSafeArea(.container, edges: .top)
         .toolbar {
             toolbarAnchor
@@ -117,6 +95,26 @@ package struct RootView: View {
             if oldPhase == .scanning, newPhase == .done {
                 CompletionChime.playIfEnabled()
             }
+        }
+    }
+
+    private var isShowingUninstallResult: Bool {
+        switch model.uninstall.executePhase {
+        case .executing, .rollingBack, .completed, .rolledBack, .failed: true
+        case .idle: false
+        }
+    }
+
+    private var showsTopNavPill: Bool {
+        switch model.route {
+        case .overview:
+            !model.isShowingMemoryDrain
+        case .scan:
+            !isShowingCleanResult
+        case .uninstall:
+            !isShowingUninstallResult
+        case .space:
+            SpaceHeaderBar.showsTopNav(in: model.space.phase)
         }
     }
 

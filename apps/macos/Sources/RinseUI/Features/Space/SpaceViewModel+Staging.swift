@@ -108,7 +108,7 @@ extension SpaceViewModel {
             let group = duplicateGroup(containing: entry),
             isLockedAsLastDuplicateCopy(entry, in: group)
         {
-            errorMessage = "每组重复文件至少保留 1 份，最后一份副本不能加入暂存"
+            errorMessage = "每组重复文件至少保留 1 份，最后一份副本不能加入待清理"
             return
         }
         if stagedEntries.removeValue(forKey: entry.id) == nil {

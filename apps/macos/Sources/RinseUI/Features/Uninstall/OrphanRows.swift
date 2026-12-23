@@ -39,7 +39,7 @@ struct OrphanGroupRow: View {
             }
             .padding(.horizontal, Theme.spacing12)
             .padding(.vertical, Theme.spacing8)
-            .background(rowBackground)
+            .listRowBackground(isSelected: selected, isHovered: isHovered, cornerRadius: Theme.spacing8)
             .contentShape(RoundedRectangle(cornerRadius: Theme.spacing8, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -59,11 +59,6 @@ struct OrphanGroupRow: View {
             parts.append(ageText)
         }
         return parts.joined(separator: " · ")
-    }
-
-    private var rowBackground: some View {
-        RoundedRectangle(cornerRadius: Theme.spacing8, style: .continuous)
-            .fill(selected ? Theme.railSelectedFill : (isHovered ? Theme.surfaceSubtle : Color.clear))
     }
 
     private var ageText: String? {
@@ -86,13 +81,11 @@ struct OrphanResidueRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Theme.spacing8) {
-            Button(action: onToggle) {
-                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                    .font(Theme.fontCardIcon)
-                    .foregroundStyle(checked ? Theme.accent : Theme.textTertiary(for: contrast))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(checked ? "取消勾选" : "勾选")
+            SelectionCircleButton(
+                isSelected: checked,
+                accessibilityLabel: checked ? "取消勾选" : "勾选",
+                action: onToggle
+            )
 
             Image(systemName: iconName)
                 .font(Theme.fontTitle)
@@ -106,12 +99,12 @@ struct OrphanResidueRow: View {
                         .font(Theme.fontBodyMedium)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
-                    Text(item.category.uninstallLabel)
-                        .font(Theme.fontMicro)
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, Theme.spacing4)
-                        .padding(.vertical, Theme.spacing2)
-                        .background(Theme.surfaceSubtle, in: Capsule())
+                    StatusBadge(
+                        title: item.category.uninstallLabel,
+                        foreground: Theme.textSecondary,
+                        background: Theme.surfaceSubtle,
+                        horizontalPadding: Theme.spacing4
+                    )
                     if item.requiresAdmin {
                         Image(systemName: "lock.fill")
                             .font(Theme.fontInlineIcon)
@@ -131,7 +124,7 @@ struct OrphanResidueRow: View {
                 .foregroundStyle(Theme.textSecondary)
                 .monospacedDigit()
             Button {
-                NSWorkspace.shared.selectFile(item.path, inFileViewerRootedAtPath: "")
+                FinderActions.reveal(path: item.path)
             } label: {
                 Image(systemName: "folder")
                     .font(Theme.fontInlineIcon)
@@ -146,10 +139,7 @@ struct OrphanResidueRow: View {
         }
         .padding(.horizontal, Theme.spacing8)
         .padding(.vertical, Theme.spacing8)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                .fill(isHovered ? Theme.surfaceSubtle : Color.clear)
-        )
+        .listRowBackground(isHovered: isHovered)
         .padding(.horizontal, Theme.spacing8)
         .contentShape(Rectangle())
         .onReliableHover(perform: onHoverChanged)

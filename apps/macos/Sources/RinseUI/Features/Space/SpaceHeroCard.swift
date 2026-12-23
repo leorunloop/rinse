@@ -61,27 +61,31 @@ struct SpaceHeroCard: View {
     @ViewBuilder
     private func restrictedBadge(count: UInt64) -> some View {
         let formatted = DisplayFormat.groupedCount(count)
-        let label = HStack(spacing: Theme.spacing4) {
+        let content = HStack(spacing: Theme.spacing4) {
             Image(systemName: "lock")
-                .font(Theme.fontMicro)
             Text("\(formatted) 受限")
-                .font(Theme.fontMicro)
                 .monospacedDigit()
         }
-        .foregroundStyle(Theme.caution)
-        .padding(.horizontal, Theme.spacing8)
-        .padding(.vertical, Theme.spacing6)
-        .background(Theme.caution.opacity(Theme.tintFillOpacity), in: Capsule())
 
         if !isFullDiskAccess {
             Button(action: onOpenFDAGuide) {
-                label
+                content
             }
-            .buttonStyle(.plain)
+            .buttonStyle(
+                TintedPillButtonStyle(
+                    tint: Theme.caution,
+                    background: Theme.caution.opacity(Theme.tintFillOpacity)
+                )
+            )
             .help("有 \(formatted) 个目录受权限限制，未计入扫描体积；点击前往系统设置授权")
             .accessibilityLabel("\(formatted) 个目录受权限限制，前往系统设置")
         } else {
-            label
+            content
+                .font(Theme.fontMicro)
+                .foregroundStyle(Theme.caution)
+                .padding(.horizontal, Theme.spacing8)
+                .padding(.vertical, Theme.spacing4)
+                .background(Theme.caution.opacity(Theme.tintFillOpacity), in: Capsule())
                 .help("有 \(formatted) 个目录受系统保护，未计入扫描体积")
         }
     }

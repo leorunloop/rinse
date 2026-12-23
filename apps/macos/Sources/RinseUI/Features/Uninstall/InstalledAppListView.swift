@@ -11,8 +11,7 @@ struct InstalledAppListView: View {
     private static let railWidth: CGFloat = 276
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             toolbar
             Hairline(color: Theme.borderSubtle)
             appList
@@ -20,72 +19,26 @@ struct InstalledAppListView: View {
         }
         .frame(width: Self.railWidth)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Theme.surface)
-        .clipShape(shape)
-        .overlay {
-            shape.strokeBorder(
-                Theme.cardBorder(for: contrast, isHovered: false),
-                lineWidth: Theme.hairlineWidth
-            )
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome()
     }
 
     private var toolbar: some View {
         HStack(spacing: Theme.spacing8) {
-            HStack(spacing: Theme.spacing6) {
-                Image(systemName: "magnifyingglass")
-                    .font(Theme.fontInlineIcon)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                TextField(
-                    "搜索应用",
-                    text: Binding(
-                        get: { model.searchText },
-                        set: { model.searchText = $0 }
-                    )
+            SearchField(
+                placeholder: "搜索应用",
+                text: Binding(
+                    get: { model.searchText },
+                    set: { model.searchText = $0 }
                 )
-                .textFieldStyle(.plain)
-                .font(Theme.fontBody)
-                .foregroundStyle(Theme.textPrimary)
-            }
-            .padding(.horizontal, Theme.spacing8)
-            .padding(.vertical, Theme.spacing6)
-            .background(
-                Theme.surfaceSubtle,
-                in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                    .strokeBorder(Theme.borderSubtle, lineWidth: Theme.hairlineWidth)
-            }
 
-            Menu {
-                ForEach(UninstallSortOrder.allCases) { order in
-                    Button {
-                        model.sortOrder = order
-                    } label: {
-                        if model.sortOrder == order {
-                            Label(order.label, systemImage: "checkmark")
-                        } else {
-                            Text(order.label)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: Theme.spacing4) {
-                    Image(systemName: "arrow.up.arrow.down")
-                    Text(model.sortOrder.label)
-                }
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textSecondary)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            SortOrderMenu(
+                selection: Binding(
+                    get: { model.sortOrder },
+                    set: { model.sortOrder = $0 }
+                ),
+                label: \.label
+            )
         }
         .padding(.horizontal, Theme.spacing12)
         .padding(.vertical, Theme.spacing12)
@@ -162,22 +115,10 @@ struct InstalledAppListView: View {
     }
 
     private var railFooter: some View {
-        VStack(spacing: 0) {
-            Hairline(color: Theme.borderSubtle)
-            HStack(spacing: Theme.spacing8) {
-                Text("已安装第三方应用")
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .lineLimit(1)
-                Spacer(minLength: Theme.spacing4)
-                Text("共 \(model.installedApps.count) 项")
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .monospacedDigit()
-            }
-            .padding(.horizontal, Theme.spacing20)
-            .padding(.vertical, Theme.spacing12)
-        }
+        RailFooter(
+            title: "已安装第三方应用",
+            countText: "共 \(model.installedApps.count) 项"
+        )
     }
 }
 
@@ -197,7 +138,7 @@ private struct InstalledAppRow: View {
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: Theme.spacing8) {
-                Image(nsImage: AppIconCache.shared.icon(for: app.path))
+                Image(nsImage: FileIconCache.icon(for: app.path))
                     .resizable()
                     .scaledToFit()
                     .frame(width: Self.iconSize, height: Self.iconSize)
@@ -214,12 +155,12 @@ private struct InstalledAppRow: View {
                                 .foregroundStyle(Theme.textTertiary(for: contrast))
                         }
                         if let badge = app.source.uninstallBadge {
-                            Text(badge)
-                                .font(Theme.fontMicro)
-                                .foregroundStyle(Theme.accent)
-                                .padding(.horizontal, Theme.spacing4)
-                                .padding(.vertical, Theme.spacing2)
-                                .background(Theme.accentSubtle, in: Capsule())
+                            StatusBadge(
+                                title: badge,
+                                foreground: Theme.accent,
+                                background: Theme.accentSubtle,
+                                horizontalPadding: Theme.spacing4
+                            )
                         }
                     }
                 }
@@ -231,36 +172,12 @@ private struct InstalledAppRow: View {
             }
             .padding(.horizontal, Theme.spacing12)
             .padding(.vertical, Theme.spacing8)
-            .background(rowBackground)
+            .listRowBackground(isSelected: selected, isHovered: isHovered && isEnabled)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
         .onReliableHover { hovering in onHoverChanged(hovering) }
         .accessibilityLabel("\(app.name)，\(UninstallFormat.byteCount(app.bundleBytes))")
-    }
-
-    private var rowBackground: some View {
-        RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-            .fill(
-                selected
-                    ? Theme.railSelectedFill
-                    : (isHovered && isEnabled ? Theme.surfaceSubtle : Color.clear)
-            )
-    }
-}
-
-/// 应用图标缓存：避免滚动时反复调用 `NSWorkspace`。
-@MainActor
-private final class AppIconCache {
-    static let shared = AppIconCache()
-    private let cache = NSCache<NSString, NSImage>()
-
-    func icon(for path: String) -> NSImage {
-        let key = path as NSString
-        if let image = cache.object(forKey: key) { return image }
-        let image = NSWorkspace.shared.icon(forFile: path)
-        cache.setObject(image, forKey: key)
-        return image
     }
 }

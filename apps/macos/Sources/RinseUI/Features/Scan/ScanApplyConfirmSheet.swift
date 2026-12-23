@@ -63,48 +63,42 @@ struct ScanApplyConfirmSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.spacing16) {
-            headline
-
+        ConfirmSheetScaffold(
+            title: title,
+            subtitle:
+                "范围：\(scopeName) · 共 \(DisplayFormat.groupedCount(UInt64(items.count))) 项 · "
+                + DisplayFormat.byteCount(totalBytes),
+            honestyNote:
+                "文件将移入系统废纸篓，不会永久删除；清理完成后可一键撤销，或前往废纸篓清空以释放磁盘空间。"
+                + "正被应用写入的目录会自动跳过，退出相关应用后重新清理即可。",
+            confirmLabel: "移入废纸篓",
+            sheetWidth: Self.sheetWidth,
+            sheetMaxHeight: Self.sheetMaxHeight,
+            accessibilityLabel: "确认清理",
+            onCancel: { dismiss() },
+            onConfirm: {
+                dismiss()
+                onConfirm()
+            }
+        ) {
             if !cautionItems.isEmpty {
-                cautionNotice
+                NoticeBox(
+                    tone: .caution,
+                    icon: "exclamationmark.triangle.fill",
+                    title: "含 \(DisplayFormat.groupedCount(UInt64(cautionItems.count))) 项谨慎内容",
+                    detail: "这类内容移出后需要手动重新安装或重建（例如浏览器测试运行时、包管理器离线仓库），不会自动恢复。",
+                    showsBorder: false
+                )
             }
 
             breakdown
-
-            honestyNote
-
-            actions
-        }
-        .padding(Theme.spacing24)
-        .frame(width: Self.sheetWidth)
-        .frame(maxHeight: Self.sheetMaxHeight)
-        .background(Theme.surface)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("确认清理")
-    }
-
-    private var headline: some View {
-        VStack(alignment: .leading, spacing: Theme.spacing6) {
-            Text(title)
-                .font(Theme.fontCardTitle)
-                .foregroundStyle(Theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(
-                "范围：\(scopeName) · 共 \(DisplayFormat.groupedCount(UInt64(items.count))) 项 · "
-                    + DisplayFormat.byteCount(totalBytes)
-            )
-            .font(Theme.fontCaption)
-            .foregroundStyle(Theme.textTertiary(for: contrast))
-            .monospacedDigit()
         }
     }
 
     /// 按类别分组的明细：每组都说清「是什么 + 删了会怎样」。
     private var breakdown: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.spacing12) {
+            LazyVStack(alignment: .leading, spacing: Theme.spacing12) {
                 ForEach(groups) { group in
                     groupRow(group)
                 }
@@ -151,59 +145,6 @@ struct ScanApplyConfirmSheet: View {
         .padding(Theme.spacing8)
         .background(Theme.surfaceSubtle)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
-    }
-
-    /// 谨慎项单独一块：这些移出后要手动装回来，不能混在总结里一笔带过。
-    private var cautionNotice: some View {
-        HStack(alignment: .top, spacing: Theme.spacing8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(Theme.fontInlineIcon)
-                .foregroundStyle(Theme.caution)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: Theme.spacing4) {
-                Text("含 \(DisplayFormat.groupedCount(UInt64(cautionItems.count))) 项谨慎内容")
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textPrimary)
-
-                Text("这类内容移出后需要手动重新安装或重建（例如浏览器测试运行时、包管理器离线仓库），不会自动恢复。")
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(Theme.spacing12)
-        .background(Theme.caution.opacity(Theme.tintFillOpacity))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
-    }
-
-    private var honestyNote: some View {
-        Text(
-            "文件将移入系统废纸篓，不会永久删除；清理完成后可一键撤销，或前往废纸篓清空以释放磁盘空间。"
-                + "正被应用写入的目录会自动跳过，退出相关应用后重新清理即可。"
-        )
-        .font(Theme.fontMicro)
-        .foregroundStyle(Theme.textTertiary(for: contrast))
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var actions: some View {
-        HStack(spacing: Theme.spacing12) {
-            Spacer(minLength: 0)
-
-            Button("取消") {
-                dismiss()
-            }
-            .buttonStyle(SecondaryButtonStyle())
-            .keyboardShortcut(.cancelAction)
-
-            Button("移入废纸篓") {
-                dismiss()
-                onConfirm()
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .keyboardShortcut(.defaultAction)
-        }
     }
 
     /// 把契约里的域 id 还原成界面分类；认不出的归入「其他项目」。

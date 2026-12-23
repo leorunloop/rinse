@@ -191,5 +191,167 @@ struct IconButtonStyle: ButtonStyle {
                 value: configuration.isPressed
             )
             .onReliableHover { hovering in isHovered = hovering }
+            .onDisappear { isHovered = false }
+    }
+}
+
+/// 顶栏左上角一体化返回按钮：`<` 与页面标题合为一个连续无背景热区。
+/// 常态、悬停、按压全状态零背景色；悬停仅做静态强调色切换（零位移、零闪烁），按压降低透明度。
+struct ChromeBackButton: View {
+    let title: String
+    let action: () -> Void
+
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: Theme.spacing4) {
+                Image(systemName: "chevron.left")
+                    .font(Theme.fontBackChevron)
+                    .foregroundStyle(isHovered && isEnabled ? Theme.accent : Theme.textSecondary)
+
+                Text(title)
+                    .font(Theme.fontAction)
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .frame(minHeight: Theme.spacing28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressedOpacityButtonStyle())
+        .keyboardShortcut(.cancelAction)
+        .opacity(isEnabled ? 1 : Theme.disabledOpacity)
+        .transaction { transaction in
+            transaction.animation = nil
+        }
+        .onReliableHover { hovering in
+            if isHovered != hovering {
+                isHovered = hovering
+            }
+        }
+        .onDisappear { isHovered = false }
+    }
+}
+
+/// 统一轻量按压样式：按压时降低不透明度，可选轻缩放物理回弹；供所有自定义外观的按钮复用。
+struct PressedOpacityButtonStyle: ButtonStyle {
+    var scalesOnPress = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(
+                scalesOnPress && configuration.isPressed && !reduceMotion
+                    ? Theme.buttonPressedScale
+                    : 1
+            )
+            .opacity(configuration.isPressed ? Theme.pressedOpacity : 1)
+            .animation(
+                scalesOnPress && !reduceMotion
+                    ? .easeOut(duration: Theme.transitionDuration)
+                    : nil,
+                value: configuration.isPressed
+            )
+    }
+}
+
+/// 强调色轻量文字链接按钮：常态纯强调色文字，悬停浮出浅青圆角底，按压降透明。
+struct AccentLinkButtonStyle: ButtonStyle {
+    var font: Font = Theme.fontMicro
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(font)
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, Theme.spacing6)
+            .padding(.vertical, Theme.spacing2)
+            .background(
+                isHovered && isEnabled ? Theme.accentSubtle : Color.clear,
+                in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+            )
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
+            .onReliableHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+    }
+}
+
+/// 浅底强调胶囊按钮：常态浅青胶囊，悬停或高对比度时浮出强调细边，按压降透明。
+struct TintedPillButtonStyle: ButtonStyle {
+    var tint: Color = Theme.accent
+    var background: Color = Theme.accentSubtle
+    var font: Font = Theme.fontMicro
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(font)
+            .foregroundStyle(tint)
+            .padding(.horizontal, Theme.spacing8)
+            .padding(.vertical, Theme.spacing4)
+            .background(background, in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        tint.opacity(
+                            (isHovered && isEnabled) || contrast == .increased
+                                ? Theme.tintBorderOpacity
+                                : 0
+                        ),
+                        lineWidth: Theme.hairlineWidth
+                    )
+            }
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
+            .onReliableHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+    }
+}
+
+/// 顶栏右上角无边框轻量文字按钮：常态透明，悬停出现极浅暖灰底。
+struct ChromeGhostToolbarButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.fontCaption)
+            .foregroundStyle(isHovered && isEnabled ? Theme.textPrimary : Theme.textSecondary)
+            .padding(.horizontal, Theme.spacing8)
+            .frame(minHeight: Theme.spacing28)
+            .background(
+                isHovered && isEnabled ? Theme.segmentedTrack : Color.clear,
+                in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+            )
+            .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
+            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+            .onReliableHover { isHovered = $0 }
+            .onDisappear { isHovered = false }
+    }
+}
+
+/// 顶栏右上角无边框轻量图标按钮：常态透明，悬停出现圆形浅暖灰底。
+struct ChromeGhostIconButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isHovered && isEnabled ? Theme.textPrimary : Theme.textSecondary)
+            .frame(width: Theme.spacing28, height: Theme.spacing28)
+            .background(isHovered && isEnabled ? Theme.segmentedTrack : Color.clear, in: Circle())
+            .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
+            .contentShape(Circle())
+            .onReliableHover { isHovered = $0 }
+            .onDisappear { isHovered = false }
     }
 }

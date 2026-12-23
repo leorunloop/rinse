@@ -21,7 +21,7 @@ package struct SystemAppUpdateWorkspaceOpener: AppUpdateWorkspaceOpening {
     }
 
     package func revealInFinder(_ url: URL) {
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        FinderActions.reveal(url: url)
     }
 }
 

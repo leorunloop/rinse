@@ -7,15 +7,14 @@ struct AppUpdateSheetHeader: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.spacing12) {
-            Image(systemName: symbolName)
-                .font(Theme.fontTitle)
-                .foregroundStyle(tint)
-                .padding(Theme.spacing12)
-                .background(
-                    badgeBackground,
-                    in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-                )
-                .accessibilityHidden(true)
+            IconBadge(
+                systemName: symbolName,
+                font: Theme.fontTitle,
+                foreground: tint,
+                background: badgeBackground,
+                size: Theme.spaceInspectorHeaderIconSize,
+                shape: .roundedRect(Theme.radiusSurface)
+            )
 
             VStack(alignment: .leading, spacing: Theme.spacing4) {
                 Text(title)

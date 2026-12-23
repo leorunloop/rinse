@@ -146,8 +146,6 @@ struct ScanDomainRail: View {
     static let width: CGFloat = 244
     private static let menuPadding: CGFloat = Theme.spacing8
     private static let rowSpacing = ScanStageMetrics.railRowSpacing
-    private static let footerPaddingH: CGFloat = Theme.spacing20
-    private static let footerPaddingV = ScanStageMetrics.railFooterPaddingV
 
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var hoveredKey: String?
@@ -178,8 +176,6 @@ struct ScanDomainRail: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-
         VStack(spacing: 0) {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: Self.rowSpacing) {
@@ -233,20 +229,7 @@ struct ScanDomainRail: View {
         }
         .frame(width: Self.width)
         .frame(maxHeight: .infinity)
-        .background(Theme.surface)
-        .clipShape(shape)
-        .overlay(
-            shape.strokeBorder(
-                Theme.cardBorder(for: contrast, isHovered: false),
-                lineWidth: Theme.hairlineWidth
-            )
-        )
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome()
     }
 
     private var allValueText: String {
@@ -257,25 +240,10 @@ struct ScanDomainRail: View {
     }
 
     private var railFooter: some View {
-        VStack(spacing: 0) {
-            Hairline(color: Theme.borderSubtle)
-
-            HStack(spacing: Theme.spacing8) {
-                Text(footerTitle)
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .lineLimit(1)
-
-                Spacer(minLength: Theme.spacing4)
-
-                Text("\(DisplayFormat.groupedCount(UInt64(footerCount))) 项")
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .monospacedDigit()
-            }
-            .padding(.horizontal, Self.footerPaddingH)
-            .padding(.vertical, Self.footerPaddingV)
-        }
+        RailFooter(
+            title: footerTitle,
+            countText: "\(DisplayFormat.groupedCount(UInt64(footerCount))) 项"
+        )
     }
 
     private func metricText(for summary: ScanDomainSummary) -> String {

@@ -20,20 +20,8 @@ struct SpaceResultsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.spacing12) {
-            if let report = space.lastApplyReport {
-                SpaceApplyResultBanner(
-                    report: report,
-                    rollback: space.lastRollbackReport,
-                    review: space.lastReview,
-                    isBusy: space.isApplying,
-                    onRollback: { Task { await space.rollbackLastApply() } },
-                    onOpenTrash: { SpaceTrash.open() },
-                    onDismiss: { space.dismissApplyResult() }
-                )
-            }
-
             if let error = space.errorMessage {
-                SpaceErrorBanner(message: error)
+                NoticeBox(tone: .caution, icon: "info.circle", detail: error, showsBorder: false)
             }
 
             if space.mode == .duplicates {
@@ -80,18 +68,7 @@ struct SpaceResultsView: View {
             listBody
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false))
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
+        .cardChrome()
     }
 
     private var cardHeader: some View {
@@ -142,21 +119,12 @@ struct SpaceResultsView: View {
                                     .foregroundStyle(Theme.textTertiary(for: contrast))
                                     .accessibilityHidden(true)
                             }
-                            Button(item.name) {
+                            SpaceBreadcrumbButton(
+                                title: item.name,
+                                isCurrent: index == space.breadcrumbs.count - 1
+                            ) {
                                 Task { await space.openDirectory(id: item.id) }
                             }
-                            .buttonStyle(.plain)
-                            .font(
-                                index == space.breadcrumbs.count - 1
-                                    ? Theme.fontCardTitle
-                                    : Theme.fontCaption
-                            )
-                            .foregroundStyle(
-                                index == space.breadcrumbs.count - 1
-                                    ? Theme.textPrimary
-                                    : Theme.textSecondary
-                            )
-                            .lineLimit(1)
                         }
                     }
                 }
@@ -207,26 +175,11 @@ struct SpaceResultsView: View {
     }
 
     private func restrictedBadge(_ skipped: UInt64) -> some View {
-        Button(action: onOpenFDAGuide) {
-            HStack(spacing: Theme.spacing4) {
-                Image(systemName: "lock.fill")
-                    .font(Theme.fontMicro)
-                Text("\(DisplayFormat.groupedCount(skipped)) 受限")
-                    .font(Theme.fontMicro)
-                    .monospacedDigit()
-            }
-            .foregroundStyle(Theme.caution)
-            .padding(.horizontal, Theme.spacing6)
-            .padding(.vertical, Theme.spacing2)
-            .background(Theme.caution.opacity(Theme.tintFillOpacity), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .help("有 \(skipped) 个目录因权限跳过，点此开启完全磁盘访问")
+        SpaceRestrictedBadgeButton(skipped: skipped, action: onOpenFDAGuide)
     }
 
     private var listBody: some View {
-        Group {
+        return Group {
             if space.entries.isEmpty {
                 emptyState
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -324,23 +277,53 @@ struct SpaceResultsView: View {
     }
 }
 
-private struct SpaceErrorBanner: View {
-    let message: String
+private struct SpaceBreadcrumbButton: View {
+    let title: String
+    let isCurrent: Bool
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: Theme.spacing8) {
-            Image(systemName: "info.circle")
-                .font(Theme.fontInlineIcon)
-                .foregroundStyle(Theme.caution)
-            Text(message)
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textSecondary)
-            Spacer()
+        Button(action: action) {
+            Text(title)
+                .font(isCurrent ? Theme.fontCardTitle : Theme.fontCaption)
+                .foregroundStyle(isCurrent || isHovered ? Theme.textPrimary : Theme.textSecondary)
+                .lineLimit(1)
+                .padding(.horizontal, isCurrent ? 0 : Theme.spacing4)
+                .padding(.vertical, Theme.spacing2)
+                .background(
+                    !isCurrent && isHovered ? Theme.segmentedTrack : Color.clear,
+                    in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+                )
+                .contentShape(Rectangle())
         }
-        .padding(Theme.spacing12)
-        .background(
-            Theme.caution.opacity(Theme.tintFillOpacity),
-            in: RoundedRectangle(cornerRadius: Theme.radiusChip)
+        .buttonStyle(PressedOpacityButtonStyle())
+        .onReliableHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+    }
+}
+
+private struct SpaceRestrictedBadgeButton: View {
+    let skipped: UInt64
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.spacing4) {
+                Image(systemName: "lock.fill")
+                Text("\(DisplayFormat.groupedCount(skipped)) 受限")
+                    .monospacedDigit()
+            }
+        }
+        .buttonStyle(
+            TintedPillButtonStyle(
+                tint: Theme.caution,
+                background: Theme.caution.opacity(Theme.tintFillOpacity)
+            )
         )
+        .fixedSize()
+        .help("有 \(skipped) 个目录因权限跳过，点此开启完全磁盘访问")
     }
 }

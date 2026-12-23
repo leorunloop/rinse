@@ -14,12 +14,19 @@ struct MemoryDrainRows: View {
     @State private var appSearchText = ""
     @State private var tabContentHeights: [Tab: CGFloat] = [:]
     @State private var headerHeight: CGFloat = 0
-    @Namespace private var tabNamespace
 
-    private enum Tab: Hashable {
+    private enum Tab: Hashable, CaseIterable {
         case subprocesses
         case apps
         case protected
+
+        var title: String {
+            switch self {
+            case .subprocesses: "后台进程"
+            case .apps: "应用占用"
+            case .protected: "系统进程"
+            }
+        }
     }
 
     private enum Metrics {
@@ -50,59 +57,27 @@ struct MemoryDrainRows: View {
     }
 
     private var tabBar: some View {
-        HStack(spacing: 0) {
-            tabButton(
-                .subprocesses,
-                title: "后台进程",
-                count: model.resettableSubprocesses.count
-            )
-            tabButton(.apps, title: "应用占用", count: model.appGroups.count)
-            tabButton(.protected, title: "系统进程", count: model.protectedGroups.count)
-        }
-        .padding(Theme.segmentedPadding)
-        .background(Theme.segmentedTrack, in: Capsule())
-    }
-
-    private func tabButton(_ tab: Tab, title: String, count: Int) -> some View {
-        let isSelected = selectedTab == tab
-        return Button {
+        SegmentedPillControl(
+            options: Tab.allCases,
+            selection: selectedTab,
+            title: \.title,
+            count: { tab in "\(tabCount(for: tab))" }
+        ) { tab in
             confirmingPID = nil
             confirmingGroupID = nil
-            withAnimation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration)) {
-                selectedTab = tab
-            }
-        } label: {
-            HStack(spacing: Theme.spacing4) {
-                Text(title)
-                    .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-                Text("\(count)")
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .monospacedDigit()
-            }
-            .font(Theme.fontCaption)
-            .padding(.horizontal, Theme.spacing12)
-            .padding(.vertical, Theme.spacing6)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(Theme.surface)
-                        .matchedGeometryEffect(id: "memoryDrainTab", in: tabNamespace)
-                        .shadow(
-                            color: Theme.cardShadow.opacity(Theme.segmentedShadowOpacity),
-                            radius: Theme.segmentedShadowRadius,
-                            x: 0,
-                            y: Theme.segmentedShadowY
-                        )
-                }
-            }
-            .contentShape(Capsule())
+            selectedTab = tab
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    private func tabCount(for tab: Tab) -> Int {
+        switch tab {
+        case .subprocesses: model.resettableSubprocesses.count
+        case .apps: model.appGroups.count
+        case .protected: model.protectedGroups.count
+        }
     }
 
     private func listCard(availableHeight: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
         let available = max(availableHeight, 0)
         let contentHeight = tabContentHeights[selectedTab] ?? 0
         let maxScrollHeight = max(available - headerHeight, 0)
@@ -133,21 +108,7 @@ struct MemoryDrainRows: View {
         }
         .frame(height: cardHeight)
         .animation(reduceMotion ? nil : Theme.gentleSpring, value: cardHeight)
-        .background(Theme.surface, in: shape)
-        .clipShape(shape)
-        .clipped()
-        .overlay {
-            shape.strokeBorder(
-                Theme.cardBorder(for: contrast, isHovered: false),
-                lineWidth: Theme.hairlineWidth
-            )
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -197,32 +158,13 @@ struct MemoryDrainRows: View {
     }
 
     private var appSearchField: some View {
-        HStack(spacing: Theme.spacing6) {
-            Image(systemName: "magnifyingglass")
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
-                .accessibilityHidden(true)
-
-            TextField("筛选应用", text: $appSearchText)
-                .textFieldStyle(.plain)
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textPrimary)
-
-            if !appSearchText.isEmpty {
-                Button {
-                    appSearchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(Theme.fontMicro)
-                        .foregroundStyle(Theme.textTertiary(for: contrast))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("清空应用筛选")
-            }
-        }
-        .padding(.horizontal, Theme.spacing8)
-        .frame(width: Metrics.searchWidth, height: Theme.spacing28)
-        .background(Theme.segmentedTrack, in: Capsule())
+        SearchField(
+            placeholder: "筛选应用",
+            text: $appSearchText,
+            style: .capsule,
+            clearLabel: "清空应用筛选"
+        )
+        .frame(width: Metrics.searchWidth)
     }
 
     private var trimmedAppSearch: String {
@@ -251,7 +193,7 @@ struct MemoryDrainRows: View {
     private func appRow(_ group: MemoryProcessGroup) -> some View {
         HStack(alignment: .center, spacing: Theme.spacing12) {
             MemoryDrainIcon(
-                icon: MemoryDrainIconCache.icon(for: group.bundlePath),
+                icon: FileIconCache.optionalIcon(for: group.bundlePath),
                 size: Metrics.iconSize
             )
 
@@ -262,12 +204,12 @@ struct MemoryDrainRows: View {
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                     if group.growth?.isLeakingSuspected == true {
-                        Text("持续上涨")
-                            .font(Theme.fontMicro)
-                            .foregroundStyle(Theme.caution)
-                            .padding(.horizontal, Theme.spacing4)
-                            .padding(.vertical, Theme.spacing2)
-                            .background(Theme.caution.opacity(Theme.tintFillOpacity), in: Capsule())
+                        StatusBadge(
+                            title: "持续上涨",
+                            foreground: Theme.caution,
+                            background: Theme.caution.opacity(Theme.tintFillOpacity),
+                            horizontalPadding: Theme.spacing4
+                        )
                     }
                 }
                 Text("\(group.processCount) 个进程")
@@ -287,7 +229,7 @@ struct MemoryDrainRows: View {
     private func protectedRow(_ group: MemoryProcessGroup) -> some View {
         HStack(alignment: .center, spacing: Theme.spacing12) {
             MemoryDrainIcon(
-                icon: MemoryDrainIconCache.icon(for: group.bundlePath),
+                icon: FileIconCache.optionalIcon(for: group.bundlePath),
                 size: Metrics.iconSize
             )
             VStack(alignment: .leading, spacing: Theme.spacing2) {
@@ -323,20 +265,6 @@ struct MemoryDrainRows: View {
             .foregroundStyle(Theme.textTertiary(for: contrast))
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.spacing32)
-    }
-}
-
-/// 应用图标：按路径缓存，空路径直接回退到 SF Symbol。
-@MainActor
-enum MemoryDrainIconCache {
-    private static var cache: [String: NSImage] = [:]
-
-    static func icon(for path: String?) -> NSImage? {
-        guard let path, !path.isEmpty else { return nil }
-        if let cached = cache[path] { return cached }
-        let image = NSWorkspace.shared.icon(forFile: path)
-        cache[path] = image
-        return image
     }
 }
 

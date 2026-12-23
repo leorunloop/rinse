@@ -55,29 +55,29 @@ struct ScanView: View {
     }
 
     @ViewBuilder private var stageBody: some View {
-        let transition: AnyTransition =
-            reduceMotion
-            ? .identity
-            : .opacity.combined(with: .offset(y: ScanStageMetrics.revealOffsetY))
-
+        let transition = Theme.pageRevealTransition(reduceMotion: reduceMotion)
         ZStack {
             switch model.scanPhase {
             case .scanning:
                 ScanProgressView(startedAt: model.scanStartedAt ?? Date())
+                    .background(Theme.background)
                     .transition(transition)
 
             case .done:
                 if let scan = model.lastScan {
                     resultsView(for: scan, isStale: false)
+                        .background(Theme.background)
                         .transition(transition)
                 } else {
                     idleFallbackView
+                        .background(Theme.background)
                         .transition(transition)
                 }
 
             case .failed(let message):
                 if isViewingPreviousResults, let scan = model.lastScan {
                     resultsView(for: scan, isStale: true)
+                        .background(Theme.background)
                         .transition(transition)
                 } else {
                     ScanFailedView(
@@ -88,20 +88,23 @@ struct ScanView: View {
                         onBack: { model.openOverview() },
                         onViewPrevious: { isViewingPreviousResults = true }
                     )
+                    .background(Theme.background)
                     .transition(transition)
                 }
 
             case .idle:
                 if let scan = model.lastScan {
                     resultsView(for: scan, isStale: false)
+                        .background(Theme.background)
                         .transition(transition)
                 } else {
                     idleFallbackView
+                        .background(Theme.background)
                         .transition(transition)
                 }
             }
         }
-        .animation(reduceMotion ? nil : Theme.gentleSpring, value: model.scanPhase)
+        .animation(Theme.pageRevealAnimation(reduceMotion: reduceMotion), value: model.scanPhase)
     }
 
     private func resultsView(for scan: CompletedScan, isStale: Bool) -> some View {
@@ -167,23 +170,11 @@ private struct ScanHeaderBar: View {
     var body: some View {
         HStack(alignment: .center, spacing: Theme.spacing4) {
             if isShowingCleanResult {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                }
-                .buttonStyle(IconButtonStyle())
-                .keyboardShortcut(.cancelAction)
-                .help("返回扫描结果 (Esc)")
-                .accessibilityLabel("返回扫描结果")
-
-                Text("清理结果")
-                    .font(Theme.fontAction)
-                    .foregroundStyle(Theme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
+                ChromeBackButton(title: "清理结果", action: onBack)
+                    .help("返回扫描结果 (Esc)")
+                    .accessibilityLabel("返回扫描结果")
             } else {
-                Text("RINSE")
-                    .font(Theme.fontAction)
-                    .tracking(Theme.trackingWordmark)
-                    .foregroundStyle(Theme.textPrimary)
+                BrandWordmark()
             }
 
             Spacer(minLength: Theme.spacing16)

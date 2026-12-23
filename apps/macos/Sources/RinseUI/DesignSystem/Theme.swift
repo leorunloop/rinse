@@ -252,6 +252,10 @@ enum Theme {
     static let fontTableNumber = Font.system(size: 13, design: .monospaced)
     /// 主操作按钮上的字。
     static let fontAction = Font.system(size: 13, weight: .semibold)
+    /// 顶栏返回按钮箭头图标。
+    static let fontBackChevron = Font.system(size: 12, weight: .semibold)
+    /// 复选框内的小对勾图标。
+    static let fontCheckboxCheck = Font.system(size: 9, weight: .bold)
     /// 标签旁的小图标（ⓘ）。
     static let fontInlineIcon = Font.system(size: 11)
     /// 空态、出错说明上方的图标。
@@ -401,9 +405,34 @@ enum Theme {
         .spring(response: navSpringResponse, dampingFraction: navSpringDamping)
     }
 
+    /// 页面内容切换时长（短促缓出，消除残影、闪烁与生硬感）。
+    static let pageRevealDuration = 0.14
+    /// Push / Back 导航切换时长（零回弹临界阻尼弹簧，与顶栏 `navSpring` 同频，适配 Z 轴微景深对焦）。
+    static let pagePushDuration = 0.20
+
     /// 统一的柔和弹簧动效（无夸张弹跳）。
     static var gentleSpring: Animation {
         .spring(response: springResponse, dampingFraction: springDamping)
+    }
+
+    /// Push / Back 导航动效（临界阻尼弹簧，支持中途丝滑打断）。
+    static func pagePushAnimation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(duration: pagePushDuration, bounce: 0.0)
+    }
+
+    /// 页面内容切换缓出动效（配合纯不透明底色 `.opacity` 过渡使用）。
+    static func pageRevealAnimation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: pageRevealDuration)
+    }
+
+    /// 页面内容区纯透明过渡：无位移、不晃动顶栏；调用方需给子分支铺上不透明 `Theme.background` 以防重影与闪白。
+    static func pageRevealTransition(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .identity : .opacity
+    }
+
+    /// 顶栏导航胶囊切态：无位移、无延迟淡出，与 52pt 标题栏严格同步。
+    static func chromeRevealTransition(reduceMotion: Bool) -> AnyTransition {
+        .identity
     }
 }
 

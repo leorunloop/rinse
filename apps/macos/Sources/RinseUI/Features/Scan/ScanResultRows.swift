@@ -282,7 +282,7 @@ private struct FinderRevealButton: View {
 
     var body: some View {
         Button {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            FinderActions.reveal(path: path)
         } label: {
             Image(systemName: "folder")
                 .font(Theme.fontInlineIcon)
@@ -325,7 +325,7 @@ struct ScanRowCheckbox: View {
                         .fill(isDisabled ? Theme.textTertiary(for: contrast) : Theme.accent)
 
                     Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(Theme.fontCheckboxCheck)
                         .foregroundStyle(Theme.onAccent)
                 } else {
                     RoundedRectangle(cornerRadius: Theme.radiusMicro, style: .continuous)

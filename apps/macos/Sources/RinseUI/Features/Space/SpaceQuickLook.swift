@@ -40,13 +40,12 @@ enum SpaceQuickLook {
 
     /// 在 Finder 中显示并选中该路径。
     static func reveal(path: String) {
-        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        FinderActions.reveal(path: path)
     }
 
     /// 复制完整路径。
     static func copyPath(_ path: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(path, forType: .string)
+        Clipboard.copy(path)
     }
 
     private final class Coordinator: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate {

@@ -15,7 +15,6 @@ struct ScanResultsView: View {
     @Environment(\.colorSchemeContrast) var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObserveInjection private var inject
-    @Namespace var tabNamespace
 
     @State var query: ScanResultQuery
     @State var snapshot: ScanResultsSnapshot
@@ -98,33 +97,38 @@ struct ScanResultsView: View {
         }
     }
 
+    private var isShowingResultStage: Bool {
+        isApplying || holdsCleanStage || (showsResultPage && appliedReport != nil)
+    }
+
     var body: some View {
-        Group {
-            if isApplying || holdsCleanStage {
-                ScanCleanProgressView(
-                    itemCount: cleaningItemCount,
-                    bytes: cleaningBytes,
-                    startedAt: cleaningStartedAt
-                )
-                .transition(.opacity)
-            } else if showsResultPage, let report = appliedReport {
-                ScanApplyResultPage(
-                    report: report,
-                    review: lastReview,
-                    home: scan.home,
-                    onRetry: retrySkippedItems,
-                    onRollback: onRollback,
-                    onOpenTrash: openTrash,
-                    onDone: { showsResultPage = false }
-                )
-                .transition(.opacity)
-            } else {
-                scanPage
+        NavigationPushStage(isPushed: isShowingResultStage) {
+            scanPage
+        } detail: {
+            Group {
+                if isApplying || holdsCleanStage {
+                    ScanCleanProgressView(
+                        itemCount: cleaningItemCount,
+                        bytes: cleaningBytes,
+                        startedAt: cleaningStartedAt
+                    )
                     .transition(.opacity)
+                } else if let report = appliedReport {
+                    ScanApplyResultPage(
+                        report: report,
+                        review: lastReview,
+                        home: scan.home,
+                        onRetry: retrySkippedItems,
+                        onRollback: onRollback,
+                        onOpenTrash: FinderActions.openTrash,
+                        onDone: { showsResultPage = false }
+                    )
+                    .transition(.opacity)
+                }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isApplying)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isApplying)
         .onChange(of: scan) { _, newScan in
             query.reconcile(with: newScan)
             rebuildSnapshot(for: newScan)
@@ -218,7 +222,7 @@ struct ScanResultsView: View {
                     failure: cleanFailure,
                     isBusy: isCleaning,
                     onRollback: onRollback,
-                    onOpenTrash: openTrash,
+                    onOpenTrash: FinderActions.openTrash,
                     onDismiss: onDismissResult
                 )
             }
@@ -286,19 +290,6 @@ struct ScanResultsView: View {
         onApply(scopeLabel, items)
     }
 
-    /// 打开系统废纸篓。
-    ///
-    /// 用 `NSWorkspace` 的废纸篓语义，而不是自己拼 `scan.home/.Trash`：
-    /// 清理走的是系统 `trashItem`，东西落在**当前用户**的废纸篓里，与扫描根无关
-    /// （`RINSE_HOME` 指向测试夹具时两者并不是同一个目录）。
-    private func openTrash() {
-        guard let trash = FileManager.default.urls(for: .trashDirectory, in: .userDomainMask).first
-        else {
-            return
-        }
-        NSWorkspace.shared.open(trash)
-    }
-
     private var workbench: some View {
         HStack(alignment: .top, spacing: Theme.cardGap) {
             ScanDomainRail(
@@ -318,8 +309,7 @@ struct ScanResultsView: View {
     }
 
     private var detailCard: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             detailToolbar
             Hairline(color: Theme.borderSubtle)
             tableSubhead
@@ -327,12 +317,7 @@ struct ScanResultsView: View {
             if query.tab == .skipped { skippedContent } else { findingsContent }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.surface)
-        .clipShape(shape)
-        .overlay(
-            shape.strokeBorder(Theme.cardBorder(for: contrast, isHovered: false), lineWidth: Theme.hairlineWidth)
-        )
-        .shadow(color: Theme.cardShadow, radius: Theme.cardShadowRadius, x: 0, y: Theme.cardShadowY)
+        .cardChrome()
     }
 
     @ViewBuilder

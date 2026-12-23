@@ -59,9 +59,9 @@ import Testing
         #expect(model.phase == .intro)
     }
 
-    @Test func headerShowsBackOnlyInBrowsingAndHidesTopNavInSubpages() {
+    @Test func headerShowsBackAndHidesTopNavInSubpages() {
         #expect(!SpaceHeaderBar.showsBack(in: .intro))
-        #expect(!SpaceHeaderBar.showsBack(in: .scanning))
+        #expect(SpaceHeaderBar.showsBack(in: .scanning))
         #expect(SpaceHeaderBar.showsBack(in: .browsing))
         #expect(!SpaceHeaderBar.showsBack(in: .failed("读取失败")))
 

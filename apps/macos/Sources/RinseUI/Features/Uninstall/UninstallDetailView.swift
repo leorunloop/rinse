@@ -11,28 +11,14 @@ struct UninstallDetailView: View {
     private static let heroIconSize: CGFloat = 48
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             content
             if let plan = model.plan, !model.isBusy {
                 actionBar(plan)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Theme.surface)
-        .clipShape(shape)
-        .overlay {
-            shape.strokeBorder(
-                Theme.cardBorder(for: contrast, isHovered: false),
-                lineWidth: Theme.hairlineWidth
-            )
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome()
     }
 
     @ViewBuilder private var content: some View {
@@ -62,14 +48,7 @@ struct UninstallDetailView: View {
     }
 
     private var scanningState: some View {
-        VStack(spacing: Theme.spacing12) {
-            ProgressView()
-                .controlSize(.small)
-            Text("正在扫描应用及其关联文件…")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        CenteredLoadingState(title: "正在扫描应用及其关联文件…")
     }
 
     private func failedState(_ message: String) -> some View {
@@ -108,7 +87,7 @@ struct UninstallDetailView: View {
         let totalBytes = plan.app.bundleBytes + associationBytes
         return VStack(spacing: 0) {
             HStack(alignment: .center, spacing: Theme.spacing16) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: plan.app.path))
+                Image(nsImage: FileIconCache.icon(for: plan.app.path))
                     .resizable()
                     .scaledToFit()
                     .frame(width: Self.heroIconSize, height: Self.heroIconSize)
@@ -120,12 +99,12 @@ struct UninstallDetailView: View {
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                         if let badge = plan.app.source.uninstallBadge {
-                            Text(badge)
-                                .font(Theme.fontMicro)
-                                .foregroundStyle(Theme.accent)
-                                .padding(.horizontal, Theme.spacing4)
-                                .padding(.vertical, Theme.spacing2)
-                                .background(Theme.accentSubtle, in: Capsule())
+                            StatusBadge(
+                                title: badge,
+                                foreground: Theme.accent,
+                                background: Theme.accentSubtle,
+                                horizontalPadding: Theme.spacing4
+                            )
                         }
                     }
                     Text(plan.app.bundleID)

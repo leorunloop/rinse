@@ -83,11 +83,7 @@ struct UninstallResultPage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.spacing12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false), lineWidth: Theme.hairlineWidth)
-        }
+        .cardChrome(cornerRadius: Theme.radiusSurface, showsShadow: false)
     }
 
     private struct Problem: Identifiable {
@@ -188,9 +184,7 @@ struct UninstallResultPage: View {
                     .disabled(isBusy || report.trashedCount == 0)
             }
             Button("打开废纸篓") {
-                NSWorkspace.shared.open(
-                    URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".Trash")
-                )
+                FinderActions.openTrash()
             }
             .buttonStyle(SecondaryButtonStyle())
             Spacer()

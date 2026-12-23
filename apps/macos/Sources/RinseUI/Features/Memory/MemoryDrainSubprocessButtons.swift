@@ -6,9 +6,6 @@ struct SubprocessConfirmResetButton: View {
     let isDisabled: Bool
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
-
     init(
         label: String = "确认重置",
         isDisabled: Bool,
@@ -20,21 +17,37 @@ struct SubprocessConfirmResetButton: View {
     }
 
     var body: some View {
+        Button(label, action: action)
+            .buttonStyle(
+                TintedPillButtonStyle(
+                    tint: Theme.danger,
+                    background: Theme.danger.opacity(Theme.tintFillOpacity)
+                )
+            )
+            .disabled(isDisabled)
+            .accessibilityLabel(label)
+    }
+}
+
+/// 行内取消胶囊：轻量暖石底，避免 macOS 给 plain 文字加下划线。
+struct SubprocessCancelResetButton: View {
+    let isDisabled: Bool
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    var body: some View {
         Button(action: action) {
-            Text(label)
+            Image(systemName: "xmark")
                 .font(Theme.fontMicro)
-                .foregroundStyle(Theme.danger)
-                .padding(.horizontal, Theme.spacing6)
-                .padding(.vertical, Theme.spacing2)
-                .background(Theme.danger.opacity(Theme.tintFillOpacity), in: Capsule())
-                .overlay {
-                    Capsule()
-                        .strokeBorder(
-                            Theme.danger.opacity(isHovered ? Theme.bannerBorderOpacity : 0),
-                            lineWidth: Theme.hairlineWidth
-                        )
-                }
-                .contentShape(Capsule())
+                .foregroundStyle(isHovered && !isDisabled ? Theme.textPrimary : Theme.textSecondary)
+                .frame(width: Theme.spacing20, height: Theme.spacing20)
+                .background(
+                    isHovered && !isDisabled ? Theme.surfaceRaised : Theme.segmentedTrack,
+                    in: Circle()
+                )
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
@@ -44,27 +57,8 @@ struct SubprocessConfirmResetButton: View {
             reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
             value: isHovered
         )
-        .accessibilityLabel(label)
-    }
-}
-
-/// 行内取消胶囊：轻量暖石底，避免 macOS 给 plain 文字加下划线。
-struct SubprocessCancelResetButton: View {
-    let isDisabled: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "xmark")
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: Theme.spacing20, height: Theme.spacing20)
-                .background(Theme.segmentedTrack, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isDisabled)
-        .opacity(isDisabled ? Theme.disabledOpacity : 1)
+        .help("取消重置")
+        .accessibilityLabel("取消重置")
     }
 }
 
@@ -107,35 +101,9 @@ struct SubprocessGroupResetButton: View {
     let isDisabled: Bool
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
-
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.accent)
-                .padding(.horizontal, Theme.spacing8)
-                .padding(.vertical, Theme.spacing4)
-                .background(Theme.accentSubtle, in: Capsule())
-                .overlay {
-                    Capsule()
-                        .strokeBorder(
-                            Theme.accent.opacity(
-                                isHovered ? Theme.bannerBorderOpacity : 0
-                            ),
-                            lineWidth: Theme.hairlineWidth
-                        )
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(isDisabled)
-        .opacity(isDisabled ? Theme.disabledOpacity : 1)
-        .onReliableHover { isHovered = $0 }
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-            value: isHovered
-        )
+        Button(title, action: action)
+            .buttonStyle(TintedPillButtonStyle(font: Theme.fontCaption))
+            .disabled(isDisabled)
     }
 }

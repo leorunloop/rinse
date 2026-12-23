@@ -4,6 +4,7 @@ import SwiftUI
 
 /// 原生 `⌘,` 设置窗：默认档位、提示音、全局排除路径、定时只读扫描与关于信息。
 package struct RinseSettingsView: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var model: SettingsModel
     @State private var draftPath = ""
     private let shellPreferences: ShellPreferences
@@ -69,7 +70,7 @@ package struct RinseSettingsView: View {
                 if !shellPreferences.showMenuBarIcon {
                     Text("关闭菜单栏图标后，Rinse 不会驻留后台；关闭主窗口会直接退出进程。")
                         .font(Theme.fontCaption)
-                        .foregroundStyle(Theme.textTertiary)
+                        .foregroundStyle(Theme.textTertiary(for: contrast))
                 }
             }
 
@@ -86,7 +87,7 @@ package struct RinseSettingsView: View {
                 .disabled(onOpenFDAGuide == nil)
                 Text("Rinse 只用该权限读取受保护目录；扫描只读，清理仍可撤销，零网络上传。")
                     .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
             }
 
             Section("全局排除路径") {
@@ -99,7 +100,7 @@ package struct RinseSettingsView: View {
                 }
                 if model.config.excludedPaths.isEmpty {
                     Text("尚未排除任何路径")
-                        .foregroundStyle(Theme.textTertiary)
+                        .foregroundStyle(Theme.textTertiary(for: contrast))
                 } else {
                     ForEach(model.config.excludedPaths, id: \.self) { path in
                         HStack {
@@ -114,7 +115,7 @@ package struct RinseSettingsView: View {
                 }
                 Text("清理与空间扫描都会跳过这些路径及其子项。")
                     .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
             }
 
             Section("定时只读扫描") {
@@ -132,13 +133,13 @@ package struct RinseSettingsView: View {
                 }
                 Text("后台只读扫描，只生成待处理摘要，绝不会自动删除文件。")
                     .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
                 Text("代理状态：\(agentStateText)")
                     .font(Theme.fontCaption)
                     .foregroundStyle(Theme.textSecondary)
                 Text(pendingSummaryText)
                     .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
                 Button(model.isRunningOnce ? "试跑中…" : "立即后台试跑一次") {
                     Task { await model.runOnceNow() }
                 }
@@ -192,7 +193,7 @@ package struct RinseSettingsView: View {
             }
             Text("仅在手动检查更新时向 GitHub 只读查询最新版本，不上传本地信息。")
                 .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textTertiary)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
         }
     }
 
@@ -294,7 +295,7 @@ package struct RinseSettingsView: View {
         switch fullDiskAccess {
         case .granted: Theme.accent
         case .denied: Theme.caution
-        case .unknown: Theme.textTertiary
+        case .unknown: Theme.textTertiary(for: contrast)
         }
     }
 

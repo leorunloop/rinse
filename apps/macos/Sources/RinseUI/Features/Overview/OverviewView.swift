@@ -10,25 +10,18 @@ struct OverviewView: View {
     let isFullScreen: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !model.isShowingMemoryDrain {
+        NavigationPushStage(isPushed: model.isShowingMemoryDrain) {
+            VStack(spacing: 0) {
                 OverviewHeaderBar(model: model, isFullScreen: isFullScreen)
+                overviewDashboard
+                    .background(Theme.background)
             }
-
-            ZStack {
-                if model.isShowingMemoryDrain {
-                    MemoryDrainView(
-                        model: model.memoryDrain,
-                        isFullScreen: isFullScreen,
-                        onBack: model.closeMemoryDrain
-                    )
-                    .transition(reduceMotion ? .identity : .opacity)
-                } else {
-                    overviewDashboard
-                        .transition(reduceMotion ? .identity : .opacity)
-                }
-            }
-            .animation(reduceMotion ? nil : Theme.gentleSpring, value: model.isShowingMemoryDrain)
+        } detail: {
+            MemoryDrainView(
+                model: model.memoryDrain,
+                isFullScreen: isFullScreen,
+                onBack: model.closeMemoryDrain
+            )
         }
         .background(Theme.background)
         .enableInjection()
@@ -84,88 +77,20 @@ struct OverviewView: View {
     }
 }
 
-/// 统一纯白浮起 Bento 容器：极淡半透明微边 + 大半径漫射轻影，支持悬停轻抬感并遵循减弱动态效果。
-struct OverviewBentoCard<Content: View>: View {
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
-    @ObserveInjection private var inject
-
-    let padding: CGFloat
-    @ViewBuilder let content: () -> Content
-
-    init(padding: CGFloat = Theme.spacing20, @ViewBuilder content: @escaping () -> Content) {
-        self.padding = padding
-        self.content = content
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-
-        content()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(padding)
-            .background(Theme.surface)
-            .clipShape(shape)
-            .overlay(
-                shape.strokeBorder(
-                    Theme.cardBorder(for: contrast, isHovered: isHovered),
-                    lineWidth: Theme.hairlineWidth
-                )
-            )
-            .shadow(
-                color: isHovered ? Theme.cardShadowHover : Theme.cardShadow,
-                radius: Theme.cardShadowRadius,
-                x: 0,
-                y: Theme.cardShadowY
-            )
-            .onReliableHover { hovering in
-                isHovered = hovering
-            }
-            .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
-            .enableInjection()
-    }
-}
-
 /// 位于存储主区与遥测卡片之间的紧凑状态提示条（内核不兼容 / 实时读数失败重试）。
 private struct MiddleAlertStrip: View {
-    @Environment(\.colorSchemeContrast) private var contrast
     @ObserveInjection private var inject
 
     let message: String
     let retryAction: (() -> Void)?
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-
-        HStack(spacing: Theme.spacing12) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.danger)
-                .accessibilityHidden(true)
-
-            Text(message)
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.danger)
-                .lineLimit(1)
-
-            Spacer(minLength: Theme.spacing8)
-
+        NoticeBox(tone: .danger, icon: "exclamationmark.triangle", detail: message) {
             if let retryAction {
                 Button("重试", action: retryAction)
                     .buttonStyle(SecondaryButtonStyle())
             }
         }
-        .padding(.horizontal, Theme.spacing16)
-        .padding(.vertical, Theme.spacing8)
-        .background(Theme.danger.opacity(Theme.tintFillOpacity))
-        .clipShape(shape)
-        .overlay(
-            shape.strokeBorder(
-                Theme.danger.opacity(contrast == .increased ? 1 : Theme.bannerBorderOpacity),
-                lineWidth: Theme.hairlineWidth
-            )
-        )
         .enableInjection()
     }
 }

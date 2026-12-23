@@ -25,7 +25,7 @@ package struct SystemFDAGuideOpener: FDAGuideSystemOpening {
     }
 
     package func revealRinseInFinder() {
-        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+        FinderActions.reveal(url: Bundle.main.bundleURL)
     }
 }
 

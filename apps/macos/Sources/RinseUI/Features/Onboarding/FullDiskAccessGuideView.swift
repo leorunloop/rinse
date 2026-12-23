@@ -39,12 +39,11 @@ package struct FullDiskAccessGuideView: View {
 
     private var grantedContent: some View {
         VStack(alignment: .leading, spacing: Theme.spacing16) {
-            Image(systemName: "checkmark.shield.fill")
-                .font(Theme.fontTitle)
-                .foregroundStyle(Theme.accent)
-                .padding(Theme.spacing12)
-                .background(Theme.accentSubtle, in: Circle())
-                .accessibilityHidden(true)
+            IconBadge(
+                systemName: "checkmark.shield.fill",
+                font: Theme.fontTitle,
+                size: Theme.spaceInspectorHeaderIconSize
+            )
 
             Text("完全磁盘访问已开启")
                 .font(Theme.fontTitle)
@@ -77,15 +76,12 @@ package struct FullDiskAccessGuideView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: Theme.spacing12) {
-            Image(systemName: "lock.shield")
-                .font(Theme.fontTitle)
-                .foregroundStyle(Theme.accent)
-                .padding(Theme.spacing12)
-                .background(
-                    Theme.accentSubtle,
-                    in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-                )
-                .accessibilityHidden(true)
+            IconBadge(
+                systemName: "lock.shield",
+                font: Theme.fontTitle,
+                size: Theme.spaceInspectorHeaderIconSize,
+                shape: .roundedRect(Theme.radiusSurface)
+            )
 
             VStack(alignment: .leading, spacing: Theme.spacing4) {
                 Text("开启完全磁盘访问")
@@ -104,7 +100,7 @@ package struct FullDiskAccessGuideView: View {
                 title: "基础模式（当前可用）",
                 items: Self.basicCapabilities,
                 symbol: "checkmark",
-                tint: Theme.textTertiary,
+                tint: Theme.textTertiary(for: contrast),
                 isHighlighted: false
             )
             capabilityCard(
@@ -162,7 +158,7 @@ package struct FullDiskAccessGuideView: View {
         VStack(alignment: .leading, spacing: Theme.spacing8) {
             Text("三步开启")
                 .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textTertiary)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
             stepRow(
                 symbol: "1.circle.fill",
                 text: "点击「打开系统设置」，进入「隐私与安全性 → 完全磁盘访问权限」。"
@@ -201,6 +197,7 @@ package struct FullDiskAccessGuideView: View {
         HStack(spacing: Theme.spacing8) {
             Button("暂不开启，继续使用") { model.dismissFDAGuide(remember: true) }
                 .buttonStyle(TextButtonStyle())
+                .keyboardShortcut(.cancelAction)
             Spacer()
             Button("在 Finder 中显示 Rinse.app") { model.revealRinseInFinder() }
                 .buttonStyle(SecondaryButtonStyle())

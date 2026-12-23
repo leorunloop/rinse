@@ -7,8 +7,6 @@ import SwiftUI
 struct SpaceToolbarView: View {
     @Bindable var space: SpaceViewModel
 
-    @Environment(\.colorSchemeContrast) private var contrast
-
     private static let categoryModes: [SpaceViewModel.Mode] = [
         .installersArchives, .buildArtifacts, .mediaProjects, .modelImages,
     ]
@@ -29,13 +27,9 @@ struct SpaceToolbarView: View {
                 thresholdMenu
             }
             if space.mode == .duplicates {
-                Button {
+                SpaceToolbarActionPill(title: "重新查找", systemImage: "arrow.clockwise") {
                     Task { await space.recheckDuplicates() }
-                } label: {
-                    pillLabel("重新查找", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.plain)
-                .fixedSize()
                 .accessibilityLabel("重新查找重复文件")
             } else {
                 sortMenu
@@ -45,7 +39,8 @@ struct SpaceToolbarView: View {
     }
 
     private var categoryMenu: some View {
-        Menu {
+        let isCategory = Self.categoryModes.contains(space.mode)
+        return Menu {
             ForEach(Self.categoryModes, id: \.title) { mode in
                 Button {
                     Task { await space.selectMode(mode) }
@@ -58,31 +53,16 @@ struct SpaceToolbarView: View {
                 }
             }
         } label: {
-            categoryMenuLabel
+            SpaceToolbarMenuLabel(
+                title: isCategory ? space.mode.title : "文件类目",
+                isActive: isCategory
+            )
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("文件类目视角")
-    }
-
-    private var categoryMenuLabel: some View {
-        let isCategory = Self.categoryModes.contains(space.mode)
-        return HStack(spacing: Theme.spacing4) {
-            Text(isCategory ? space.mode.title : "文件类目")
-                .font(Theme.fontCaption)
-            Image(systemName: "chevron.down")
-                .font(Theme.fontMicro)
-                .foregroundStyle(isCategory ? Theme.accent : Theme.textTertiary(for: contrast))
-        }
-        .foregroundStyle(isCategory ? Theme.accent : Theme.textSecondary)
-        .padding(.horizontal, isCategory ? Theme.spacing8 : Theme.spacing4)
-        .padding(.vertical, Theme.spacing4)
-        .background(
-            isCategory ? Theme.accentSubtle : Color.clear,
-            in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-        )
     }
 
     @ViewBuilder private var thresholdMenu: some View {
@@ -94,7 +74,7 @@ struct SpaceToolbarView: View {
                     }
                 }
             } label: {
-                menuLabel(thresholdLabel)
+                SpaceToolbarMenuLabel(title: thresholdLabel, isActive: false)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -112,38 +92,13 @@ struct SpaceToolbarView: View {
                 }
             }
         } label: {
-            menuLabel(space.sort.title)
+            SpaceToolbarMenuLabel(title: space.sort.title, isActive: false)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("排序方式")
-    }
-
-    private func menuLabel(_ title: String) -> some View {
-        HStack(spacing: Theme.spacing4) {
-            Text(title)
-                .font(Theme.fontCaption)
-            Image(systemName: "chevron.down")
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
-        }
-        .foregroundStyle(Theme.textSecondary)
-        .padding(.horizontal, Theme.spacing4)
-        .padding(.vertical, Theme.spacing4)
-    }
-
-    private func pillLabel(_ title: String, systemImage: String) -> some View {
-        HStack(spacing: Theme.spacing4) {
-            Image(systemName: systemImage)
-                .font(Theme.fontMicro)
-            Text(title)
-                .font(Theme.fontCaption)
-        }
-        .foregroundStyle(Theme.textSecondary)
-        .padding(.horizontal, Theme.spacing6)
-        .padding(.vertical, Theme.spacing4)
     }
 
     private var thresholdOptions: [(value: UInt64, label: String)]? {
@@ -185,6 +140,71 @@ struct SpaceToolbarView: View {
         case .directory, .installersArchives, .buildArtifacts, .mediaProjects, .modelImages:
             break
         }
+    }
+}
+
+private struct SpaceToolbarMenuLabel: View {
+    let title: String
+    let isActive: Bool
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: Theme.spacing4) {
+            Text(title)
+                .font(Theme.fontCaption)
+            Image(systemName: "chevron.down")
+                .font(Theme.fontMicro)
+                .foregroundStyle(
+                    isActive
+                        ? Theme.accent
+                        : (isHovered ? Theme.textPrimary : Theme.textTertiary(for: contrast))
+                )
+        }
+        .foregroundStyle(isActive ? Theme.accent : (isHovered ? Theme.textPrimary : Theme.textSecondary))
+        .padding(.horizontal, isActive ? Theme.spacing8 : Theme.spacing6)
+        .padding(.vertical, Theme.spacing4)
+        .background(
+            isActive ? Theme.accentSubtle : (isHovered ? Theme.segmentedTrack : Color.clear),
+            in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+        .onReliableHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+    }
+}
+
+private struct SpaceToolbarActionPill: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.spacing4) {
+                Image(systemName: systemImage)
+                    .font(Theme.fontMicro)
+                Text(title)
+                    .font(Theme.fontCaption)
+            }
+            .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
+            .padding(.horizontal, Theme.spacing6)
+            .padding(.vertical, Theme.spacing4)
+            .background(
+                isHovered ? Theme.segmentedTrack : Color.clear,
+                in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+        }
+        .buttonStyle(PressedOpacityButtonStyle())
+        .fixedSize()
+        .onReliableHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
     }
 }
 

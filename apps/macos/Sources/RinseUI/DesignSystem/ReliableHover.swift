@@ -8,6 +8,7 @@ extension View {
     /// 容易丢失退出事件导致高亮粘连的问题。
     func onReliableHover(perform action: @escaping (Bool) -> Void) -> some View {
         background(ReliableHoverRepresentable(onHover: action))
+            .onDisappear { action(false) }
     }
 }
 
@@ -47,7 +48,6 @@ private final class HoverTrackingNSView: NSView {
         let area = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
         addTrackingArea(area)
         trackingArea = area
-        syncHoverState(async: true)
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -64,18 +64,34 @@ private final class HoverTrackingNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard let window else { return }
+        guard let window else {
+            emitHover(false, async: true)
+            return
+        }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleWindowResignKey),
             name: NSWindow.didResignKeyNotification,
             object: window
         )
-        syncHoverState(async: true)
+        if !bounds.isEmpty, !visibleRect.isEmpty {
+            syncHoverState(async: true)
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        if isHovered && !isPointerInside() {
+            emitHover(false, async: true)
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
+        guard isPointerInside(windowLocation: event.locationInWindow) else {
+            emitHover(false, async: false)
+            return
+        }
         emitHover(true, async: false)
     }
 
@@ -89,13 +105,23 @@ private final class HoverTrackingNSView: NSView {
     }
 
     private func syncHoverState(async: Bool) {
-        guard let window, window.isKeyWindow else {
-            emitHover(false, async: async)
-            return
+        if async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.emitHover(self.isPointerInside(), async: false)
+            }
+        } else {
+            emitHover(isPointerInside(), async: false)
         }
-        let location = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        let inside = !visibleRect.isEmpty && visibleRect.contains(location)
-        emitHover(inside, async: async)
+    }
+
+    private func isPointerInside(windowLocation: NSPoint? = nil) -> Bool {
+        guard let window, window.isKeyWindow, !bounds.isEmpty, !visibleRect.isEmpty else {
+            return false
+        }
+        let point = windowLocation ?? window.mouseLocationOutsideOfEventStream
+        let location = convert(point, from: nil)
+        return visibleRect.contains(location)
     }
 
     private func emitHover(_ hovered: Bool, async: Bool) {

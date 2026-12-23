@@ -174,14 +174,8 @@ struct MemoryDrainView: View {
     }
 
     private var loadingState: some View {
-        VStack(spacing: Theme.spacing12) {
-            ProgressView()
-            Text("正在读取进程足迹与内存快照…")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.spacing32)
+        CenteredLoadingState(title: "正在读取进程足迹与内存快照…", controlSize: .regular)
+            .padding(.vertical, Theme.spacing32)
     }
 
     private func failureState(_ message: String) -> some View {
@@ -199,20 +193,10 @@ struct MemoryDrainView: View {
     }
 
     private func inlineFailure(_ message: String) -> some View {
-        HStack(spacing: Theme.spacing8) {
-            Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(Theme.danger)
-                .accessibilityHidden(true)
-            Text(message)
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Theme.spacing8)
+        NoticeBox(tone: .danger, icon: "exclamationmark.triangle", detail: message) {
             Button("重试") { Task { await model.load() } }
                 .buttonStyle(SecondaryButtonStyle())
         }
-        .padding(Theme.spacing12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
     }
 
 }
@@ -239,20 +223,11 @@ private struct MemoryDrainHeaderBar: View {
         """
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.spacing2) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-            }
-            .buttonStyle(IconButtonStyle())
-            .keyboardShortcut(.cancelAction)
-            .disabled(model.isBusy)
-            .help(isConfirming ? "取消行内确认 (Esc)" : "返回概览 (Esc)")
-            .accessibilityLabel(isConfirming ? "取消行内确认" : "返回概览")
-
-            Text("释放内存")
-                .font(Theme.fontAction)
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .center, spacing: Theme.spacing4) {
+            ChromeBackButton(title: "释放内存", action: onBack)
+                .disabled(model.isBusy)
+                .help(isConfirming ? "取消行内确认 (Esc)" : "返回概览 (Esc)")
+                .accessibilityLabel(isConfirming ? "取消行内确认" : "返回概览")
 
             Spacer(minLength: Theme.spacing16)
 
@@ -265,8 +240,9 @@ private struct MemoryDrainHeaderBar: View {
                 } else {
                     Button(action: onRefresh) {
                         Image(systemName: "arrow.clockwise")
+                            .font(Theme.fontCaption)
                     }
-                    .buttonStyle(IconButtonStyle())
+                    .buttonStyle(ChromeGhostIconButtonStyle())
                     .disabled(model.phase == .loading || model.isBusy)
                     .accessibilityLabel("重新读取内存快照")
                 }
@@ -275,8 +251,9 @@ private struct MemoryDrainHeaderBar: View {
                     isShowingInfo.toggle()
                 } label: {
                     Image(systemName: "info.circle")
+                        .font(Theme.fontCaption)
                 }
-                .buttonStyle(IconButtonStyle())
+                .buttonStyle(ChromeGhostIconButtonStyle())
                 .accessibilityLabel("释放说明")
                 .popover(isPresented: $isShowingInfo) {
                     Text(Self.infoText)
@@ -315,8 +292,6 @@ private struct MemoryDrainHeroCard: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-
         VStack(alignment: .leading, spacing: Theme.spacing16) {
             HStack(alignment: .center, spacing: Theme.spacing16) {
                 headline
@@ -329,19 +304,7 @@ private struct MemoryDrainHeroCard: View {
             }
         }
         .padding(Theme.spacing20)
-        .background(Theme.surface, in: shape)
-        .overlay {
-            shape.strokeBorder(
-                Theme.cardBorder(for: contrast, isHovered: false),
-                lineWidth: Theme.hairlineWidth
-            )
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome()
     }
 
     private var headline: some View {
@@ -465,9 +428,7 @@ private struct MemoryDrainHeroCard: View {
 
     private func legendItem(color: Color, text: String) -> some View {
         HStack(spacing: Theme.spacing6) {
-            Circle()
-                .fill(color)
-                .frame(width: Metrics.legendDotSize, height: Metrics.legendDotSize)
+            StatusDot(color: color, diameter: Metrics.legendDotSize)
             Text(text)
                 .font(Theme.fontMicro)
                 .foregroundStyle(Theme.textSecondary)

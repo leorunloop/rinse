@@ -31,12 +31,13 @@ extension View {
 
 private struct SurfaceChrome: ViewModifier {
     let background: Color
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
         content
             .background(background)
             .clipShape(shape)
-            .overlay(shape.strokeBorder(Theme.border, lineWidth: Theme.hairlineWidth))
+            .overlay(shape.strokeBorder(Theme.border(for: contrast), lineWidth: Theme.hairlineWidth))
     }
 }

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import RinseContract
 
@@ -53,9 +52,7 @@ extension SpaceViewModel {
 
     /// 复制只读的终端参考命令。
     package func copySnapshotCommand(_ command: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        _ = pasteboard.setString(command, forType: .string)
+        Clipboard.copy(command)
     }
 
     /// 新扫描、取消或回到引导页时清除诊断与快照状态。

@@ -1,8 +1,7 @@
-import AppKit
 import RinseContract
 import SwiftUI
 
-/// 清理完成后的诚实汇总横幅；撤销后保留恢复结果。
+/// 清理完成后的极简通栏结果条；正常无跳过/失败时保持单行，避免挤压下方双栏。
 struct SpaceApplyResultBanner: View {
     let report: SpaceApplyReport
     let rollback: RollbackReport?
@@ -19,74 +18,63 @@ struct SpaceApplyResultBanner: View {
             statusIcon
 
             VStack(alignment: .leading, spacing: Theme.spacing2) {
-                Text(headline)
-                    .font(Theme.fontBodyMedium)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: Theme.spacing8) {
+                    Text(headline)
+                        .font(Theme.fontBodyMedium)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
 
-                Text(detail)
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .fixedSize(horizontal: false, vertical: true)
+                    if let inlineSummary {
+                        Text(inlineSummary)
+                            .font(Theme.fontCaption)
+                            .foregroundStyle(Theme.textSecondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                }
 
-                if let review {
-                    Text(review.headline)
+                if let problemDetail {
+                    Text(problemDetail)
                         .font(Theme.fontMicro)
                         .foregroundStyle(Theme.textTertiary(for: contrast))
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    ForEach(review.suggestions.prefix(3), id: \.self) { suggestion in
-                        Text(suggestion)
-                            .font(Theme.fontMicro)
-                            .foregroundStyle(Theme.textTertiary(for: contrast))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
             }
 
             Spacer(minLength: Theme.spacing8)
 
             if rollback == nil, report.apply.canRollback {
-                Button("撤销本次清理") {
-                    onRollback()
-                }
-                .buttonStyle(TextButtonStyle())
-                .disabled(isBusy)
-                .help(isBusy ? "正在处理，请稍候" : "按清理日志逆序把文件放回原路径")
+                Button("撤销", action: onRollback)
+                    .buttonStyle(TextButtonStyle(tint: Theme.accent))
+                    .disabled(isBusy)
+                    .help(isBusy ? "正在处理，请稍候" : "按清理日志逆序把文件放回原路径")
             }
 
-            Button("打开废纸篓") {
-                onOpenTrash()
-            }
-            .buttonStyle(SecondaryButtonStyle())
+            Button("打开废纸篓", action: onOpenTrash)
+                .buttonStyle(TextButtonStyle(tint: Theme.textSecondary))
 
-            Button {
-                onDismiss()
-            } label: {
+            Button(action: onDismiss) {
                 Image(systemName: "xmark")
             }
             .buttonStyle(IconButtonStyle())
-            .help("收起结果横幅")
-            .accessibilityLabel("收起结果横幅")
+            .help("收起结果条")
+            .accessibilityLabel("收起结果条")
         }
         .padding(.horizontal, Theme.spacing16)
-        .padding(.vertical, Theme.spacing12)
-        .background(Theme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false))
-        }
+        .padding(.vertical, Theme.spacing8)
+        .cardChrome(cornerRadius: Theme.radiusSurface, showsShadow: false)
     }
 
     @ViewBuilder private var statusIcon: some View {
         if rollback != nil {
             Image(systemName: "arrow.uturn.backward.circle.fill")
-                .font(Theme.fontCardIcon)
+                .font(Theme.fontBody)
                 .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
         } else {
             Image(systemName: "checkmark.circle.fill")
-                .font(Theme.fontCardIcon)
+                .font(Theme.fontBody)
                 .foregroundStyle(Theme.safe)
                 .accessibilityHidden(true)
         }
@@ -94,38 +82,33 @@ struct SpaceApplyResultBanner: View {
 
     private var headline: String {
         if let rollback {
-            return "已撤销本次清理：放回 \(DisplayFormat.groupedCount(rollback.restoredCount)) 项"
+            return "已撤销清理，放回 \(DisplayFormat.groupedCount(rollback.restoredCount)) 项"
         }
         return "已将 \(DisplayFormat.groupedCount(report.apply.trashedCount)) 项移入废纸篓"
     }
 
-    private var detail: String {
+    private var inlineSummary: String? {
+        guard rollback == nil else { return nil }
+        return "· 释放 \(DisplayFormat.byteCount(report.apply.trashedBytes))"
+    }
+
+    private var problemDetail: String? {
         if let rollback {
             let missed = rollback.skippedCount + rollback.failedCount
-            return missed == 0
-                ? "原路径与列表均已恢复"
-                : "\(DisplayFormat.groupedCount(missed)) 项未能恢复，多为原路径已被重新创建"
+            guard missed > 0 else { return nil }
+            return "\(DisplayFormat.groupedCount(missed)) 项未能恢复，多为原路径已被重新创建。"
         }
-        let problems = report.apply.skippedCount + report.apply.failedCount
-        let size = DisplayFormat.byteCount(report.apply.trashedBytes)
-        let summary =
-            "约 \(size) · 跳过 \(DisplayFormat.groupedCount(report.apply.skippedCount)) 项"
-            + " · 失败 \(DisplayFormat.groupedCount(report.apply.failedCount)) 项"
-            + (problems == 0 ? " · 可随时撤销" : "")
-        guard report.apply.skippedCount > 0,
-            let reason = report.apply.outcomes.first(where: { $0.status == .skipped })?.reason
-        else {
-            return summary
+        let skipped = report.apply.skippedCount
+        let failed = report.apply.failedCount
+        guard skipped > 0 || failed > 0 else { return nil }
+        var parts: [String] = []
+        if skipped > 0 { parts.append("跳过 \(DisplayFormat.groupedCount(skipped)) 项") }
+        if failed > 0 { parts.append("失败 \(DisplayFormat.groupedCount(failed)) 项") }
+        if let reason = report.apply.outcomes.first(where: { $0.status == .skipped })?.reason {
+            parts.append(reason)
+        } else if let review, !review.headline.isEmpty {
+            parts.append(review.headline)
         }
-        return "\(summary)；\(reason)"
-    }
-}
-
-/// 打开当前用户的废纸篓。
-enum SpaceTrash {
-    @MainActor
-    static func open() {
-        let url = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".Trash")
-        NSWorkspace.shared.open(url)
+        return parts.joined(separator: " · ")
     }
 }

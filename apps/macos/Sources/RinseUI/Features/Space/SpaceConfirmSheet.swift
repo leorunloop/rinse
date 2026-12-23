@@ -10,29 +10,18 @@ struct SpaceConfirmSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.spacing16) {
-            headline
+        ConfirmSheetScaffold(
+            title: "将 \(DisplayFormat.groupedCount(UInt64(space.effectiveStagedEntries.count))) 项移入废纸篓？",
+            subtitle: "预计释放 \(DisplayFormat.byteCount(space.stagedAllocBytes)) · 按顶层目录去重",
+            honestyNote: "所有项目都会移入系统废纸篓，不会永久删除；完成后可在结果页一键撤销，或打开废纸篓清空。",
+            confirmLabel: "确认移入废纸篓",
+            isConfirming: space.isApplying,
+            sheetWidth: Theme.spaceConfirmSheetWidth,
+            accessibilityLabel: "确认移入废纸篓",
+            onCancel: { dismiss() },
+            onConfirm: { Task { await space.applyStaged() } }
+        ) {
             itemList
-            honestyNote
-            actions
-        }
-        .padding(Theme.spacing24)
-        .frame(width: Theme.spaceConfirmSheetWidth)
-        .background(Theme.surface)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("确认移入废纸篓")
-    }
-
-    private var headline: some View {
-        VStack(alignment: .leading, spacing: Theme.spacing6) {
-            Text("将 \(DisplayFormat.groupedCount(UInt64(space.effectiveStagedEntries.count))) 项移入废纸篓？")
-                .font(Theme.fontCardTitle)
-                .foregroundStyle(Theme.textPrimary)
-
-            Text("预计释放 \(DisplayFormat.byteCount(space.stagedAllocBytes)) · 按顶层目录去重")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
-                .monospacedDigit()
         }
     }
 
@@ -50,7 +39,7 @@ struct SpaceConfirmSheet: View {
 
     private func itemRow(_ entry: SpaceEntry) -> some View {
         HStack(spacing: Theme.spacing12) {
-            Image(nsImage: SpaceIconCache.icon(for: entry.path))
+            Image(nsImage: FileIconCache.icon(for: entry.path))
                 .resizable()
                 .scaledToFit()
                 .frame(width: Theme.spacing20, height: Theme.spacing20)
@@ -84,40 +73,5 @@ struct SpaceConfirmSheet: View {
         .padding(Theme.spacing8)
         .background(Theme.surfaceSubtle)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
-    }
-
-    private var honestyNote: some View {
-        Text("所有项目都会移入系统废纸篓，不会永久删除；完成后可在结果页一键撤销，或打开废纸篓清空。")
-            .font(Theme.fontMicro)
-            .foregroundStyle(Theme.textTertiary(for: contrast))
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var actions: some View {
-        HStack(spacing: Theme.spacing12) {
-            Spacer(minLength: 0)
-
-            Button("取消") {
-                dismiss()
-            }
-            .buttonStyle(SecondaryButtonStyle())
-            .keyboardShortcut(.cancelAction)
-            .disabled(space.isApplying)
-
-            Button {
-                Task { await space.applyStaged() }
-            } label: {
-                if space.isApplying {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(Theme.onAccent)
-                } else {
-                    Text("确认移入废纸篓")
-                }
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .keyboardShortcut(.defaultAction)
-            .disabled(space.isApplying)
-        }
     }
 }

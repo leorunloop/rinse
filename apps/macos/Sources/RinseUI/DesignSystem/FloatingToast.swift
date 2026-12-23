@@ -67,6 +67,8 @@ struct FloatingToastItem: Equatable {
 enum FloatingToastPlacement: Equatable {
     /// 居中停靠在 52pt 顶栏正中（二级页默认，与一级页 `TopNavPill` 同位，对内容零遮挡）。
     case topChrome
+    /// 居中悬浮在 52pt 顶栏正下方（用于顶栏中央已被分段栏占用、底部又有操作栏的页面）。
+    case belowChrome
     /// 居中悬浮在页面底部（用于顶栏中央已被导航胶囊占用的页面）。
     case bottom
 }
@@ -108,12 +110,14 @@ private struct FloatingToastOverlayModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: overlayAlignment) {
-                if let item {
-                    toastContainer(for: item)
-                        .transition(toastTransition)
+                ZStack {
+                    if let item {
+                        toastContainer(for: item)
+                            .transition(toastTransition)
+                    }
                 }
+                .animation(reduceMotion ? nil : Theme.gentleSpring, value: item)
             }
-            .animation(reduceMotion ? nil : Theme.gentleSpring, value: item)
             .onChange(of: item?.id) { _, _ in
                 isHovered = false
                 hasHoveredCurrent = false
@@ -125,7 +129,7 @@ private struct FloatingToastOverlayModifier: ViewModifier {
 
     private var overlayAlignment: Alignment {
         switch placement {
-        case .topChrome: .top
+        case .topChrome, .belowChrome: .top
         case .bottom: .bottom
         }
     }
@@ -143,6 +147,10 @@ private struct FloatingToastOverlayModifier: ViewModifier {
             pill
                 .padding(.horizontal, Theme.toastTopChromeHorizontalInset)
                 .frame(height: Theme.chromeBarHeight)
+        case .belowChrome:
+            pill
+                .padding(.horizontal, Theme.pagePadding)
+                .padding(.top, Theme.chromeBarHeight + Theme.spacing8)
         case .bottom:
             pill
                 .padding(.horizontal, Theme.pagePadding)
@@ -154,7 +162,7 @@ private struct FloatingToastOverlayModifier: ViewModifier {
         if reduceMotion {
             return .opacity
         }
-        let edge: Edge = placement == .topChrome ? .top : .bottom
+        let edge: Edge = placement == .bottom ? .bottom : .top
         return .move(edge: edge).combined(with: .opacity)
     }
 
@@ -223,7 +231,7 @@ private struct FloatingToastPill: View {
                     )
                     .frame(width: Theme.toastCloseSize, height: Theme.toastCloseSize)
                     .background(
-                        isCloseHovered ? Theme.cardBorder : Color.clear,
+                        isCloseHovered ? Theme.segmentedTrack : Color.clear,
                         in: Circle()
                     )
             }

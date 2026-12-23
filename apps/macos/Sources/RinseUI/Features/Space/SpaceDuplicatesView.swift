@@ -105,7 +105,7 @@ struct SpaceDuplicatesView: View {
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
-        OverviewBentoCard(padding: Theme.spacing12) {
+        BentoCard(padding: Theme.spacing12) {
             VStack(alignment: .leading, spacing: Theme.spacing2) {
                 Text(title)
                     .font(Theme.fontMicro)
@@ -185,16 +185,6 @@ struct SpaceDuplicatesView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(Theme.spacing32)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusCard))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radiusCard)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false))
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome()
     }
 }

@@ -59,42 +59,16 @@ package struct AppUpdateSheet: View {
         }
         .padding(Theme.spacing12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Theme.surfaceSubtle,
-            in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-        )
-        .overlay(subtleCardStroke)
+        .cardChrome(fill: Theme.surfaceSubtle, cornerRadius: Theme.radiusSurface, showsShadow: false)
     }
 
     private func upToDateDetailView(current: String, latest: String) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacing6) {
-            HStack {
-                Text("当前版本")
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textSecondary)
-                Spacer()
-                Text(current)
-                    .font(Theme.fontCaptionMono)
-                    .foregroundStyle(Theme.textPrimary)
-                    .monospacedDigit()
-            }
-            HStack {
-                Text("最新正式版")
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textSecondary)
-                Spacer()
-                Text(latest)
-                    .font(Theme.fontCaptionMono)
-                    .foregroundStyle(Theme.textPrimary)
-                    .monospacedDigit()
-            }
+            KeyValueRow(label: "当前版本", value: current, valueFont: Theme.fontCaptionMono)
+            KeyValueRow(label: "最新正式版", value: latest, valueFont: Theme.fontCaptionMono)
         }
         .padding(Theme.spacing12)
-        .background(
-            Theme.surfaceSubtle,
-            in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-        )
-        .overlay(subtleCardStroke)
+        .cardChrome(fill: Theme.surfaceSubtle, cornerRadius: Theme.radiusSurface, showsShadow: false)
     }
 
     private func releaseDetailView(_ info: AppUpdateReleaseInfo, showDevHint: Bool) -> some View {
@@ -145,11 +119,7 @@ package struct AppUpdateSheet: View {
                 }
             }
             .padding(Theme.spacing12)
-            .background(
-                Theme.surfaceSubtle,
-                in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-            )
-            .overlay(subtleCardStroke)
+            .cardChrome(fill: Theme.surfaceSubtle, cornerRadius: Theme.radiusSurface, showsShadow: false)
         }
     }
 
@@ -166,11 +136,7 @@ package struct AppUpdateSheet: View {
             }
             .padding(Theme.spacing12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                Theme.surfaceSubtle,
-                in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-            )
-            .overlay(subtleCardStroke)
+            .cardChrome(fill: Theme.surfaceSubtle, cornerRadius: Theme.radiusSurface, showsShadow: false)
         }
     }
 
@@ -189,11 +155,7 @@ package struct AppUpdateSheet: View {
             }
             .padding(Theme.spacing12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                Theme.surfaceSubtle,
-                in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-            )
-            .overlay(subtleCardStroke)
+            .cardChrome(fill: Theme.surfaceSubtle, cornerRadius: Theme.radiusSurface, showsShadow: false)
 
             Text(
                 updater.canInstallInPlace
@@ -219,11 +181,7 @@ package struct AppUpdateSheet: View {
             }
             .padding(Theme.spacing12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                Theme.surfaceSubtle,
-                in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-            )
-            .overlay(subtleCardStroke)
+            .cardChrome(fill: Theme.surfaceSubtle, cornerRadius: Theme.radiusSurface, showsShadow: false)
         }
     }
 
@@ -232,23 +190,7 @@ package struct AppUpdateSheet: View {
             if let release {
                 versionSummaryCard(release)
             }
-            Text(message)
-                .font(Theme.fontBody)
-                .foregroundStyle(Theme.danger)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(Theme.spacing12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    Theme.danger.opacity(Theme.tintFillOpacity),
-                    in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-                        .strokeBorder(
-                            Theme.danger.opacity(Theme.tintBorderOpacity),
-                            lineWidth: Theme.hairlineWidth
-                        )
-                )
+            NoticeBox(tone: .danger, icon: "exclamationmark.triangle", detail: message)
         }
     }
 
@@ -276,11 +218,7 @@ package struct AppUpdateSheet: View {
             }
         }
         .padding(Theme.spacing12)
-        .background(
-            Theme.surfaceSubtle,
-            in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-        )
-        .overlay(subtleCardStroke)
+        .cardChrome(fill: Theme.surfaceSubtle, cornerRadius: Theme.radiusSurface, showsShadow: false)
     }
 
     private func releaseNotesBox(_ notes: String) -> some View {
@@ -293,16 +231,7 @@ package struct AppUpdateSheet: View {
         }
         .frame(maxHeight: Theme.updateReleaseNotesMaxHeight)
         .padding(Theme.spacing12)
-        .background(
-            Theme.surfaceSubtle,
-            in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-        )
-        .overlay(subtleCardStroke)
-    }
-
-    private var subtleCardStroke: some View {
-        RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-            .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false), lineWidth: Theme.hairlineWidth)
+        .cardChrome(fill: Theme.surfaceSubtle, cornerRadius: Theme.radiusSurface, showsShadow: false)
     }
 
     private func downloadReadout(_ progress: AppUpdateDownloadProgress) -> String {

@@ -52,28 +52,19 @@ struct SpaceSnapshotsSheet: View {
     }
 
     private var honestyNote: some View {
-        HStack(alignment: .top, spacing: Theme.spacing8) {
-            Image(systemName: "info.circle")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.accent)
-            Text(
+        NoticeBox(
+            tone: .info,
+            icon: "info.circle",
+            detail:
                 "本地快照由 macOS 或时间机器创建，常计入 APFS 可清除空间。"
-                    + "因删除快照不可移入废纸篓且不可撤销，Rinse 仅提供只读查看。"
-            )
-            .font(Theme.fontMicro)
-            .foregroundStyle(Theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(Theme.spacing12)
-        .background(Theme.accentSubtle, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
+                + "因删除快照不可移入废纸篓且不可撤销，Rinse 仅提供只读查看。",
+            showsBorder: false
+        )
     }
 
     @ViewBuilder private var content: some View {
         if space.isLoadingSnapshots, space.snapshotReport == nil {
-            ProgressView("正在读取本地快照…")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textSecondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            CenteredLoadingState(title: "正在读取本地快照…")
         } else if let report = space.snapshotReport, report.apfsSupported, !report.snapshots.isEmpty {
             snapshotList(report.snapshots)
         } else {
@@ -102,10 +93,17 @@ struct SpaceSnapshotsSheet: View {
                     .truncationMode(.middle)
 
                 HStack(spacing: Theme.spacing6) {
-                    badge(snapshot.kindLabel, foreground: Theme.textSecondary, background: Theme.surfaceRaised)
+                    StatusBadge(
+                        title: snapshot.kindLabel,
+                        foreground: Theme.textSecondary,
+                        background: Theme.surfaceRaised
+                    )
                     if snapshot.purgeable {
-                        badge(
-                            "可清除", foreground: Theme.caution, background: Theme.caution.opacity(Theme.tintFillOpacity))
+                        StatusBadge(
+                            title: "可清除",
+                            foreground: Theme.caution,
+                            background: Theme.caution.opacity(Theme.tintFillOpacity)
+                        )
                     }
                     Text(timestampLine(snapshot))
                         .font(Theme.fontMicro)
@@ -127,23 +125,12 @@ struct SpaceSnapshotsSheet: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.accent)
+                .buttonStyle(AccentLinkButtonStyle(font: Theme.fontMicro))
             }
         }
         .padding(Theme.spacing12)
         .frame(minHeight: Theme.spaceSnapshotRowMinHeight)
         .background(Theme.surfaceSubtle, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
-    }
-
-    private func badge(_ title: String, foreground: Color, background: Color) -> some View {
-        Text(title)
-            .font(Theme.fontMicro)
-            .foregroundStyle(foreground)
-            .padding(.horizontal, Theme.spacing6)
-            .padding(.vertical, Theme.spacing2)
-            .background(background, in: Capsule())
     }
 
     private func timestampLine(_ snapshot: SpaceApfsSnapshot) -> String {

@@ -25,7 +25,11 @@ struct SpaceView: View {
                 onBackToIntro: backToIntro,
                 onChooseDirectory: chooseDirectory
             )
-            content
+            NavigationPushStage(
+                isPushed: space.phase != .intro,
+                root: { introContent },
+                detail: { pushedContent }
+            )
         }
         .background(Theme.background)
         .sheet(isPresented: $space.isShowingConfirmSheet) {
@@ -35,6 +39,7 @@ struct SpaceView: View {
             SpaceSnapshotsSheet(space: space)
         }
         .focusable()
+        .focusEffectDisabled()
         .focused($isFocused)
         .onAppear {
             isFocused = true
@@ -42,27 +47,104 @@ struct SpaceView: View {
         .onKeyPress(phases: .down) { press in
             handleKey(press)
         }
-        .animation(reduceMotion ? nil : Theme.gentleSpring, value: space.phase)
-        .animation(reduceMotion ? nil : Theme.gentleSpring, value: space.effectiveStagedEntries.isEmpty)
     }
 
-    private var content: some View {
+    private var pushedStageID: Int {
+        switch space.phase {
+        case .scanning: 1
+        case .browsing: 2
+        case .failed: 3
+        case .intro: 0
+        }
+    }
+
+    private var introContent: some View {
         GeometryReader { proxy in
-            if space.phase == .browsing {
-                browsingContent(containerHeight: proxy.size.height)
-            } else {
-                // 初始 / 扫描中 / 失败三态是整屏仪表台，必须贴合窗口高度、不出现滚动。
-                nonBrowsingContent
-                    .pageContentFrame(scrollableMinHeight: proxy.size.height)
-            }
+            SpaceIntroView(
+                disk: disk,
+                itemCounts: space.quickDirectoryItemCounts,
+                onLoadItemCounts: { groups in
+                    await space.loadQuickDirectoryItemCountsIfNeeded(for: groups)
+                },
+                onScan: { scope, mode in
+                    Task { await space.startScan(scope: scope, initialMode: mode) }
+                },
+                onChoose: chooseDirectory,
+                onOpenSnapshots: { space.openSnapshotsSheet() }
+            )
+            .pageContentFrame(scrollableMinHeight: proxy.size.height)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var pushedContent: some View {
+        GeometryReader { proxy in
+            ZStack {
+                switch space.phase {
+                case .browsing:
+                    browsingContent(containerHeight: proxy.size.height)
+                        .animation(
+                            reduceMotion ? nil : Theme.gentleSpring,
+                            value: space.effectiveStagedEntries.isEmpty
+                        )
+                case .scanning:
+                    SpaceScanProgressView(space: space)
+                        .pageContentFrame(scrollableMinHeight: proxy.size.height)
+                case .failed(let message):
+                    SpaceFailureView(
+                        message: message,
+                        onRetry: { Task { await space.retryScan() } },
+                        onReset: { Task { await space.resetToIntro() } }
+                    )
+                    .pageContentFrame(scrollableMinHeight: proxy.size.height)
+                case .intro:
+                    EmptyView()
+                }
+            }
+            .id(pushedStageID)
+            .background(Theme.background)
+            .transition(Theme.pageRevealTransition(reduceMotion: reduceMotion))
+            .animation(Theme.pageRevealAnimation(reduceMotion: reduceMotion), value: pushedStageID)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private static let primaryModes: [SpaceViewModel.Mode] = [
+        .directory, .largeFiles, .staleFiles, .duplicates,
+    ]
+
+    private var browsingModeBar: some View {
+        HStack(spacing: Theme.spacing12) {
+            SegmentedPillControl(
+                options: Self.primaryModes,
+                selection: space.mode,
+                title: \.title,
+                onSelect: { mode in Task { await space.selectMode(mode) } }
+            )
+            Spacer()
+        }
     }
 
     @ViewBuilder
     private func browsingContent(containerHeight: CGFloat) -> some View {
         if space.mode == .duplicates {
             VStack(spacing: Theme.cardGap) {
+                browsingModeBar
+                    .padding(.horizontal, Theme.pagePadding)
+
+                if let report = space.lastApplyReport {
+                    SpaceApplyResultBanner(
+                        report: report,
+                        rollback: space.lastRollbackReport,
+                        review: space.lastReview,
+                        isBusy: space.isApplying,
+                        onRollback: { Task { await space.rollbackLastApply() } },
+                        onOpenTrash: FinderActions.openTrash,
+                        onDismiss: { space.dismissApplyResult() }
+                    )
+                    .padding(.horizontal, Theme.pagePadding)
+                }
+
                 ScrollView(.vertical) {
                     resultsStage
                         .padding(.horizontal, Theme.pagePadding)
@@ -88,6 +170,20 @@ struct SpaceView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
             VStack(spacing: Theme.cardGap) {
+                browsingModeBar
+
+                if let report = space.lastApplyReport {
+                    SpaceApplyResultBanner(
+                        report: report,
+                        rollback: space.lastRollbackReport,
+                        review: space.lastReview,
+                        isBusy: space.isApplying,
+                        onRollback: { Task { await space.rollbackLastApply() } },
+                        onOpenTrash: FinderActions.openTrash,
+                        onDismiss: { space.dismissApplyResult() }
+                    )
+                }
+
                 HStack(alignment: .top, spacing: Theme.cardGap) {
                     resultsStage
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -127,7 +223,7 @@ struct SpaceView: View {
                         await space.reloadAfterExclusion(entry)
                     }
                 }
-            }
+            },
         )
     }
 
@@ -144,6 +240,7 @@ struct SpaceView: View {
             sameNameCount: sameNameCount,
             isDirectoryMode: space.mode == .directory,
             isStaged: selected.map { space.stagedEntries[$0.id] != nil } ?? false,
+            hasStagedItems: !space.effectiveStagedEntries.isEmpty,
             canStage: selected.map { space.canStage($0) } ?? false,
             isApplying: space.isApplying,
             onLoadTopChildren: { entry in
@@ -164,6 +261,9 @@ struct SpaceView: View {
                 }
                 space.requestApply()
             },
+            onToggleStage: { entry in
+                space.toggleStage(entry)
+            },
             onGuide: { space.guide($0) }
         )
     }
@@ -176,34 +276,6 @@ struct SpaceView: View {
             } else {
                 await space.resetToIntro()
             }
-        }
-    }
-
-    @ViewBuilder private var nonBrowsingContent: some View {
-        switch space.phase {
-        case .intro:
-            SpaceIntroView(
-                disk: disk,
-                itemCounts: space.quickDirectoryItemCounts,
-                onLoadItemCounts: { groups in
-                    await space.loadQuickDirectoryItemCountsIfNeeded(for: groups)
-                },
-                onScan: { scope, mode in
-                    Task { await space.startScan(scope: scope, initialMode: mode) }
-                },
-                onChoose: chooseDirectory,
-                onOpenSnapshots: { space.openSnapshotsSheet() }
-            )
-        case .scanning:
-            SpaceScanProgressView(space: space)
-        case .failed(let message):
-            SpaceFailureView(
-                message: message,
-                onRetry: { Task { await space.retryScan() } },
-                onReset: { Task { await space.resetToIntro() } }
-            )
-        case .browsing:
-            EmptyView()
         }
     }
 

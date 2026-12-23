@@ -2,14 +2,6 @@ import Foundation
 import Observation
 import RinseContract
 
-/// 主窗口顶层页面路由。
-package enum AppRoute: Equatable, Sendable {
-    case overview
-    case scan
-    case uninstall
-    case space
-}
-
 /// 界面状态：系统读数（每秒一帧），以及扫描（同一时刻只有一个在跑）。
 ///
 /// 这里不碰 AppKit，也不知道内核是怎么调用的：窗口与系统事件由视图转进来，内核经由
@@ -17,32 +9,6 @@ package enum AppRoute: Equatable, Sendable {
 @MainActor
 @Observable
 package final class AppModel {
-    /// 扫描进行到哪一步。
-    package enum ScanPhase: Equatable, Sendable {
-        /// 还没扫描过。
-        case idle
-        case scanning
-        /// 最近一次扫描成功，结果在 ``AppModel/lastScan``。
-        case done
-        /// 最近一次扫描失败，附给人看的原因。
-        case failed(String)
-    }
-
-    /// 一键清理进行到哪一步。
-    package enum CleanPhase: Equatable, Sendable {
-        /// 没有正在进行的清理，也没有上一次清理的结果。
-        case idle
-        /// 正在把文件移入废纸篓。
-        case applying
-        /// 最近一次清理完成，附完整报告。
-        case applied(ApplyReport)
-        /// 正在按 journal 逆序放回。
-        case rollingBack(batchID: String)
-        /// 最近一次撤销完成，附完整报告。
-        case rolledBack(RollbackReport)
-        /// 清理或撤销失败，附给人看的原因。
-        case failed(String)
-    }
 
     /// 采样节奏。内核按这个节奏识别「隔了太久」的样本（见 `rinse.h` 的 `rinse_sample_json`）。
     private static let sampleInterval: Duration = .seconds(1)
@@ -363,28 +329,10 @@ package final class AppModel {
 
     // MARK: 路由与扫描
 
-    /// 返回概览首页；若正在扫描，任务继续在后台完成。
-    package func openOverview() {
+    /// 供跨文件路由扩展统一切换主路由，同时收起概览内的内存子页。
+    func switchRoute(_ next: AppRoute) {
         isShowingMemoryDrain = false
-        route = .overview
-    }
-
-    /// 切到独立扫描页展示最近一次扫描结果（或当前状态）。
-    package func openScanResults() {
-        isShowingMemoryDrain = false
-        route = .scan
-    }
-
-    /// 切到软件卸载页；不会打断后台扫描。
-    package func openUninstall() {
-        isShowingMemoryDrain = false
-        route = .uninstall
-    }
-
-    /// 切到空间透视页；不触发扫描，也不打断后台空间扫描。
-    package func openSpace() {
-        isShowingMemoryDrain = false
-        route = .space
+        route = next
     }
 
     /// 切到独立扫描页；若未在扫描且内核兼容则触发扫描，若已在扫描中则仅切回扫描页。
@@ -421,14 +369,6 @@ package final class AppModel {
         } catch {
             scanStartedAt = nil
             scanPhase = .failed(error.localizedDescription)
-        }
-    }
-
-    /// 当前是否正在清理或撤销：期间要锁住重扫与勾选，防止并发重入。
-    package var isCleaning: Bool {
-        switch cleanPhase {
-        case .applying, .rollingBack: return true
-        case .idle, .applied, .rolledBack, .failed: return false
         }
     }
 

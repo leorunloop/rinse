@@ -8,6 +8,7 @@ struct SpaceInspectorCard: View {
     let sameNameCount: Int
     let isDirectoryMode: Bool
     let isStaged: Bool
+    let hasStagedItems: Bool
     let canStage: Bool
     let isApplying: Bool
     let onLoadTopChildren: (SpaceEntry) async -> [SpaceEntry]
@@ -15,6 +16,7 @@ struct SpaceInspectorCard: View {
     let onPreview: (SpaceEntry) -> Void
     let onReveal: (SpaceEntry) -> Void
     let onTrash: (SpaceEntry) -> Void
+    let onToggleStage: (SpaceEntry) -> Void
     let onGuide: (SpaceGuideTarget) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
@@ -32,12 +34,7 @@ struct SpaceInspectorCard: View {
             maxHeight: .infinity,
             alignment: .top
         )
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false))
-        }
-        .shadow(color: Theme.cardShadow, radius: Theme.cardShadowRadius, x: 0, y: Theme.cardShadowY)
+        .cardChrome()
         .task(id: entry?.path) {
             thumbnail = nil
             topChildren = []
@@ -122,14 +119,13 @@ struct SpaceInspectorCard: View {
                     .monospacedDigit()
                 Spacer(minLength: Theme.spacing4)
                 if isDirectoryMode {
-                    Text("占当前目录 \(sharePercent(entry))")
-                        .font(Theme.fontMicro)
-                        .foregroundStyle(Theme.accent)
-                        .monospacedDigit()
-                        .padding(.horizontal, Theme.spacing8)
-                        .padding(.vertical, Theme.spacing4)
-                        .background(Theme.accentSubtle, in: Capsule())
-                        .fixedSize()
+                    StatusBadge(
+                        title: "占当前目录 \(sharePercent(entry))",
+                        foreground: Theme.accent,
+                        background: Theme.accentSubtle,
+                        horizontalPadding: Theme.spacing8
+                    )
+                    .monospacedDigit()
                 }
             }
 
@@ -173,10 +169,8 @@ struct SpaceInspectorCard: View {
                         Text("进入目录")
                         Image(systemName: "chevron.right")
                     }
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.accent)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AccentLinkButtonStyle())
             }
 
             VStack(spacing: Theme.spacing8) {
@@ -221,16 +215,21 @@ struct SpaceInspectorCard: View {
 
     private func thumbnailPreview(_ image: NSImage, entry: SpaceEntry) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-        return Image(nsImage: image)
-            .resizable()
-            .scaledToFill()
-            .frame(maxWidth: .infinity)
-            .frame(height: Theme.spaceInspectorPreviewHeight)
-            .background(Theme.surfaceSubtle)
-            .clipShape(shape)
-            .contentShape(shape)
-            .onTapGesture { onPreview(entry) }
-            .help("点击快速查看")
+        return Button {
+            onPreview(entry)
+        } label: {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(maxWidth: .infinity)
+                .frame(height: Theme.spaceInspectorPreviewHeight)
+                .background(Theme.surfaceSubtle)
+                .clipShape(shape)
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .help("点击快速查看")
+        .accessibilityLabel("快速查看 \(entry.name)")
     }
 
     private func detailsSection(_ entry: SpaceEntry) -> some View {
@@ -239,9 +238,9 @@ struct SpaceInspectorCard: View {
                 .font(Theme.fontMicro)
                 .foregroundStyle(Theme.textTertiary(for: contrast))
 
-            metaRow("最后修改", value: modifiedValue(entry))
+            KeyValueRow(label: "最后修改", value: modifiedValue(entry))
             if let creationDateText {
-                metaRow("创建时间", value: creationDateText)
+                KeyValueRow(label: "创建时间", value: creationDateText)
             }
 
             HStack(alignment: .center, spacing: Theme.spacing8) {
@@ -266,20 +265,6 @@ struct SpaceInspectorCard: View {
                 .buttonStyle(.plain)
                 .help("在 Finder 中显示位置")
             }
-        }
-    }
-
-    private func metaRow(_ label: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.spacing8) {
-            Text(label)
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
-            Spacer(minLength: Theme.spacing8)
-            Text(value)
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textPrimary)
-                .monospacedDigit()
-                .lineLimit(1)
         }
     }
 
@@ -326,9 +311,7 @@ struct SpaceInspectorCard: View {
             Spacer(minLength: 0)
             if let guide = entry.guide, guide != .unknown {
                 Button(guide == .clean ? "前往清理" : "前往卸载") { onGuide(guide) }
-                    .buttonStyle(.plain)
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.accent)
+                    .buttonStyle(AccentLinkButtonStyle())
             }
         }
         .padding(.horizontal, Theme.spacing12)
@@ -340,72 +323,28 @@ struct SpaceInspectorCard: View {
     }
 
     private func actionsSection(_ entry: SpaceEntry) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-        return HStack(spacing: Theme.spacing8) {
-            if entry.kind != .dir {
-                Button {
-                    onPreview(entry)
-                } label: {
-                    Image(systemName: "eye")
-                        .font(Theme.fontCaption)
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(width: Theme.spaceInspectorButtonHeight, height: Theme.spaceInspectorButtonHeight)
-                        .background(Theme.segmentedTrack, in: shape)
-                        .contentShape(shape)
-                }
-                .buttonStyle(.plain)
-                .help("快速查看 (空格)")
-                .accessibilityLabel("快速查看")
-            }
-
-            Button {
-                onReveal(entry)
-            } label: {
-                Label("Finder", systemImage: "arrow.up.forward.square")
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(
-                        minWidth: entry.kind == .dir
-                            ? Theme.spaceInspectorFinderMinWidth
-                            : Theme.spaceInspectorFileFinderMinWidth,
-                        minHeight: Theme.spaceInspectorButtonHeight
-                    )
-                    .padding(.horizontal, Theme.spacing8)
-                    .background(Theme.segmentedTrack, in: shape)
-                    .contentShape(shape)
-            }
-            .buttonStyle(.plain)
-            .help("在 Finder 中显示")
-
-            Button {
-                onTrash(entry)
-            } label: {
-                Label(isStaged ? "审阅移入" : "移入废纸篓", systemImage: "trash")
-                    .font(Theme.fontAction)
-                    .foregroundStyle(Theme.onAccent)
-                    .frame(maxWidth: .infinity, minHeight: Theme.spaceInspectorButtonHeight)
-                    .background(Theme.accent, in: shape)
-                    .contentShape(shape)
-            }
-            .buttonStyle(.plain)
-            .opacity(!canStage || isApplying ? Theme.disabledOpacity : 1)
-            .disabled(!canStage || isApplying)
-        }
+        SpaceInspectorActionBar(
+            entry: entry,
+            isStaged: isStaged,
+            hasStagedItems: hasStagedItems,
+            canStage: canStage,
+            isApplying: isApplying,
+            onPreview: onPreview,
+            onReveal: onReveal,
+            onTrash: onTrash,
+            onToggleStage: onToggleStage
+        )
     }
 
     private var emptyCard: some View {
-        VStack(spacing: Theme.spacing8) {
+        CenteredMessage(
+            title: "选中任意项目查看详情",
+            detail: "支持方向键切换与空格快速查看"
+        ) {
             Image(systemName: "doc.text.magnifyingglass")
                 .font(Theme.fontMessageIcon)
                 .foregroundStyle(Theme.textTertiary(for: contrast))
-            Text("选中任意项目查看详情")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textSecondary)
-            Text("支持方向键切换与空格快速查看")
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(Theme.spacing24)
     }
 

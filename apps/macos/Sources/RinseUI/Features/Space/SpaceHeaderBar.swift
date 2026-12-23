@@ -1,10 +1,10 @@
+import RinseContract
 import SwiftUI
 
-/// 空间页 52pt 统一顶栏：遵循全站统一导航规则，并在浏览结果态承接主视角切换与范围操作。
+/// 空间页 52pt 统一顶栏：全局五段胶囊常驻居中，左槽仅在 `RINSE` 与 `< 返回` 间切换。
 ///
-/// 一级页（初始入口、失败态）左侧放 `RINSE` 字标、中间显示四段主导航；
-/// 扫描中左侧放短标题、右侧放整秒计时与取消胶囊；
-/// 浏览结果态左侧切为 `< 空间`、中间居中四段视角胶囊、右侧放范围切换/本地快照/刷新。
+/// 局部四段视角切换（目录 / 大文件 / 久未变动 / 重复文件）已下沉到内容区顶部工具行，
+/// 避免与全局导航抢占同一槽位；本顶栏不挂整栏动画，避免返回时文字重影或抖动。
 struct SpaceHeaderBar: View {
     let space: SpaceViewModel
     let isFullScreen: Bool
@@ -14,11 +14,6 @@ struct SpaceHeaderBar: View {
     var onChooseDirectory: () -> Void = {}
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let primaryModes: [SpaceViewModel.Mode] = [
-        .directory, .largeFiles, .staleFiles, .duplicates,
-    ]
 
     private var showsBack: Bool {
         Self.showsBack(in: space.phase)
@@ -46,12 +41,15 @@ struct SpaceHeaderBar: View {
         return "查找\(targetMode.title)"
     }
 
-    /// 仅浏览结果态在左侧显示 `<` 返回按钮；扫描中统一收口到右上角「取消」胶囊，避免双退出歧义。
+    /// 扫描中与浏览结果态统一在左侧显示 `<` 返回按钮，右上角不再重复放「取消」胶囊。
     package static func showsBack(in phase: SpaceViewModel.Phase) -> Bool {
-        phase == .browsing
+        switch phase {
+        case .scanning, .browsing: true
+        case .intro, .failed: false
+        }
     }
 
-    /// 一级页显示四段胶囊；二级子页（扫描中、浏览结果态）隐藏胶囊以专注当前任务。
+    /// 聚焦模式：仅在一级态（入口、失败）显示全局五段胶囊，二级任务页让出顶栏。
     package static func showsTopNav(in phase: SpaceViewModel.Phase) -> Bool {
         switch phase {
         case .intro, .failed: true
@@ -62,28 +60,11 @@ struct SpaceHeaderBar: View {
     var body: some View {
         HStack(alignment: .center, spacing: Theme.spacing4) {
             if showsBack {
-                Button(action: onBackToIntro) {
-                    Image(systemName: "chevron.left")
-                }
-                .buttonStyle(IconButtonStyle())
-                .keyboardShortcut(.cancelAction)
-                .help("返回空间首页 (Esc)")
-                .accessibilityLabel("返回空间首页")
-
-                Text(pageTitle)
-                    .font(Theme.fontAction)
-                    .foregroundStyle(Theme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-            } else if space.phase == .scanning {
-                Text(pageTitle)
-                    .font(Theme.fontAction)
-                    .foregroundStyle(Theme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
+                ChromeBackButton(title: pageTitle, action: onBackToIntro)
+                    .help(space.phase == .scanning ? "取消扫描并返回空间首页 (Esc)" : "返回空间首页 (Esc)")
+                    .accessibilityLabel(space.phase == .scanning ? "取消扫描并返回空间首页" : "返回空间首页")
             } else {
-                Text("RINSE")
-                    .font(Theme.fontAction)
-                    .tracking(Theme.trackingWordmark)
-                    .foregroundStyle(Theme.textPrimary)
+                BrandWordmark()
             }
 
             Spacer(minLength: Theme.spacing16)
@@ -91,51 +72,6 @@ struct SpaceHeaderBar: View {
             trailingStatus
         }
         .pageHeaderChrome(isFullScreen: isFullScreen)
-        .overlay(alignment: .center) {
-            if space.phase == .browsing {
-                browsingModePill
-            }
-        }
-    }
-
-    private var browsingModePill: some View {
-        HStack(spacing: 0) {
-            ForEach(Self.primaryModes, id: \.title) { mode in
-                Button {
-                    Task { await space.selectMode(mode) }
-                } label: {
-                    Text(mode.title)
-                        .font(Theme.fontCaption)
-                        .foregroundStyle(
-                            space.mode == mode ? Theme.textPrimary : Theme.textSecondary
-                        )
-                        .padding(.horizontal, Theme.spacing12)
-                        .padding(.vertical, Theme.spacing6)
-                        .background {
-                            if space.mode == mode {
-                                Capsule()
-                                    .fill(Theme.surface)
-                                    .shadow(
-                                        color: Theme.cardShadow,
-                                        radius: Theme.segmentedShadowRadius,
-                                        x: 0,
-                                        y: Theme.segmentedShadowY
-                                    )
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(space.mode == mode ? [.isSelected] : [])
-            }
-        }
-        .padding(Theme.segmentedPadding)
-        .background(Capsule().fill(Theme.segmentedTrack))
-        .fixedSize()
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
-            value: space.mode
-        )
     }
 
     @ViewBuilder private var trailingStatus: some View {
@@ -144,18 +80,7 @@ struct SpaceHeaderBar: View {
                 .font(Theme.fontCaption)
                 .foregroundStyle(Theme.accent)
         } else if space.phase == .scanning {
-            HStack(spacing: Theme.spacing12) {
-                Text(DisplayFormat.elapsedClock(seconds: Int((space.progress?.elapsedMs ?? 0) / 1_000)))
-                    .font(Theme.fontCaptionMono)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                Button("取消", action: onBackToIntro)
-                    .buttonStyle(SecondaryButtonStyle())
-                    .keyboardShortcut(.cancelAction)
-                    .help("取消扫描并返回空间首页 (Esc)")
-                    .accessibilityLabel("取消扫描并返回空间首页")
-            }
+            SpaceScanElapsedClock(space: space, contrast: contrast)
         } else if space.phase == .browsing {
             browsingControls
         }
@@ -167,14 +92,14 @@ struct SpaceHeaderBar: View {
             Button(snapshotsButtonTitle) {
                 space.openSnapshotsSheet()
             }
-            .buttonStyle(SpaceGhostToolbarButtonStyle())
+            .buttonStyle(ChromeGhostToolbarButtonStyle())
             Button {
                 Task { await space.rescan() }
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .font(Theme.fontCaption)
             }
-            .buttonStyle(SpaceGhostIconButtonStyle())
+            .buttonStyle(ChromeGhostIconButtonStyle())
             .help("重新扫描")
             .accessibilityLabel("重新扫描")
         }
@@ -182,35 +107,12 @@ struct SpaceHeaderBar: View {
     }
 
     private var scopeMenu: some View {
-        Menu {
-            Button("切换目录…") {
-                onChooseDirectory()
-            }
-            .help(isFullDiskAccess ? "选择要分析的目录" : "选择目录后，macOS 可能请求访问权限")
-            Divider()
-            Button("主目录 (~)") {
-                Task { await space.startScan(scope: .home) }
-            }
-            Button("整个磁盘") {
-                Task { await space.startScan(scope: .fullDisk) }
-            }
-        } label: {
-            HStack(spacing: Theme.spacing4) {
-                Text(space.scopeTitle)
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textPrimary)
-                Image(systemName: "chevron.down")
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-            }
-            .padding(.horizontal, Theme.spacing8)
-            .frame(minHeight: Theme.spacing28, maxHeight: Theme.spacing28)
-            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        SpaceScopeMenuButton(
+            scopeTitle: space.scopeTitle,
+            isFullDiskAccess: isFullDiskAccess,
+            onChooseDirectory: onChooseDirectory,
+            onSelectScope: { scope in Task { await space.startScan(scope: scope) } }
+        )
     }
 
     private var snapshotsButtonTitle: String {
@@ -221,37 +123,70 @@ struct SpaceHeaderBar: View {
     }
 }
 
-/// 顶栏右上角无边框轻量文字按钮：常态透明，悬停出现极浅暖灰底。
-private struct SpaceGhostToolbarButtonStyle: ButtonStyle {
+/// 顶栏目录范围下拉菜单：与相邻 `ChromeGhostToolbarButtonStyle` 保持一致的悬停暖灰底反馈。
+private struct SpaceScopeMenuButton: View {
+    let scopeTitle: String
+    let isFullDiskAccess: Bool
+    let onChooseDirectory: () -> Void
+    let onSelectScope: (SpaceScanScope) -> Void
+
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var isHovered = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.fontCaption)
-            .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
+    var body: some View {
+        Menu {
+            Button("切换目录…") {
+                onChooseDirectory()
+            }
+            .help(isFullDiskAccess ? "选择要分析的目录" : "选择目录后，macOS 可能请求访问权限")
+            Divider()
+            Button("主目录 (~)") {
+                onSelectScope(.home)
+            }
+            Button("整个磁盘") {
+                onSelectScope(.fullDisk)
+            }
+        } label: {
+            HStack(spacing: Theme.spacing4) {
+                Text(scopeTitle)
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
+                Image(systemName: "chevron.down")
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+            }
             .padding(.horizontal, Theme.spacing8)
-            .frame(minHeight: Theme.spacing28)
+            .frame(minHeight: Theme.spacing28, maxHeight: Theme.spacing28)
             .background(
                 isHovered ? Theme.segmentedTrack : Color.clear,
                 in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
             )
-            .opacity(configuration.isPressed ? Theme.pressedOpacity : 1)
             .contentShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
-            .onReliableHover { isHovered = $0 }
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onReliableHover { isHovered = $0 }
     }
 }
 
-/// 顶栏右上角无边框轻量图标按钮：常态透明，悬停出现圆形浅暖灰底。
-private struct SpaceGhostIconButtonStyle: ButtonStyle {
-    @State private var isHovered = false
+/// 独立订阅扫描进度的耗时读数，隔离高频刷新，避免连带重绘顶栏左侧的 `ChromeBackButton`。
+private struct SpaceScanElapsedClock: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let space: SpaceViewModel
+    let contrast: ColorSchemeContrast
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
-            .frame(width: Theme.spacing28, height: Theme.spacing28)
-            .background(isHovered ? Theme.segmentedTrack : Color.clear, in: Circle())
-            .opacity(configuration.isPressed ? Theme.pressedOpacity : 1)
-            .contentShape(Circle())
-            .onReliableHover { isHovered = $0 }
+    var body: some View {
+        let clock = DisplayFormat.elapsedClock(seconds: Int((space.progress?.elapsedMs ?? 0) / 1_000))
+        Text(clock)
+            .font(Theme.fontCaptionMono)
+            .foregroundStyle(Theme.textTertiary(for: contrast))
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: Theme.numericTransitionDuration),
+                value: clock
+            )
     }
 }

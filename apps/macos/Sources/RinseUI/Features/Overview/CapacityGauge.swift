@@ -209,6 +209,9 @@ struct CapacityGauge: View {
         .onChange(of: isScanning, initial: true) { _, scanning in
             updateShimmer(isActive: scanning)
         }
+        .onChange(of: reduceMotion) { _, _ in
+            updateShimmer(isActive: isScanning)
+        }
         .help(hoverTooltip)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)

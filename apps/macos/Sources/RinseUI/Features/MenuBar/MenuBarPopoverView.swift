@@ -31,7 +31,7 @@ package struct MenuBarPopoverView: View {
             }
             quickActions
             Divider()
-                .overlay(Theme.border)
+                .overlay(Theme.border(for: contrast))
             systemActions
         }
         .padding(Theme.spacing16)
@@ -49,31 +49,18 @@ package struct MenuBarPopoverView: View {
                 .font(Theme.fontCardIcon)
                 .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
-            Text("RINSE")
-                .font(Theme.fontCaption)
-                .tracking(Theme.trackingWordmark)
-                .foregroundStyle(Theme.textPrimary)
+            BrandWordmark(font: Theme.fontCaption)
             Spacer()
             if model.fullDiskAccess == .denied {
                 Button("权限受限") {
                     onActivateMainWindow()
                     model.presentFDAGuide()
                 }
-                .buttonStyle(.plain)
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.caution)
-                .padding(.horizontal, Theme.spacing8)
-                .padding(.vertical, Theme.spacing4)
-                .background(
-                    Theme.caution.opacity(Theme.tintFillOpacity),
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule()
-                        .strokeBorder(
-                            Theme.caution.opacity(Theme.tintBorderOpacity),
-                            lineWidth: Theme.hairlineWidth
-                        )
+                .buttonStyle(
+                    TintedPillButtonStyle(
+                        tint: Theme.caution,
+                        background: Theme.caution.opacity(Theme.tintFillOpacity)
+                    )
                 )
             }
         }
@@ -105,7 +92,7 @@ package struct MenuBarPopoverView: View {
         VStack(alignment: .leading, spacing: Theme.spacing4) {
             Text(title)
                 .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textTertiary)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
             Text(value)
                 .font(Theme.fontCardTitle)
                 .foregroundStyle(tint)
@@ -117,17 +104,7 @@ package struct MenuBarPopoverView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.spacing12)
-        .background(
-            Theme.surface,
-            in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-                .strokeBorder(
-                    Theme.cardBorder(for: contrast, isHovered: false),
-                    lineWidth: Theme.hairlineWidth
-                )
-        )
+        .cardChrome(cornerRadius: Theme.radiusSurface, showsShadow: false)
     }
 
     private func pendingBar(_ plan: PendingPlanSnapshot) -> some View {
@@ -142,7 +119,7 @@ package struct MenuBarPopoverView: View {
                     .foregroundStyle(Theme.textPrimary)
                 Text("约 \(DisplayFormat.byteCount(plan.reclaimableBytes)) · \(plan.itemCount) 项")
                     .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
             }
             Spacer(minLength: Theme.spacing4)
             Button("去查看") {
@@ -215,7 +192,7 @@ package struct MenuBarPopoverView: View {
     }
 }
 
-/// 菜单栏弹窗中的高频动作行：图标、标题与安静的右箭头在同一基线上。
+/// 菜单栏弹窗中的高频动作行：图标、标题与安静的右箭头在同一基线上，具备悬停与按压反馈。
 private struct MenuBarActionButton: View {
     let symbol: String
     let title: String
@@ -223,6 +200,8 @@ private struct MenuBarActionButton: View {
     let action: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
@@ -238,19 +217,21 @@ private struct MenuBarActionButton: View {
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(
+                        isHovered ? Theme.textSecondary : Theme.textTertiary(for: contrast)
+                    )
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, Theme.spacing12)
             .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight, alignment: .leading)
             .background(
-                Theme.surface,
+                isHovered ? Theme.surfaceSubtle : Theme.surface,
                 in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
                     .strokeBorder(
-                        Theme.cardBorder(for: contrast, isHovered: false),
+                        Theme.cardBorder(for: contrast, isHovered: isHovered),
                         lineWidth: Theme.hairlineWidth
                     )
             )
@@ -258,6 +239,8 @@ private struct MenuBarActionButton: View {
                 RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressedOpacityButtonStyle())
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+        .onReliableHover { isHovered = $0 }
     }
 }

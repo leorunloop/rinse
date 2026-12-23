@@ -107,6 +107,9 @@ package final class SpaceViewModel {
         lastDirectoryID ?? snapshot?.rootID
     }
 
+    /// 当前所在目录节点 ID；切片视角下为 `nil`。
+    package var currentDirectoryNodeID: UInt32? { currentDirectoryID }
+
     /// 开始扫描；已有会话会先释放。
     ///
     /// `initialMode` 决定扫描完成后的落点：`.directory` 加载根目录树，
@@ -172,15 +175,14 @@ package final class SpaceViewModel {
         await startScan(scope: scope, initialMode: mode)
     }
 
-    /// 回到首次引导态，并释放旧会话。
+    /// 回到首次引导态：同一帧先切换 UI 状态，再于后台释放旧会话。
     package func resetToIntro() async {
         scanGeneration += 1
-        let generation = scanGeneration
         scanTask?.cancel()
         scanTask = nil
         scanStartedAt = nil
-        await releaseSession()
-        guard isCurrent(generation) else { return }
+        let previousSession = sessionID
+        sessionID = nil
         phase = .intro
         scanTargetMode = .directory
         errorMessage = nil
@@ -195,6 +197,8 @@ package final class SpaceViewModel {
         resetDuplicateState()
         resetInsightState()
         resetStaging()
+        guard let previousSession else { return }
+        _ = try? await engine.freeSpaceSession(sessionId: previousSession)
     }
 
     /// 释放当前会话；重扫、取消和退出时使用。

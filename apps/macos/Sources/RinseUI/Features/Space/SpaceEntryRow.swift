@@ -67,11 +67,11 @@ struct SpaceEntryRow: View {
     }
 
     private var rowBackground: some View {
-        RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-            .fill(
-                isSelected
-                    ? Theme.railSelectedFill
-                    : (isHovered ? Theme.surfaceSubtle : Color.clear)
+        Color.clear
+            .listRowBackground(
+                isSelected: isSelected,
+                isHovered: isHovered,
+                cornerRadius: Theme.radiusSurface
             )
             .padding(.horizontal, Theme.spacing6)
             .padding(.vertical, Theme.spacing2)
@@ -137,19 +137,15 @@ struct SpaceEntryRow: View {
     }
 
     private var stageButton: some View {
-        Button(action: onToggleStage) {
-            Image(systemName: isStaged ? "checkmark.circle.fill" : "circle")
-                .font(Theme.fontBody)
-                .foregroundStyle(
-                    isStaged ? Theme.accent : Theme.textTertiary(for: contrast)
-                )
-                .frame(width: Theme.spacing20, height: Theme.spacing20)
-                .opacity(canStage ? 1 : Theme.disabledOpacity)
-        }
-        .buttonStyle(.plain)
-        .disabled(!canStage)
-        .help(stageHelp)
-        .accessibilityLabel(isStaged ? "取消暂存" : "暂存移入废纸篓")
+        SelectionCircleButton(
+            isSelected: isStaged,
+            isEnabled: canStage,
+            font: Theme.fontBody,
+            frameSize: Theme.spacing20,
+            accessibilityLabel: isStaged ? "取消选择" : "加入待清理",
+            helpText: stageHelp,
+            action: onToggleStage
+        )
     }
 
     private var subtitle: String {
@@ -188,7 +184,7 @@ struct SpaceEntryRow: View {
         if entry.tags.contains(.dataless) {
             return "仅在云端，不占本地空间"
         }
-        return isStaged ? "已暂存，移入废纸篓后可撤销" : "暂存，移入废纸篓后可撤销"
+        return isStaged ? "已加入待清理，移入废纸篓后可撤销" : "加入待清理，移入废纸篓后可撤销"
     }
 }
 
@@ -199,27 +195,20 @@ private struct SpaceTagChip: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        Text(label)
-            .font(Theme.fontMicro)
-            .foregroundStyle(Theme.textTertiary(for: contrast))
-            .padding(.horizontal, Theme.spacing4)
-            .padding(.vertical, Theme.spacing2)
-            .background(Theme.surfaceSubtle, in: Capsule())
-            .fixedSize()
+        StatusBadge(
+            title: label,
+            foreground: Theme.textTertiary(for: contrast),
+            background: Theme.surfaceSubtle,
+            horizontalPadding: Theme.spacing4
+        )
     }
 }
 
-/// 真实文件图标缓存；目录很多时避免每帧询问 Finder 图标服务。
+/// 真实文件图标缓存；委托给全局 `FileIconCache` 复用同一带上限缓存。
 @MainActor
 enum SpaceIconCache {
-    private static let cache = NSCache<NSString, NSImage>()
-
     static func icon(for path: String) -> NSImage {
-        let key = path as NSString
-        if let image = cache.object(forKey: key) { return image }
-        let image = NSWorkspace.shared.icon(forFile: path)
-        cache.setObject(image, forKey: key)
-        return image
+        FileIconCache.icon(for: path)
     }
 }
 

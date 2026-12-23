@@ -57,7 +57,7 @@ struct MemoryDrainSubprocessSection: View {
     private func singleRow(group: SubprocessGroup, target: SubprocessResetTarget) -> some View {
         HStack(alignment: .center, spacing: Theme.spacing12) {
             MemoryDrainIcon(
-                icon: MemoryDrainIconCache.icon(for: group.bundlePath),
+                icon: FileIconCache.optionalIcon(for: group.bundlePath),
                 size: Metrics.iconSize
             )
 
@@ -99,7 +99,7 @@ struct MemoryDrainSubprocessSection: View {
         } label: {
             HStack(alignment: .center, spacing: Theme.spacing12) {
                 MemoryDrainIcon(
-                    icon: MemoryDrainIconCache.icon(for: group.bundlePath),
+                    icon: FileIconCache.optionalIcon(for: group.bundlePath),
                     size: Metrics.iconSize
                 )
 

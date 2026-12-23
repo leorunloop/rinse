@@ -81,16 +81,14 @@ struct ScanApplyResultPage: View {
     private var statusBadge: some View {
         let tint = movedAnything ? Theme.safe : Theme.caution
 
-        return ZStack {
-            RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                .fill(tint.opacity(Theme.tintFillOpacity))
-
-            Image(systemName: movedAnything ? "checkmark" : "exclamationmark")
-                .font(Theme.fontCardIcon)
-                .foregroundStyle(tint)
-        }
-        .frame(width: Self.badgeSize, height: Self.badgeSize)
-        .accessibilityHidden(true)
+        return IconBadge(
+            systemName: movedAnything ? "checkmark" : "exclamationmark",
+            font: Theme.fontCardIcon,
+            foreground: tint,
+            background: tint.opacity(Theme.tintFillOpacity),
+            size: Self.badgeSize,
+            shape: .roundedRect()
+        )
     }
 
     /// 主标题只出现一次；有移出时把体积与遗留数量并到同一基线。
@@ -202,18 +200,7 @@ struct ScanApplyResultPage: View {
         }
         .padding(Theme.spacing32)
         .frame(maxWidth: Self.completionCardMaxWidth)
-        .background(Theme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-                .strokeBorder(Theme.cardBorder(for: contrast, isHovered: false), lineWidth: Theme.hairlineWidth)
-        )
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("全部清理完成，\(trashedCount) 项，约 \(trashedBytes)")

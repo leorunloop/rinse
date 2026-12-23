@@ -35,8 +35,13 @@ struct UninstallView: View {
                     }
                 }
             )
-            content
-                .pageContentFrame()
+            NavigationPushStage(isPushed: isShowingResult) {
+                browseContent
+                    .pageContentFrame()
+            } detail: {
+                resultContent
+                    .pageContentFrame()
+            }
         }
         .background(Theme.background)
         .overlay(dropOverlay)
@@ -68,7 +73,6 @@ struct UninstallView: View {
                 Task { await uninstall.executeOrphanCleanup() }
             }
         }
-        .animation(reduceMotion ? nil : Theme.gentleSpring, value: uninstall.executePhase)
     }
 
     private var isShowingResult: Bool {
@@ -88,41 +92,25 @@ struct UninstallView: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
-        if isShowingResult {
-            resultContent
-        } else {
-            VStack(spacing: Theme.spacing12) {
-                if let dropError = uninstall.dropError {
-                    HStack(spacing: Theme.spacing8) {
-                        Image(systemName: "info.circle")
-                            .font(Theme.fontInlineIcon)
-                            .foregroundStyle(Theme.caution)
-                        Text(dropError)
-                            .font(Theme.fontCaption)
-                            .foregroundStyle(Theme.textSecondary)
-                        Spacer()
-                        Button {
-                            uninstall.clearDropError()
-                        } label: {
-                            Image(systemName: "xmark")
-                        }
-                        .buttonStyle(IconButtonStyle())
-                        .accessibilityLabel("关闭提示")
+    private var browseContent: some View {
+        VStack(spacing: Theme.spacing12) {
+            if let dropError = uninstall.dropError {
+                NoticeBox(tone: .caution, icon: "info.circle", detail: dropError, showsBorder: false) {
+                    Button {
+                        uninstall.clearDropError()
+                    } label: {
+                        Image(systemName: "xmark")
                     }
-                    .padding(Theme.spacing12)
-                    .background(
-                        Theme.caution.opacity(Theme.tintFillOpacity),
-                        in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                    )
+                    .buttonStyle(IconButtonStyle())
+                    .accessibilityLabel("关闭提示")
                 }
-                modeBar
-                if uninstall.mode == .installedApps {
-                    installedContent
-                } else {
-                    OrphanResiduesView(orphans: uninstall.orphans) {
-                        isShowingOrphanConfirm = true
-                    }
+            }
+            modeBar
+            if uninstall.mode == .installedApps {
+                installedContent
+            } else {
+                OrphanResiduesView(orphans: uninstall.orphans) {
+                    isShowingOrphanConfirm = true
                 }
             }
         }
@@ -130,40 +118,14 @@ struct UninstallView: View {
 
     private var modeBar: some View {
         HStack(spacing: Theme.spacing12) {
-            HStack(spacing: 0) {
-                modeButton(.installedApps, title: "已安装应用")
-                modeButton(.orphans, title: "孤立残留")
-            }
-            .padding(Theme.segmentedPadding)
-            .background(Capsule().fill(Theme.segmentedTrack))
+            SegmentedPillControl(
+                options: [UninstallMode.installedApps, .orphans],
+                selection: uninstall.mode,
+                title: { $0 == .installedApps ? "已安装应用" : "孤立残留" },
+                onSelect: { uninstall.mode = $0 }
+            )
             Spacer()
         }
-    }
-
-    private func modeButton(_ mode: UninstallMode, title: String) -> some View {
-        Button {
-            uninstall.mode = mode
-        } label: {
-            Text(title)
-                .font(Theme.fontCaption)
-                .foregroundStyle(uninstall.mode == mode ? Theme.textPrimary : Theme.textSecondary)
-                .padding(.horizontal, Theme.spacing12)
-                .padding(.vertical, Theme.spacing6)
-                .background {
-                    if uninstall.mode == mode {
-                        Capsule()
-                            .fill(Theme.surface)
-                            .shadow(
-                                color: Theme.cardShadow,
-                                radius: Theme.segmentedShadowRadius,
-                                x: 0,
-                                y: Theme.segmentedShadowY
-                            )
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     private var installedContent: some View {
@@ -236,19 +198,7 @@ struct UninstallView: View {
     }
 
     private func progressState(title: String, detail: String) -> some View {
-        VStack(spacing: Theme.spacing12) {
-            ProgressView()
-                .controlSize(.regular)
-            Text(title)
-                .font(Theme.fontTitle)
-                .foregroundStyle(Theme.textPrimary)
-            Text(detail)
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
+        CenteredLoadingState(title: title, detail: detail, controlSize: .regular)
     }
 
     private func failedResult(_ message: String) -> some View {
@@ -286,16 +236,8 @@ struct UninstallView: View {
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard let provider = providers.first else { return false }
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-            let url: URL? =
-                if let data = item as? Data {
-                    URL(dataRepresentation: data, relativeTo: nil)
-                } else if let url = item as? URL {
-                    url
-                } else {
-                    nil
-                }
-            guard let url else { return }
+        _ = provider.loadObject(ofClass: NSURL.self) { item, _ in
+            guard let url = item as? URL else { return }
             Task { @MainActor in
                 await uninstall.scanDroppedApp(url: url)
             }
@@ -318,29 +260,20 @@ private struct UninstallHeaderBar: View {
     var body: some View {
         HStack(spacing: Theme.spacing4) {
             if isResult {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                }
-                .buttonStyle(IconButtonStyle())
-                .keyboardShortcut(.cancelAction)
-                .help(isBusy ? "正在处理，请稍候" : "返回应用列表 (Esc)")
-                .accessibilityLabel("返回应用列表")
-                .disabled(isBusy)
-                Text(resultTitle)
-                    .font(Theme.fontAction)
-                    .foregroundStyle(Theme.textPrimary)
+                ChromeBackButton(title: resultTitle, action: onBack)
+                    .help(isBusy ? "正在处理，请稍候" : "返回应用列表 (Esc)")
+                    .accessibilityLabel("返回应用列表")
+                    .disabled(isBusy)
             } else {
-                Text("RINSE")
-                    .font(Theme.fontAction)
-                    .tracking(Theme.trackingWordmark)
-                    .foregroundStyle(Theme.textPrimary)
+                BrandWordmark()
             }
             Spacer(minLength: Theme.spacing16)
             if !isResult {
                 Button(action: onRefresh) {
                     Image(systemName: "arrow.clockwise")
+                        .font(Theme.fontCaption)
                 }
-                .buttonStyle(IconButtonStyle())
+                .buttonStyle(ChromeGhostIconButtonStyle())
                 .help(mode == .installedApps ? "刷新应用列表" : "重新扫描孤立残留")
                 .accessibilityLabel(mode == .installedApps ? "刷新应用列表" : "重新扫描孤立残留")
                 .disabled(

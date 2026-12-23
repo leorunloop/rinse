@@ -5,6 +5,7 @@ import SwiftUI
 /// 概览页顶部的后台扫描提醒；没有可操作摘要时不占空间。
 struct PendingPlanBanner: View {
     let model: AppModel
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         if let plan = model.actionablePendingPlan {
@@ -24,17 +25,17 @@ struct PendingPlanBanner: View {
                 Button("去查看") {
                     Task { await model.reviewPendingPlan() }
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(TextButtonStyle(tint: Theme.accent))
                 Button("忽略") {
                     Task { await model.dismissPendingPlan() }
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(TextButtonStyle())
             }
             .padding(.horizontal, Theme.spacing16)
             .padding(.vertical, Theme.spacing8)
             .background(Theme.surface)
             .clipShape(shape)
-            .overlay(shape.strokeBorder(Theme.border, lineWidth: Theme.hairlineWidth))
+            .overlay(shape.strokeBorder(Theme.border(for: contrast), lineWidth: Theme.hairlineWidth))
             .padding(.horizontal, Theme.spacing16)
             .padding(.top, Theme.spacing16)
             .accessibilityElement(children: .contain)

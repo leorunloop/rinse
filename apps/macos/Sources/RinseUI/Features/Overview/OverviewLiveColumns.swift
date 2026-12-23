@@ -9,15 +9,15 @@ struct OverviewLiveColumns: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.cardGap) {
-            OverviewBentoCard {
+            BentoCard {
                 CPULiveColumn(model: model)
             }
 
-            OverviewBentoCard {
+            BentoCard {
                 MemoryLiveColumn(model: model)
             }
 
-            OverviewBentoCard {
+            BentoCard {
                 IOAndPowerColumn(model: model)
             }
         }

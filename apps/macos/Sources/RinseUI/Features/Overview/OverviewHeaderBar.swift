@@ -11,10 +11,7 @@ struct OverviewHeaderBar: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Theme.spacing12) {
-            Text("RINSE")
-                .font(Theme.fontAction)
-                .tracking(Theme.trackingWordmark)
-                .foregroundStyle(Theme.textPrimary)
+            BrandWordmark()
 
             Spacer(minLength: Theme.spacing16)
 

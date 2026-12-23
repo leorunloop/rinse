@@ -35,39 +35,18 @@ struct OrphanResiduesView: View {
     }
 
     private func stageCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-        return content()
+        content()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.surface)
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(
-                    Theme.cardBorder(for: contrast, isHovered: false),
-                    lineWidth: Theme.hairlineWidth
-                )
-            }
-            .shadow(
-                color: Theme.cardShadow,
-                radius: Theme.cardShadowRadius,
-                x: 0,
-                y: Theme.cardShadowY
-            )
+            .cardChrome()
     }
 
     private var scanningState: some View {
-        VStack(spacing: Theme.spacing12) {
-            ProgressView()
-                .controlSize(.regular)
-            Text("正在反向扫描孤立残留…")
-                .font(Theme.fontTitle)
-                .foregroundStyle(Theme.textPrimary)
-            Text("正在比对已安装应用与系统组件白名单，只读不改动任何文件。")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
+        CenteredLoadingState(
+            title: "正在反向扫描孤立残留…",
+            detail: "正在比对已安装应用与系统组件白名单，只读不改动任何文件。",
+            controlSize: .regular
+        )
         .padding(Theme.spacing24)
-        .accessibilityElement(children: .combine)
     }
 
     private func failedState(_ message: String) -> some View {
@@ -106,8 +85,7 @@ struct OrphanResiduesView: View {
     }
 
     private var groupSidebar: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             toolbar
             Hairline(color: Theme.borderSubtle)
             groupList
@@ -115,72 +93,26 @@ struct OrphanResiduesView: View {
         }
         .frame(width: Self.railWidth)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Theme.surface)
-        .clipShape(shape)
-        .overlay {
-            shape.strokeBorder(
-                Theme.cardBorder(for: contrast, isHovered: false),
-                lineWidth: Theme.hairlineWidth
-            )
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome()
     }
 
     private var toolbar: some View {
         HStack(spacing: Theme.spacing8) {
-            HStack(spacing: Theme.spacing6) {
-                Image(systemName: "magnifyingglass")
-                    .font(Theme.fontInlineIcon)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                TextField(
-                    "搜索残留分组",
-                    text: Binding(
-                        get: { orphans.searchText },
-                        set: { orphans.searchText = $0 }
-                    )
+            SearchField(
+                placeholder: "搜索残留分组",
+                text: Binding(
+                    get: { orphans.searchText },
+                    set: { orphans.searchText = $0 }
                 )
-                .textFieldStyle(.plain)
-                .font(Theme.fontBody)
-                .foregroundStyle(Theme.textPrimary)
-            }
-            .padding(.horizontal, Theme.spacing8)
-            .padding(.vertical, Theme.spacing6)
-            .background(
-                Theme.surfaceSubtle,
-                in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                    .strokeBorder(Theme.borderSubtle, lineWidth: Theme.hairlineWidth)
-            }
 
-            Menu {
-                ForEach(OrphanSortOrder.allCases) { order in
-                    Button {
-                        orphans.sortOrder = order
-                    } label: {
-                        if orphans.sortOrder == order {
-                            Label(order.label, systemImage: "checkmark")
-                        } else {
-                            Text(order.label)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: Theme.spacing4) {
-                    Image(systemName: "arrow.up.arrow.down")
-                    Text(orphans.sortOrder.label)
-                }
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.textSecondary)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            SortOrderMenu(
+                selection: Binding(
+                    get: { orphans.sortOrder },
+                    set: { orphans.sortOrder = $0 }
+                ),
+                label: \.label
+            )
         }
         .padding(.horizontal, Theme.spacing12)
         .padding(.vertical, Theme.spacing12)
@@ -224,25 +156,13 @@ struct OrphanResiduesView: View {
     }
 
     private var railFooter: some View {
-        VStack(spacing: 0) {
-            Hairline(color: Theme.borderSubtle)
-            HStack(spacing: Theme.spacing8) {
-                Text("孤立残留")
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                Spacer()
-                Text("共 \(orphans.groups.count) 组")
-                    .font(Theme.fontMicro)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .monospacedDigit()
-            }
-            .padding(.horizontal, Theme.spacing20)
-            .padding(.vertical, Theme.spacing12)
-        }
+        RailFooter(
+            title: "孤立残留",
+            countText: "共 \(orphans.groups.count) 组"
+        )
     }
 
     @ViewBuilder private var groupDetail: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
         VStack(spacing: 0) {
             if let group = orphans.selectedGroup {
                 groupHero(group)
@@ -264,30 +184,18 @@ struct OrphanResiduesView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.surface)
-        .clipShape(shape)
-        .overlay {
-            shape.strokeBorder(
-                Theme.cardBorder(for: contrast, isHovered: false),
-                lineWidth: Theme.hairlineWidth
-            )
-        }
-        .shadow(
-            color: Theme.cardShadow,
-            radius: Theme.cardShadowRadius,
-            x: 0,
-            y: Theme.cardShadowY
-        )
+        .cardChrome()
     }
 
     private func groupHero(_ group: OrphanGroup) -> some View {
         return VStack(spacing: 0) {
             HStack(alignment: .top, spacing: Theme.spacing16) {
-                Image(systemName: "archivebox")
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: Theme.spacing24, height: Theme.spacing24)
-                    .background(Theme.accentSubtle, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
+                IconBadge(
+                    systemName: "archivebox",
+                    font: Theme.fontCaption,
+                    size: Theme.spacing24,
+                    shape: .roundedRect()
+                )
                 VStack(alignment: .leading, spacing: Theme.spacing4) {
                     Text(group.inferredName)
                         .font(Theme.fontTitle)

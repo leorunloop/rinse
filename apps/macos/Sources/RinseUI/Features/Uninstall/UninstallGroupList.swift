@@ -101,7 +101,7 @@ struct UninstallGroupList: View {
 
     @ViewBuilder private func categoryIcon(_ category: UninstallCategory) -> some View {
         if category == .appBundle {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: plan.app.path))
+            Image(nsImage: FileIconCache.icon(for: plan.app.path))
                 .resizable()
                 .scaledToFit()
                 .frame(width: Theme.spacing24, height: Theme.spacing24)
@@ -124,13 +124,7 @@ struct UninstallGroupList: View {
         label: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                .font(Theme.fontCardIcon)
-                .foregroundStyle(checked ? Theme.accent : Theme.textTertiary(for: contrast))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        SelectionCircleButton(isSelected: checked, accessibilityLabel: label, action: action)
     }
 }
 
@@ -148,13 +142,11 @@ private struct UninstallItemRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Theme.spacing8) {
-            Button(action: onToggle) {
-                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                    .font(Theme.fontCardIcon)
-                    .foregroundStyle(checked ? Theme.accent : Theme.textTertiary(for: contrast))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(checked ? "取消勾选 \(name)" : "勾选 \(name)")
+            SelectionCircleButton(
+                isSelected: checked,
+                accessibilityLabel: checked ? "取消勾选 \(name)" : "勾选 \(name)",
+                action: onToggle
+            )
 
             itemIcon
 
@@ -165,13 +157,13 @@ private struct UninstallItemRow: View {
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                     if item.confidence == .heuristic {
-                        Text("弱关联")
-                            .font(Theme.fontMicro)
-                            .foregroundStyle(Theme.caution)
-                            .padding(.horizontal, Theme.spacing4)
-                            .padding(.vertical, Theme.spacing2)
-                            .background(Theme.caution.opacity(Theme.tintFillOpacity), in: Capsule())
-                            .help(item.matchReason)
+                        StatusBadge(
+                            title: "弱关联",
+                            foreground: Theme.caution,
+                            background: Theme.caution.opacity(Theme.tintFillOpacity),
+                            horizontalPadding: Theme.spacing4
+                        )
+                        .help(item.matchReason)
                     }
                     if item.requiresAdmin {
                         Image(systemName: "lock.fill")
@@ -194,7 +186,7 @@ private struct UninstallItemRow: View {
             Group {
                 if isHovered {
                     Button {
-                        NSWorkspace.shared.selectFile(item.path, inFileViewerRootedAtPath: "")
+                        FinderActions.reveal(path: item.path)
                     } label: {
                         Image(systemName: "folder")
                             .font(Theme.fontInlineIcon)
@@ -209,10 +201,7 @@ private struct UninstallItemRow: View {
         }
         .padding(.horizontal, Theme.spacing8)
         .padding(.vertical, Theme.spacing8)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                .fill(isHovered ? Theme.surfaceSubtle : Color.clear)
-        )
+        .listRowBackground(isHovered: isHovered)
         .padding(.horizontal, Theme.spacing8)
         .contentShape(Rectangle())
         .onReliableHover(perform: onHoverChanged)
@@ -223,7 +212,7 @@ private struct UninstallItemRow: View {
     }
 
     private var itemIcon: some View {
-        Image(nsImage: UninstallFileIconCache.icon(for: item.path))
+        Image(nsImage: FileIconCache.icon(for: item.path))
             .resizable()
             .scaledToFit()
             .frame(width: Theme.spacing24, height: Theme.spacing24)

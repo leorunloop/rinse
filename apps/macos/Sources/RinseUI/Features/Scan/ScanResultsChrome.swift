@@ -15,31 +15,31 @@ extension ScanResultsView {
 
     var detailToolbar: some View {
         let counts = snapshot.tabCounts
-        let selectedCount = DisplayFormat.groupedCount(UInt64(counts.selected))
-        let allCount = DisplayFormat.groupedCount(UInt64(counts.all))
-        let skippedCount = DisplayFormat.groupedCount(UInt64(counts.skipped))
+        let tabs: [ScanResultTab] = [.selected, .all, .skipped]
 
         return HStack(spacing: Theme.spacing12) {
-            HStack(spacing: Theme.spacing2) {
-                tabButton(
-                    .selected,
-                    title: "建议清理（\(selectedCount)）",
-                    helpText: "按安全清理策略自动筛选，计入上方可释放空间"
-                )
-                tabButton(
-                    .all,
-                    title: "全部发现（\(allCount)）",
-                    helpText: "当前分类下扫描到的全部项目，含建议清理与规则已过滤项目"
-                )
-                tabButton(
-                    .skipped,
-                    title: "已过滤（\(skippedCount)）",
-                    helpText: "未纳入建议清理的项目及过滤原因"
-                )
+            SegmentedPillControl(
+                options: tabs,
+                selection: query.tab,
+                title: { tab in
+                    switch tab {
+                    case .selected: "建议清理（\(DisplayFormat.groupedCount(UInt64(counts.selected)))）"
+                    case .all: "全部发现（\(DisplayFormat.groupedCount(UInt64(counts.all)))）"
+                    case .skipped: "已过滤（\(DisplayFormat.groupedCount(UInt64(counts.skipped)))）"
+                    }
+                },
+                helpText: { tab in
+                    switch tab {
+                    case .selected: "按安全清理策略自动筛选，计入上方可释放空间"
+                    case .all: "当前分类下扫描到的全部项目，含建议清理与规则已过滤项目"
+                    case .skipped: "未纳入建议清理的项目及过滤原因"
+                    }
+                },
+                horizontalPadding: Layout.tabButtonPaddingH,
+                verticalPadding: Theme.spacing4
+            ) { tab in
+                selectTab(tab)
             }
-            .padding(Theme.segmentedPadding)
-            .background(Theme.segmentedTrack)
-            .clipShape(Capsule())
 
             Spacer(minLength: Theme.spacing8)
 
@@ -51,64 +51,15 @@ extension ScanResultsView {
         .frame(height: Layout.toolbarHeight)
     }
 
-    func tabButton(_ target: ScanResultTab, title: String, helpText: String) -> some View {
-        let isSelected = query.tab == target
-
-        return Button {
-            selectTab(target)
-        } label: {
-            Text(title)
-                .font(Theme.fontCaption)
-                .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-                .monospacedDigit()
-                .padding(.horizontal, Layout.tabButtonPaddingH)
-                .padding(.vertical, Theme.spacing4)
-                .background {
-                    if isSelected {
-                        Capsule()
-                            .fill(Theme.surface)
-                            .matchedGeometryEffect(id: "scanPageTab", in: tabNamespace)
-                            .shadow(
-                                color: Theme.cardShadow,
-                                radius: Theme.segmentedShadowRadius,
-                                x: 0,
-                                y: Theme.segmentedShadowY
-                            )
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .help(helpText)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
     var sortControl: some View {
         HStack(spacing: Theme.spacing2) {
             ForEach(ScanResultSort.allCases, id: \.self) { option in
-                sortButton(option)
+                ScanChromeSortButton(
+                    title: option.label,
+                    isSelected: query.sort == option
+                ) { selectSort(option) }
             }
         }
-    }
-
-    func sortButton(_ option: ScanResultSort) -> some View {
-        let isSelected = query.sort == option
-        let shape = RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-
-        return Button {
-            selectSort(option)
-        } label: {
-            Text(option.label)
-                .font(Theme.fontMicro)
-                .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textTertiary(for: contrast))
-                .padding(.horizontal, Layout.sortButtonPaddingH)
-                .padding(.vertical, Layout.sortButtonPaddingV)
-                .background(isSelected ? Theme.segmentedTrack : Color.clear)
-                .clipShape(shape)
-                .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     var tableSubhead: some View {
@@ -171,9 +122,7 @@ extension ScanResultsView {
                 Button(snapshot.allSafeAreChecked ? "取消全选" : "全选安全项") {
                     toggleAllSafeChecks()
                 }
-                .buttonStyle(.plain)
-                .font(Theme.fontMicro)
-                .foregroundStyle(Theme.accent)
+                .buttonStyle(AccentLinkButtonStyle(font: Theme.fontMicro))
                 .help(
                     snapshot.allSafeAreChecked
                         ? "取消勾选当前范围内所有安全项"
@@ -207,5 +156,38 @@ extension ScanResultsView {
             .font(Theme.fontMicro)
             .foregroundStyle(Theme.textTertiary(for: contrast))
             .frame(width: width, alignment: alignment)
+    }
+}
+
+private struct ScanChromeSortButton: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+
+        Button(action: action) {
+            Text(title)
+                .font(Theme.fontMicro)
+                .foregroundStyle(
+                    isSelected || isHovered ? Theme.textPrimary : Theme.textTertiary(for: contrast)
+                )
+                .padding(.horizontal, ScanResultsView.Layout.sortButtonPaddingH)
+                .padding(.vertical, ScanResultsView.Layout.sortButtonPaddingV)
+                .background(
+                    isSelected ? Theme.segmentedTrack : (isHovered ? Theme.segmentedHoverFill : Color.clear)
+                )
+                .clipShape(shape)
+                .contentShape(shape)
+        }
+        .buttonStyle(PressedOpacityButtonStyle())
+        .onReliableHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
