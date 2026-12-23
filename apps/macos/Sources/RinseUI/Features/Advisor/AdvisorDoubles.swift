@@ -1,7 +1,7 @@
 import Foundation
 import RinseContract
 
-/// 供单测与默认构造使用的无网络兜底网关。
+/// 供单测与默认构造使用的无网络网关替身。
 package struct NoopAdvisorGateway: AdvisorGateway {
     package init() {}
 
@@ -25,7 +25,7 @@ package struct NoopAdvisorGateway: AdvisorGateway {
     ) async throws -> AdvisorDiagnosisResult {
         AdvisorDiagnosisResult(
             query: query,
-            providerLabel: provider?.displayName ?? "仅离线规则（默认）",
+            providerLabel: provider?.displayName ?? "未配置模型",
             reclaimableBytes: 0,
             totalAttributedBytes: 0,
             summary: "已完成针对「\(query)」的本地检查。",
@@ -96,4 +96,16 @@ package final class InMemoryAdvisorCredentialStore: AdvisorCredentialStore, @unc
         guard let raw = keys[providerID], !raw.isEmpty else { return nil }
         return raw.count > 8 ? "\(raw.prefix(4))••••\(raw.suffix(4))" : "••••"
     }
+}
+
+/// 供单测使用的内存历史存储器。
+package final class InMemoryAdvisorHistoryStore: AdvisorHistoryStore, @unchecked Sendable {
+    private var stored: [AdvisorConversationSession]
+
+    package init(initial: [AdvisorConversationSession] = []) {
+        stored = initial
+    }
+
+    package func load() -> [AdvisorConversationSession] { stored }
+    package func save(_ sessions: [AdvisorConversationSession]) throws { stored = sessions }
 }

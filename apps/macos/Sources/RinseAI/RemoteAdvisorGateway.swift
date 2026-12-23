@@ -8,6 +8,8 @@ import RinseContract
 package struct RemoteAdvisorGateway: AdvisorGateway {
     /// 网关错误类型，所有文案均面向用户可读。
     package enum GatewayError: LocalizedError {
+        /// 尚未配置模型供应商。
+        case missingProvider
         /// 接口地址为空或格式无效。
         case invalidURL(String)
         /// 缺少必需的 API Key。
@@ -21,6 +23,8 @@ package struct RemoteAdvisorGateway: AdvisorGateway {
 
         package var errorDescription: String? {
             switch self {
+            case .missingProvider:
+                "尚未配置模型供应商，请先在「模型管理」中添加并保存配置。"
             case .invalidURL(let raw):
                 "接口地址无效：\(raw.isEmpty ? "不能为空" : raw)"
             case .missingAPIKey:
@@ -120,7 +124,7 @@ package struct RemoteAdvisorGateway: AdvisorGateway {
         apiKey: String?
     ) async throws -> AdvisorDiagnosisResult {
         guard let provider else {
-            return OfflineAdvisorEngine.diagnose(query: query, packet: packet, homePath: homePath)
+            throw GatewayError.missingProvider
         }
 
         let payloadJSON = packet.prettyPrintedJSON()
@@ -339,20 +343,15 @@ package struct RemoteAdvisorGateway: AdvisorGateway {
         guard let data = jsonText.data(using: .utf8),
             let envelope = try? JSONDecoder().decode(LLMDiagnosisEnvelope.self, from: data)
         else {
-            let fallback = OfflineAdvisorEngine.diagnose(
-                query: query,
-                packet: packet,
-                homePath: homePath
-            )
             let cleanedText = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
             return AdvisorDiagnosisResult(
                 query: query,
                 providerLabel: providerLabel,
-                reclaimableBytes: fallback.reclaimableBytes,
-                totalAttributedBytes: fallback.totalAttributedBytes,
-                summary: cleanedText.isEmpty ? fallback.summary : String(cleanedText.prefix(240)),
-                slices: fallback.slices,
-                proposals: fallback.proposals,
+                reclaimableBytes: 0,
+                totalAttributedBytes: 0,
+                summary: cleanedText.isEmpty ? "模型未返回有效诊断内容，请重试。" : cleanedText,
+                slices: [],
+                proposals: [],
                 redactedPayloadJSON: redactedPayloadJSON
             )
         }

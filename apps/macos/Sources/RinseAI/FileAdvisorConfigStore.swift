@@ -46,10 +46,8 @@ package struct FileAdvisorConfigStore: AdvisorConfigStore {
 
     private func normalize(_ raw: AdvisorConfig) -> AdvisorConfig {
         var config = raw
-        if config.activeProviderID != AdvisorConfig.offlineProviderID,
-            !config.providers.contains(where: { $0.id == config.activeProviderID })
-        {
-            config.activeProviderID = AdvisorConfig.offlineProviderID
+        if !config.providers.contains(where: { $0.id == config.activeProviderID }) {
+            config.activeProviderID = config.providers.first?.id ?? ""
         }
         for index in config.providers.indices {
             config.providers[index].timeoutSeconds = min(

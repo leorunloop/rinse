@@ -29,14 +29,11 @@ struct SpaceIntroView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: Theme.cardGap) {
-                storageHero
-                directorySection
-                perspectiveSection
-            }
-            Spacer(minLength: Theme.cardGap)
-            SpaceSafetyFooter(includeTopPadding: false)
+        VStack(alignment: .leading, spacing: Theme.cardGap) {
+            storageHero
+            directorySection
+            perspectiveSection
+            Spacer(minLength: 0)
         }
         .task { await onLoadItemCounts(groups) }
     }

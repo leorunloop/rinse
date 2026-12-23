@@ -24,7 +24,6 @@ struct SpaceScanProgressView: View {
             Spacer(minLength: 0)
             metricCards
             pathBar
-            SpaceSafetyFooter(isScanning: true)
         }
     }
 

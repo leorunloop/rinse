@@ -7,7 +7,6 @@ package struct RootView: View {
     package static let defaultWindowSize = CGSize(width: 960, height: 644)
     private static let minimumSize = CGSize(width: 880, height: 600)
 
-    @Environment(\.openSettings) private var openSettings
     private let model: AppModel
     @State private var isFullScreen = false
     @State private var isShowingCleanResult = false
@@ -50,9 +49,7 @@ package struct RootView: View {
                 AdvisorView(
                     model: model,
                     advisor: model.advisor,
-                    isFullScreen: isFullScreen,
-                    onOpenSettings: { openSettings() },
-                    onExcludePath: { await model.excludePath($0) }
+                    isFullScreen: isFullScreen
                 )
             }
         }
@@ -132,7 +129,7 @@ package struct RootView: View {
         case .space:
             SpaceHeaderBar.showsTopNav(in: model.space.phase)
         case .advisor:
-            AdvisorHeaderBar.showsTopNav(in: model.advisor.phase)
+            AdvisorHeaderBar.showsTopNav(isManagingProviders: model.advisor.isManagingProviders)
         }
     }
 

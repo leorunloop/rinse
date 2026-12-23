@@ -32,6 +32,17 @@ enum Theme {
     static let cardBorder = Color(light: 0x16181A, lightAlpha: 0.06, dark: 0xFFFFFF, darkAlpha: 0.08)
     /// 卡片悬停态微边。
     static let cardBorderHover = Color(light: 0x16181A, lightAlpha: 0.11, dark: 0xFFFFFF, darkAlpha: 0.14)
+    /// 白瓷卡片内控件底槽、徽章与轻胶囊的清透中性底色（避免暖纸深米灰在纯白卡上显脏）。
+    static let cardControlFill = Color(light: 0x16181A, lightAlpha: 0.045, dark: 0xFFFFFF, darkAlpha: 0.07)
+    /// 白瓷卡片内选中态与悬停态的克制中性底色。
+    static let cardControlHoverFill = Color(
+        light: 0x16181A,
+        lightAlpha: 0.075,
+        dark: 0xFFFFFF,
+        darkAlpha: 0.11
+    )
+    /// 白瓷卡片内可编辑输入框的清脆中性描边。
+    static let inputBorder = Color(light: 0x16181A, lightAlpha: 0.12, dark: 0xFFFFFF, darkAlpha: 0.14)
     /// 系统开启「增强对比度」时的边框色。
     static let borderHighContrast = Color(light: 0x8C8578, dark: 0x6A717A)
     /// 表格行之间的分隔线：比「面」的描边再退一级。
@@ -50,6 +61,11 @@ enum Theme {
     /// 适配系统「增强对比度（`ColorSchemeContrast.increased`）」的边框色。
     static func border(for contrast: ColorSchemeContrast) -> Color {
         contrast == .increased ? borderHighContrast : border
+    }
+
+    /// 适配系统「增强对比度」的输入框描边色。
+    static func inputBorder(for contrast: ColorSchemeContrast) -> Color {
+        contrast == .increased ? borderHighContrast : inputBorder
     }
 
     /// 适配增强对比度与悬停态的卡片描边。
@@ -140,8 +156,6 @@ enum Theme {
     static let spaceQuickIconSize: CGFloat = 32
     /// 扫描/查重计数 Bento 卡最小高度。
     static let spaceMetricCardMinHeight: CGFloat = 88
-    /// 底部安全铭牌与主内容之间的上留白。
-    static let spaceSafetyFooterTopPadding: CGFloat = 24
     /// 暂存二次确认弹窗宽度。
     static let spaceConfirmSheetWidth: CGFloat = 540
     /// 暂存二次确认清单最大高度。
@@ -178,6 +192,20 @@ enum Theme {
     static let cardShadowHover = Color(light: 0x16181A, lightAlpha: 0.08, dark: 0x000000, darkAlpha: 0.36)
     static let cardShadowRadius: CGFloat = 16
     static let cardShadowY: CGFloat = 6
+    /// 悬浮白瓷浮层（历史抽屉、模型选择弹窗）的双层环境/抬升落影。
+    static let popoverAmbientShadow = Color(
+        light: 0x16181A,
+        lightAlpha: 0.06,
+        dark: 0x000000,
+        darkAlpha: 0.28
+    )
+    static let popoverElevatedShadow = Color(
+        light: 0x16181A,
+        lightAlpha: 0.12,
+        dark: 0x000000,
+        darkAlpha: 0.44
+    )
+    static let popoverRowCornerRadius: CGFloat = 8
     /// 主行动按钮的柔和浅青微光投影与顶缘高光。
     static let accentGlowOpacity = 0.20
     static let accentGlowRadius: CGFloat = 8

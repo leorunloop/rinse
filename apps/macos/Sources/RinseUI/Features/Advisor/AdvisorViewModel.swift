@@ -2,108 +2,34 @@ import Foundation
 import Observation
 import RinseContract
 
-/// 顾问页状态机：管理模型配置、钥匙串读写、脱敏上下文构建、诊断执行与提案勾选。
+/// 顾问页状态机：管理模型配置、钥匙串读写、脱敏上下文构建、多轮对话流、本地会话历史与提案勾选。
 ///
 /// 全部网络与钥匙串能力经由 ``AdvisorGateway``、``AdvisorConfigStore``、
 /// ``AdvisorCredentialStore`` 注入，测试时可完全离线驱动。
 @MainActor
 @Observable
 package final class AdvisorViewModel {
-    /// 顾问页当前所处阶段。
-    package enum Phase: Equatable, Sendable {
-        /// 一级入口态（显示顶栏五段导航胶囊）。
-        case intro
-        /// 模型与供应商管理二级子页（顶栏切为 `< 顾问`）。
-        case providers
-        /// 正在执行诊断（二级子页，隐藏顶栏导航胶囊）。
-        case diagnosing(query: String)
-        /// 诊断结果浏览态（二级子页，顶栏切为 `< 顾问`）。
-        case result(AdvisorDiagnosisResult)
-        /// 诊断失败态（保留入口导航，展示可读错误与重试）。
-        case failed(query: String, message: String)
-    }
-
-    /// 入口页内置的八类高频场景（左卡症状诊断、右卡专项决策）。
-    package static let defaultScenarios: [AdvisorScenario] = [
-        AdvisorScenario(
-            id: "disk-growth",
-            title: "磁盘最近涨得很快",
-            detail: "空间占用归因",
-            symbol: "internaldrive",
-            prompt: "磁盘空间最近占用明显增多，请分析主要占用来源并给出可安全清理的建议。",
-            group: .symptom
-        ),
-        AdvisorScenario(
-            id: "mac-slow",
-            title: "电脑感觉发卡",
-            detail: "内存压力与进程",
-            symbol: "gauge.with.dots.needle.67percent",
-            prompt: "Mac 最近运行偏卡，请结合当前内存压力、Swap 与高占用进程给出排查建议。",
-            group: .symptom
-        ),
-        AdvisorScenario(
-            id: "battery-drain",
-            title: "合盖掉电偏快",
-            detail: "后台唤醒排查",
-            symbol: "battery.50percent",
-            prompt: "合盖待机掉电偏快，请结合当前活跃高耗能进程给出后台唤醒排查建议。",
-            group: .symptom
-        ),
-        AdvisorScenario(
-            id: "app-crash",
-            title: "应用频繁闪退",
-            detail: ".ips 崩溃摘要",
-            symbol: "exclamationmark.triangle",
-            prompt: "部分应用近期频繁闪退，请结合系统健康状态给出排查方向与清理建议。",
-            group: .symptom
-        ),
-        AdvisorScenario(
-            id: "dev-cache",
-            title: "AI 与开发缓存",
-            detail: "Ollama / Xcode / Docker",
-            symbol: "chevron.left.forwardslash.chevron.right",
-            prompt: "请专项排查开发者与本地 AI 模型缓存（如 Xcode、Ollama、构建产物）并说明清理影响。",
-            group: .specialty
-        ),
-        AdvisorScenario(
-            id: "orphan-review",
-            title: "孤立残留复核",
-            detail: "已删应用的灰色目录",
-            symbol: "folder.badge.questionmark",
-            prompt: "请复核系统中可能存在的灰色缓存与孤立应用残留，区分可安全删除与应保留目录。",
-            group: .specialty
-        ),
-        AdvisorScenario(
-            id: "downloads-tidy",
-            title: "下载与桌面整理",
-            detail: "3 天缓冲 · 先预览",
-            symbol: "tray.and.arrow.down",
-            prompt: "请评估当前空间与缓存状况，并给出下载与桌面目录的安全整理建议。",
-            group: .specialty
-        ),
-        AdvisorScenario(
-            id: "system-data",
-            title: "系统数据占用归因",
-            detail: "快照 · 缓存 · 日志",
-            symbol: "externaldrive.badge.questionmark",
-            prompt: "macOS「系统数据」占用偏大，请结合当前扫描发现与可清除空间，归因主要来源并给出安全缩减建议。",
-            group: .specialty
-        ),
-    ]
-
     /// 当前持久化中的非敏感顾问配置。
     package var config: AdvisorConfig
-    /// 当前页面阶段。
-    package private(set) var phase: Phase = .intro
-    /// 入口页自定义提问输入框文本。
+    /// 是否正处于 `< 模型管理` 二级子页。
+    package private(set) var isManagingProviders = false
+    /// 当前会话的消息流（空时展示居中欢迎态）。
+    package private(set) var messages: [AdvisorChatMessage] = []
+    /// 本地持久化的历史会话列表（按更新时间倒序）。
+    package private(set) var historySessions: [AdvisorConversationSession] = []
+    /// 当前正在查看或进行的会话 ID。
+    package private(set) var activeSessionID: String?
+    /// 当前在后台或前台进行推理的会话 ID 集合。
+    package private(set) var diagnosingSessionIDs: Set<String> = []
+    /// 当前推理已耗时秒数（供行内等宽计时器展示）。
+    package private(set) var elapsedSeconds = 0
+    /// 入口页与对话底栏共用的提问输入框文本。
     package var queryText = ""
-    /// 结果页已勾选准备移入废纸篓的提案 ID 集合。
+    /// 已勾选准备移入废纸篓的提案 ID 集合。
     package var selectedProposalIDs: Set<String> = []
-    /// 右侧检查器当前查看的提案 ID。
-    package var inspectedProposalID: String?
-    /// 是否正在展示脱敏载荷预览弹窗。
-    package var isShowingPayloadSheet = false
-    /// 正在编辑或新建的供应商草稿；非空时弹出配置弹窗。
+    /// 在对话卡内已展开查看 AI 决策依据的提案 ID 集合。
+    package var expandedProposalIDs: Set<String> = []
+    /// 正在编辑或新建的供应商草稿；非空时右侧展示编辑面板。
     package var editingProviderDraft: AIProviderConfig?
     /// 是否处于新建供应商模式（否则为编辑既有供应商）。
     package var isCreatingNewProvider = false
@@ -115,95 +41,60 @@ package final class AdvisorViewModel {
     private let gateway: any AdvisorGateway
     private let configStore: any AdvisorConfigStore
     private let credentialStore: any AdvisorCredentialStore
+    private let historyStore: any AdvisorHistoryStore
     private let entitlementGate: any EntitlementGate
-    private var diagnosisTask: Task<Void, Never>?
+    private var runningTasks: [String: Task<Void, Never>] = [:]
+    private var diagnosingStartDates: [String: Date] = [:]
+    private var elapsedTask: Task<Void, Never>?
 
     package init(
         gateway: any AdvisorGateway = NoopAdvisorGateway(),
         configStore: any AdvisorConfigStore = InMemoryAdvisorConfigStore(),
         credentialStore: any AdvisorCredentialStore = InMemoryAdvisorCredentialStore(),
+        historyStore: any AdvisorHistoryStore = FileAdvisorHistoryStore(),
         entitlementGate: any EntitlementGate = FreeBetaEntitlementGate()
     ) {
         self.gateway = gateway
         self.configStore = configStore
         self.credentialStore = credentialStore
+        self.historyStore = historyStore
         self.entitlementGate = entitlementGate
         config = configStore.load()
+        historySessions = historyStore.load()
     }
 
-    /// 当前诊断结果（仅在 `.result` 阶段非空）。
-    package var currentResult: AdvisorDiagnosisResult? {
-        if case .result(let result) = phase { return result }
-        return nil
+    /// 当前展示的会话是否正在推理。
+    package var isDiagnosing: Bool {
+        guard let activeSessionID else { return false }
+        return diagnosingSessionIDs.contains(activeSessionID)
     }
 
-    /// 当前右侧检查器选中的提案。
-    package var inspectedProposal: AdvisorProposal? {
-        guard let result = currentResult else { return nil }
-        if let id = inspectedProposalID,
-            let matched = result.proposals.first(where: { $0.id == id })
-        {
-            return matched
-        }
-        return result.proposals.first
+    /// 当前是否存在进行中或已有的对话记录。
+    package var hasConversation: Bool {
+        !messages.isEmpty || isDiagnosing
     }
 
-    /// 已勾选且可移入废纸篓的提案列表。
-    package var checkedTrashProposals: [AdvisorProposal] {
-        guard let result = currentResult else { return [] }
-        return result.proposals.filter {
-            $0.actionKind == .trashPath && !$0.isProtected && selectedProposalIDs.contains($0.id)
-        }
+    /// 等宽格式化的已耗时文本（如 `00:02`）。
+    package var elapsedTimeText: String {
+        let minutes = elapsedSeconds / 60
+        let seconds = elapsedSeconds % 60
+        return String(format: "%02d:%02d", minutes, seconds)
     }
 
-    /// 已勾选提案的合计字节数。
-    package var checkedTrashBytes: UInt64 {
-        checkedTrashProposals.reduce(UInt64(0)) { $0 + $1.sizeBytes }
-    }
-
-    /// 读取指定供应商脱敏后的密钥预览串。
-    package func maskedKey(for providerID: String) -> String? {
-        credentialStore.maskedKey(for: providerID)
-    }
-
-    /// 读取指定供应商的原始密钥（仅在弹窗编辑与发包时使用）。
     package func loadRawKey(for providerID: String) -> String {
         credentialStore.loadKey(for: providerID) ?? ""
     }
 
-    /// 展示统一顶部轻提示；成功/中性默认 4 秒自动收起，错误常驻至手动关闭。
-    func showToast(
-        tone: FloatingToastTone,
-        message: String,
-        autoDismissSeconds: Double? = nil
-    ) {
-        let duration = autoDismissSeconds ?? (tone == .danger ? nil : 4.0)
-        activeToast = FloatingToastItem(
-            id: UUID().uuidString,
-            tone: tone,
-            message: message,
-            autoDismissSeconds: duration
-        )
-    }
-
-    /// 关闭当前顶部轻提示。
-    func dismissToast() {
-        activeToast = nil
-    }
-
-    /// 切换当前唯一激活的顾问引擎并立即落盘。
     package func selectActiveProvider(_ providerID: String) {
         config.activeProviderID = providerID
         persistConfig()
     }
 
-    /// 更新隐私与外部接入配置并立即落盘。
     package func updateConfig(_ mutate: (inout AdvisorConfig) -> Void) {
         mutate(&config)
         persistConfig()
     }
 
-    /// 进入主窗口内的模型与供应商管理二级子页。
     package func openProvidersManager(
         creatingNew: Bool = false,
         preset: AIProviderPreset = .openRouter
@@ -215,36 +106,15 @@ package final class AdvisorViewModel {
         } else if let first = config.providers.first {
             selectProviderForEditing(first)
         } else {
-            selectOfflineDefaultInManager()
+            startNewProviderDraft(preset: preset)
         }
-        phase = .providers
+        isManagingProviders = true
     }
 
-    /// 在管理页左侧选中默认离线规则。
-    package func selectOfflineDefaultInManager() {
-        isCreatingNewProvider = false
-        editingProviderDraft = nil
-    }
-
-    /// 在管理页右侧新建自定义供应商草稿。
-    package func startNewProviderDraft(preset: AIProviderPreset = .openRouter) {
-        isCreatingNewProvider = true
-        editingProviderDraft = AIProviderConfig.fromPreset(preset)
-    }
-
-    /// 在管理页右侧选中既有供应商进行编辑。
-    package func selectProviderForEditing(_ provider: AIProviderConfig) {
-        isCreatingNewProvider = false
-        editingProviderDraft = provider
-    }
-
-    /// 保存供应商非敏感配置与钥匙串密钥，并在新建时自动设为当前激活引擎。
     package func saveProvider(_ provider: AIProviderConfig, apiKey: String) throws {
         var cleaned = provider
         cleaned.displayName = cleaned.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleaned.displayName.isEmpty {
-            cleaned.displayName = cleaned.preset.title
-        }
+        if cleaned.displayName.isEmpty { cleaned.displayName = cleaned.preset.title }
         cleaned.baseURL = cleaned.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned.modelID = cleaned.modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned.fastModelID = cleaned.fastModelID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -261,11 +131,10 @@ package final class AdvisorViewModel {
         editingProviderDraft = cleaned
     }
 
-    /// 删除指定供应商及其钥匙串密钥。
     package func deleteProvider(id: String) {
         config.providers.removeAll { $0.id == id }
         if config.activeProviderID == id {
-            config.activeProviderID = AdvisorConfig.offlineProviderID
+            config.activeProviderID = config.providers.first?.id ?? ""
         }
         if editingProviderDraft?.id == id {
             editingProviderDraft = config.providers.first
@@ -275,161 +144,179 @@ package final class AdvisorViewModel {
         persistConfig()
     }
 
-    /// 测试指定供应商配置与密钥的连通性。
-    package func testConnection(
-        provider: AIProviderConfig,
-        apiKey: String
-    ) async -> AIConnectionTestResult {
+    package func testConnection(provider: AIProviderConfig, apiKey: String) async -> AIConnectionTestResult {
         await gateway.testConnection(provider: provider, apiKey: apiKey)
     }
 
-    /// 拉取供应商 `/models` 列表。
-    package func fetchModels(
-        provider: AIProviderConfig,
-        apiKey: String
-    ) async throws -> [String] {
+    package func fetchModels(provider: AIProviderConfig, apiKey: String) async throws -> [String] {
         try await gateway.fetchModels(provider: provider, apiKey: apiKey)
     }
 
-    /// 复用当前激活引擎与钥匙串密钥，对空间透视上下文包执行 AI 判别。
     package func analyzeSpace(packet: SpaceAnalysisPacket) async throws -> [SpaceEntryVerdict] {
         let activeProvider = config.activeProvider
         let apiKey = activeProvider.flatMap { credentialStore.loadKey(for: $0.id) }
-        return try await gateway.analyzeSpace(
-            packet: packet,
-            provider: activeProvider,
-            apiKey: apiKey
-        )
+        return try await gateway.analyzeSpace(packet: packet, provider: activeProvider, apiKey: apiKey)
     }
 
-    /// 复用当前激活引擎与钥匙串密钥，对重复文件组执行按组 AI 判别。
     package func analyzeDuplicates(
         packet: SpaceDuplicateAnalysisPacket
     ) async throws -> [SpaceDuplicateGroupVerdict] {
         let activeProvider = config.activeProvider
         let apiKey = activeProvider.flatMap { credentialStore.loadKey(for: $0.id) }
-        return try await gateway.analyzeDuplicates(
-            packet: packet,
-            provider: activeProvider,
-            apiKey: apiKey
-        )
+        return try await gateway.analyzeDuplicates(packet: packet, provider: activeProvider, apiKey: apiKey)
     }
 
-    /// 构造基于当前真实系统快照的脱敏上下文包。
-    package func buildContextPacket(from model: AppModel) -> AdvisorContextPacket {
-        let home = model.status?.home ?? NSHomeDirectory()
-        let maskHome = config.privacy.maskHomePath
-        let mask: (String) -> String = { raw in
-            guard maskHome else { return raw }
-            let trimmedHome = home.hasSuffix("/") ? String(home.dropLast()) : home
-            if raw == trimmedHome { return "~" }
-            if raw.hasPrefix(trimmedHome + "/") {
-                return "~" + String(raw.dropFirst(trimmedHome.count))
-            }
-            return raw
-        }
-
-        let findings: [AdvisorContextPacket.FindingDigest] = (model.lastScan?.plan.findings ?? [])
-            .sorted { $0.bytes > $1.bytes }
-            .prefix(20)
-            .map { finding in
-                AdvisorContextPacket.FindingDigest(
-                    id: finding.id,
-                    displayPath: mask(finding.path),
-                    bytes: finding.bytes,
-                    kind: finding.kind.rawValue,
-                    risk: finding.risk.rawValue,
-                    targetName: finding.note.isEmpty ? finding.kind.rawValue : finding.note
-                )
-            }
-
-        let processes: [AdvisorContextPacket.ProcessDigest] = model.topMemoryProcesses
-            .prefix(8)
-            .map { entry in
-                AdvisorContextPacket.ProcessDigest(
-                    name: entry.name,
-                    memoryBytes: entry.memoryBytes,
-                    cpuPercent: entry.cpuPercent ?? 0
-                )
-            }
-
-        return AdvisorContextPacket(
-            diskTotalBytes: model.disk?.totalBytes ?? 0,
-            diskUsedBytes: model.disk?.usedBytes ?? 0,
-            diskAvailableBytes: model.disk?.importantAvailableBytes ?? 0,
-            diskPurgeableBytes: model.disk?.purgeableBytes ?? 0,
-            memoryTotalBytes: model.memory?.totalBytes ?? 0,
-            memoryPressure: model.memory?.pressure.rawValue ?? "normal",
-            swapUsedBytes: model.memory?.swapUsedBytes ?? 0,
-            hasFullDiskAccess: model.fullDiskAccess == .granted,
-            excludedPaths: model.config.excludedPaths.map(mask),
-            topFindings: findings,
-            topMemoryProcesses: processes
-        )
-    }
-
-    /// 发起一次诊断（支持入口页默认触发、场景行点击或自定义提问）。
-    package func startDiagnosis(query: String? = nil, model: AppModel) {
+    /// 发起一次单页对话诊断（按会话 ID 独立运行；新建或切换会话不中断后台推理）。
+    package func startDiagnosis(
+        query: String? = nil,
+        displayText: String? = nil,
+        appendUserMessage: Bool = true,
+        model: AppModel
+    ) {
         guard entitlementGate.isUnlocked(.aiAdvisor) else { return }
         let resolvedQuery = (query ?? queryText).trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveQuery = resolvedQuery.isEmpty ? "全面检查当前磁盘与系统状态" : resolvedQuery
+        guard !resolvedQuery.isEmpty else { return }
+        guard let activeProvider = config.activeProvider else {
+            showToast(tone: .neutral, message: "请先配置模型供应商后再发起顾问诊断。")
+            openProvidersManager(creatingNew: config.providers.isEmpty)
+            return
+        }
+        let visibleQuery = (displayText ?? resolvedQuery).trimmingCharacters(in: .whitespacesAndNewlines)
         let packet = buildContextPacket(from: model)
         let home = model.status?.home ?? NSHomeDirectory()
-        let activeProvider = config.activeProvider
-        let apiKey = activeProvider.flatMap { credentialStore.loadKey(for: $0.id) }
+        let apiKey = credentialStore.loadKey(for: activeProvider.id)
 
-        diagnosisTask?.cancel()
         dismissToast()
-        phase = .diagnosing(query: effectiveQuery)
+        queryText = ""
+        let sessionID = activeSessionID ?? UUID().uuidString.lowercased()
+        activeSessionID = sessionID
+        runningTasks[sessionID]?.cancel()
+        if appendUserMessage {
+            messages.append(AdvisorChatMessage(role: .user, text: visibleQuery, query: resolvedQuery))
+            upsertHistorySession(id: sessionID, messages: messages)
+        }
+        diagnosingSessionIDs.insert(sessionID)
+        diagnosingStartDates[sessionID] = Date()
+        elapsedSeconds = 0
+        ensureElapsedTimerRunning()
 
-        diagnosisTask = Task { [weak self] in
+        runningTasks[sessionID] = Task { [weak self] in
             guard let self else { return }
             do {
                 let result = try await self.gateway.diagnose(
-                    query: effectiveQuery,
+                    query: resolvedQuery,
                     packet: packet,
                     homePath: home,
                     provider: activeProvider,
                     apiKey: apiKey
                 )
                 guard !Task.isCancelled else { return }
-                self.selectedProposalIDs = Set(
-                    result.proposals
-                        .filter { $0.actionKind == .trashPath && !$0.isProtected && $0.isSelectedByDefault }
-                        .map(\.id)
+                self.finishRunningTask(for: sessionID)
+                let reply = AdvisorChatMessage(
+                    role: .assistant,
+                    text: result.summary,
+                    query: resolvedQuery,
+                    result: result
                 )
-                self.inspectedProposalID = result.proposals.first?.id
-                self.phase = .result(result)
-            } catch is CancellationError {
-                self.phase = .intro
+                self.appendMessage(reply, to: sessionID)
+                if self.activeSessionID == sessionID {
+                    self.applyDefaultProposalState(for: result)
+                }
             } catch {
-                self.phase = .failed(query: effectiveQuery, message: error.localizedDescription)
-                self.showToast(tone: .danger, message: error.localizedDescription)
+                self.finishRunningTask(for: sessionID)
+                let isCancelled =
+                    error is CancellationError
+                    || (error as? URLError)?.code == .cancelled
+                    || (error as NSError).code == NSURLErrorCancelled
+                    || Task.isCancelled
+                if isCancelled { return }
+                let errorMessage = AdvisorChatMessage(
+                    role: .error,
+                    text: error.localizedDescription,
+                    query: resolvedQuery
+                )
+                self.appendMessage(errorMessage, to: sessionID)
             }
         }
     }
 
-    /// 取消进行中的诊断或从结果态返回顾问首页。
-    package func returnToIntro() {
-        diagnosisTask?.cancel()
-        diagnosisTask = nil
-        dismissToast()
-        phase = .intro
+    /// 移除失败错误提示并原地重试该条提问（避免残留旧错误行与重复提问气泡）。
+    package func retryErrorMessage(_ message: AdvisorChatMessage, model: AppModel) {
+        messages.removeAll { $0.id == message.id }
+        if let sessionID = activeSessionID {
+            upsertHistorySession(id: sessionID, messages: messages)
+        }
+        let hasPrecedingUserQuery = messages.last?.role == .user
+        startDiagnosis(
+            query: message.query,
+            appendUserMessage: !hasPrecedingUserQuery,
+            model: model
+        )
     }
 
-    /// 切换某条可执行建议的勾选状态。
-    package func toggleProposalSelection(_ proposal: AdvisorProposal) {
-        guard proposal.actionKind == .trashPath, !proposal.isProtected else { return }
-        if selectedProposalIDs.contains(proposal.id) {
-            selectedProposalIDs.remove(proposal.id)
-        } else {
-            selectedProposalIDs.insert(proposal.id)
+    package func stopDiagnosis() {
+        if let sessionID = activeSessionID {
+            cancelRunningTask(for: sessionID)
         }
     }
 
-    /// 将勾选的废纸篓提案转交 Rinse 既有安全清理通道执行。
-    package func applyCheckedTrashProposals(using model: AppModel) async {
-        let checked = checkedTrashProposals
+    package func startNewConversation() {
+        elapsedSeconds = 0
+        activeSessionID = nil
+        messages.removeAll()
+        selectedProposalIDs.removeAll()
+        expandedProposalIDs.removeAll()
+        queryText = ""
+        dismissToast()
+    }
+
+    /// 切换回某条本地历史会话（后台仍在推理的会话无缝接续）。
+    package func selectSession(_ session: AdvisorConversationSession) {
+        let latest = historySessions.first(where: { $0.id == session.id }) ?? session
+        activeSessionID = latest.id
+        messages = latest.messages
+        selectedProposalIDs.removeAll()
+        expandedProposalIDs.removeAll()
+        for message in latest.messages {
+            if let result = message.result {
+                applyDefaultProposalState(for: result)
+            }
+        }
+        dismissToast()
+        syncElapsedSecondsForActiveSession()
+    }
+
+    /// 删除单条历史会话（同步取消该会话未完成的后台推理）。
+    package func deleteSession(id: String) {
+        cancelRunningTask(for: id)
+        historySessions.removeAll { $0.id == id }
+        persistHistory()
+        if activeSessionID == id {
+            startNewConversation()
+        }
+    }
+
+    /// 清空全部本地历史会话。
+    package func clearHistory() {
+        for task in runningTasks.values { task.cancel() }
+        runningTasks.removeAll()
+        diagnosingSessionIDs.removeAll()
+        diagnosingStartDates.removeAll()
+        stopElapsedTimer()
+        historySessions.removeAll()
+        persistHistory()
+        if activeSessionID != nil {
+            startNewConversation()
+        }
+    }
+
+    package func returnFromProviders() {
+        dismissToast()
+        isManagingProviders = false
+    }
+
+    package func applyCheckedTrashProposals(in result: AdvisorDiagnosisResult, using model: AppModel) async {
+        let checked = checkedTrashProposals(in: result)
         guard !checked.isEmpty, !isApplyingTrash else { return }
         let findingMap = Dictionary(
             (model.lastScan?.plan.findings ?? []).map { ($0.id, $0) },
@@ -456,12 +343,76 @@ package final class AdvisorViewModel {
         showToast(tone: .success, message: "已将 \(items.count) 项移入废纸篓，可在「清理」页随时撤销。")
     }
 
-    /// 在 Finder 中定位选中提案的路径。
-    package func revealInFinder(_ path: String) {
-        FinderActions.reveal(path: path)
+    private func appendMessage(_ message: AdvisorChatMessage, to sessionID: String) {
+        if activeSessionID == sessionID {
+            messages.append(message)
+            upsertHistorySession(id: sessionID, messages: messages)
+        } else if let existing = historySessions.first(where: { $0.id == sessionID }) {
+            upsertHistorySession(id: sessionID, messages: existing.messages + [message])
+        }
+    }
+
+    private func upsertHistorySession(id sessionID: String, messages sessionMessages: [AdvisorChatMessage]) {
+        guard !sessionMessages.isEmpty else { return }
+        let title = sessionMessages.first(where: { $0.role == .user })?.text ?? "顾问诊断"
+        let updated = AdvisorConversationSession(
+            id: sessionID,
+            title: title,
+            updatedAt: Date(),
+            messages: sessionMessages
+        )
+        historySessions.removeAll { $0.id == sessionID }
+        historySessions.insert(updated, at: 0)
+        if historySessions.count > FileAdvisorHistoryStore.maxSessions {
+            historySessions = Array(historySessions.prefix(FileAdvisorHistoryStore.maxSessions))
+        }
+        persistHistory()
+    }
+
+    private func cancelRunningTask(for sessionID: String) {
+        runningTasks[sessionID]?.cancel()
+        finishRunningTask(for: sessionID)
+    }
+
+    private func finishRunningTask(for sessionID: String) {
+        runningTasks.removeValue(forKey: sessionID)
+        diagnosingSessionIDs.remove(sessionID)
+        diagnosingStartDates.removeValue(forKey: sessionID)
+        if diagnosingSessionIDs.isEmpty {
+            stopElapsedTimer()
+        }
+        syncElapsedSecondsForActiveSession()
+    }
+
+    private func syncElapsedSecondsForActiveSession() {
+        guard let activeSessionID, let startedAt = diagnosingStartDates[activeSessionID] else {
+            elapsedSeconds = 0
+            return
+        }
+        elapsedSeconds = max(0, Int(Date().timeIntervalSince(startedAt)))
+    }
+
+    private func ensureElapsedTimerRunning() {
+        guard elapsedTask == nil else { return }
+        elapsedTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self, !self.diagnosingSessionIDs.isEmpty else { break }
+                self.syncElapsedSecondsForActiveSession()
+            }
+        }
+    }
+
+    private func stopElapsedTimer() {
+        elapsedTask?.cancel()
+        elapsedTask = nil
     }
 
     private func persistConfig() {
         try? configStore.save(config)
+    }
+
+    private func persistHistory() {
+        try? historyStore.save(historySessions)
     }
 }

@@ -4,13 +4,24 @@ import SwiftUI
 /// 供应商表单的复用输入控件集合，保持 `AdvisorProviderEditorPane` 职责单一。
 struct AdvisorFormFieldColumn<Content: View>: View {
     let title: String
+    var note: String?
     @ViewBuilder let content: () -> Content
+
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.spacing6) {
-            Text(title)
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textSecondary)
+            HStack(spacing: Theme.spacing6) {
+                Text(title)
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textSecondary)
+                if let note, !note.isEmpty {
+                    Spacer(minLength: Theme.spacing8)
+                    Text(note)
+                        .font(Theme.fontMicro)
+                        .foregroundStyle(Theme.textTertiary(for: contrast))
+                }
+            }
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -20,7 +31,7 @@ struct AdvisorFormFieldColumn<Content: View>: View {
 struct AdvisorInputWell<Content: View>: View {
     static var height: CGFloat { 36 }
 
-    var fill: Color = Theme.surfaceSubtle
+    var fill: Color = Theme.surface
     @ViewBuilder let content: () -> Content
 
     @Environment(\.colorSchemeContrast) private var contrast
@@ -32,7 +43,7 @@ struct AdvisorInputWell<Content: View>: View {
             .background(fill, in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                    .strokeBorder(Theme.border(for: contrast), lineWidth: Theme.hairlineWidth)
+                    .strokeBorder(Theme.inputBorder(for: contrast), lineWidth: Theme.hairlineWidth)
             }
     }
 }
@@ -40,7 +51,7 @@ struct AdvisorInputWell<Content: View>: View {
 struct AdvisorPlainTextWell: View {
     let placeholder: String
     @Binding var text: String
-    var fill: Color = Theme.surfaceSubtle
+    var fill: Color = Theme.surface
 
     var body: some View {
         AdvisorInputWell(fill: fill) {
@@ -57,6 +68,7 @@ struct AdvisorDialectSegment: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var segmentNamespace
     @State private var hoveredDialect: AIProtocolDialect?
 
     var body: some View {
@@ -84,9 +96,10 @@ struct AdvisorDialectSegment: View {
                                         x: 0,
                                         y: Theme.segmentedShadowY
                                     )
-                            } else if isHovered {
-                                RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
-                                    .fill(Theme.segmentedHoverFill)
+                                    .matchedGeometryEffect(
+                                        id: "active-dialect-thumb",
+                                        in: segmentNamespace
+                                    )
                             }
                         }
                         .contentShape(Rectangle())
@@ -104,7 +117,7 @@ struct AdvisorDialectSegment: View {
         }
         .padding(Theme.spacing4)
         .background(
-            Theme.segmentedTrack,
+            Theme.cardControlFill,
             in: RoundedRectangle(cornerRadius: Theme.radiusChip + 2, style: .continuous)
         )
         .overlay {
@@ -114,7 +127,7 @@ struct AdvisorDialectSegment: View {
             }
         }
         .animation(
-            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
+            reduceMotion ? nil : Theme.navSpring,
             value: selection
         )
     }

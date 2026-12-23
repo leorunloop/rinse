@@ -10,28 +10,32 @@ struct AdvisorSettingsSections: View {
 
     var body: some View {
         Section("AI 顾问") {
-            Picker(
-                "当前引擎",
-                selection: Binding(
-                    get: { advisor.config.activeProviderID },
-                    set: { advisor.selectActiveProvider($0) }
-                )
-            ) {
-                Text("仅离线规则（默认）").tag(AdvisorConfig.offlineProviderID)
-                ForEach(advisor.config.providers) { provider in
-                    Text(providerLabel(provider)).tag(provider.id)
+            if advisor.config.providers.isEmpty {
+                HStack {
+                    Text("当前模型")
+                    Spacer()
+                    Text("尚未配置")
+                        .foregroundStyle(Theme.textSecondary)
                 }
-            }
+            } else {
+                Picker(
+                    "当前模型",
+                    selection: Binding(
+                        get: { advisor.config.activeProviderID },
+                        set: { advisor.selectActiveProvider($0) }
+                    )
+                ) {
+                    ForEach(advisor.config.providers) { provider in
+                        Text(providerLabel(provider)).tag(provider.id)
+                    }
+                }
 
-            HStack {
-                Text("已配置供应商")
-                Spacer()
-                Text(
-                    advisor.config.providers.isEmpty
-                        ? "仅使用离线规则"
-                        : "\(advisor.config.providers.count) 个"
-                )
-                .foregroundStyle(Theme.textSecondary)
+                HStack {
+                    Text("已配置供应商")
+                    Spacer()
+                    Text("\(advisor.config.providers.count) 个")
+                        .foregroundStyle(Theme.textSecondary)
+                }
             }
 
             Button("在主窗口管理模型与供应商…") {

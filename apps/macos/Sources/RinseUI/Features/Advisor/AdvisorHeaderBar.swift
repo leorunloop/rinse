@@ -1,25 +1,26 @@
 import RinseContract
 import SwiftUI
 
-/// 顾问页 52pt 统一顶栏：严格遵循 `SpaceHeaderBar` 的一二级导航规则。
+/// 顾问页 52pt 统一顶栏：单页对话流常驻五段主导航胶囊。
 ///
-/// 一级页（入口态、失败态）左侧放 `RINSE` 字标、中间显示五段主导航胶囊；
-/// 二级子页（模型管理、诊断中、结果态）隐藏主导航胶囊，左侧切为 `< 顾问` 返回。
+/// 仅在「模型管理」二级子页隐藏主导航并切为 `< 模型管理`；
+/// 当存在对话记录或正在推理时，右侧显示无底色轻量的 `+ 新对话` 按钮；
+/// 当本地存在历史会话时，右侧显示无底色单色历史图标以呼出白瓷历史抽屉。
 struct AdvisorHeaderBar: View {
     let advisor: AdvisorViewModel
     let isFullScreen: Bool
-    let onReturnToIntro: () -> Void
-    let onShowPayload: () -> Void
-    let onRediagnose: () -> Void
+    let isHistoryOpen: Bool
+    let onReturnFromProviders: () -> Void
+    let onNewConversation: () -> Void
+    let onToggleHistory: () -> Void
 
-    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isNewChatHovered = false
+    @State private var isHistoryHovered = false
 
-    /// 聚焦模式：仅在一级态（入口、失败）显示全局五段胶囊，二级任务页让出顶栏。
-    package static func showsTopNav(in phase: AdvisorViewModel.Phase) -> Bool {
-        switch phase {
-        case .intro, .failed: true
-        case .providers, .diagnosing, .result: false
-        }
+    /// 聚焦模式：除模型管理二级子页外，全程保留全局五段导航胶囊。
+    package static func showsTopNav(isManagingProviders: Bool) -> Bool {
+        !isManagingProviders
     }
 
     var body: some View {
@@ -32,46 +33,86 @@ struct AdvisorHeaderBar: View {
     }
 
     @ViewBuilder private var leadingTitle: some View {
-        switch advisor.phase {
-        case .intro, .failed:
+        if advisor.isManagingProviders {
+            ChromeBackButton(title: "模型管理", action: onReturnFromProviders)
+                .help("返回顾问 (Esc)")
+                .accessibilityLabel("返回顾问")
+        } else {
             BrandWordmark()
-        case .diagnosing:
-            ChromeBackButton(title: "正在诊断", action: onReturnToIntro)
-                .help("取消诊断并返回顾问首页 (Esc)")
-                .accessibilityLabel("取消诊断并返回顾问首页")
-        case .providers:
-            ChromeBackButton(title: "模型管理", action: onReturnToIntro)
-                .help("返回顾问首页 (Esc)")
-                .accessibilityLabel("返回顾问首页")
-        case .result:
-            ChromeBackButton(title: "诊断结果", action: onReturnToIntro)
-                .help("返回顾问首页 (Esc)")
-                .accessibilityLabel("返回顾问首页")
         }
     }
 
     @ViewBuilder private var trailingControls: some View {
-        switch advisor.phase {
-        case .intro, .failed, .diagnosing:
-            EmptyView()
-        case .providers:
-            Text("当前引擎：\(advisor.config.activeEngineLabel)")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textTertiary(for: contrast))
-                .lineLimit(1)
-        case .result:
+        if !advisor.isManagingProviders {
             HStack(spacing: Theme.spacing4) {
-                Button("脱敏载荷", action: onShowPayload)
-                    .buttonStyle(ChromeGhostToolbarButtonStyle())
-                Button(action: onRediagnose) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(Theme.fontCaption)
+                if advisor.hasConversation {
+                    newConversationButton
+                        .transition(reduceMotion ? .identity : .opacity)
                 }
-                .buttonStyle(ChromeGhostIconButtonStyle())
-                .help("重新诊断")
-                .accessibilityLabel("重新诊断")
+                if !advisor.historySessions.isEmpty {
+                    historyButton
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
             }
-            .fixedSize()
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
+                value: advisor.hasConversation
+            )
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
+                value: advisor.historySessions.isEmpty
+            )
         }
+    }
+
+    private var newConversationButton: some View {
+        Button(action: onNewConversation) {
+            HStack(spacing: Theme.spacing4) {
+                Image(systemName: "plus")
+                    .font(Theme.fontCaption)
+                Text("新对话")
+                    .font(Theme.fontBodyMedium)
+            }
+            .foregroundStyle(isNewChatHovered ? Theme.textPrimary : Theme.textSecondary)
+            .padding(.horizontal, Theme.spacing8)
+            .frame(height: Theme.buttonHeight)
+            .background(
+                isNewChatHovered ? Theme.segmentedHoverFill : Color.clear,
+                in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("开启新对话")
+        .accessibilityLabel("开启新对话")
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
+            value: isNewChatHovered
+        )
+        .onReliableHover { isNewChatHovered = $0 }
+    }
+
+    private var historyButton: some View {
+        Button(action: onToggleHistory) {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(Theme.fontCardIcon)
+                .foregroundStyle(
+                    (isHistoryHovered || isHistoryOpen) ? Theme.textPrimary : Theme.textSecondary
+                )
+                .frame(width: Theme.buttonHeight, height: Theme.buttonHeight)
+                .background(
+                    isHistoryHovered ? Theme.segmentedHoverFill : Color.clear,
+                    in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("历史记录")
+        .accessibilityLabel("历史记录")
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
+            value: isHistoryHovered
+        )
+        .onReliableHover { isHistoryHovered = $0 }
     }
 }

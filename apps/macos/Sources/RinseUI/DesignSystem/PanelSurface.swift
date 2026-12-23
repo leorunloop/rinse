@@ -27,6 +27,11 @@ extension View {
     func surfaceChrome(background: Color = Theme.surface) -> some View {
         modifier(SurfaceChrome(background: background))
     }
+
+    /// 悬浮白瓷浮层外观：纯白底 + 仅作用于底板的双层漫射落影 + 微边（避免阴影投射到内部子控件）。
+    func porcelainPopoverSurface() -> some View {
+        modifier(PorcelainPopoverSurface())
+    }
 }
 
 private struct SurfaceChrome: ViewModifier {
@@ -39,5 +44,26 @@ private struct SurfaceChrome: ViewModifier {
             .background(background)
             .clipShape(shape)
             .overlay(shape.strokeBorder(Theme.border(for: contrast), lineWidth: Theme.hairlineWidth))
+    }
+}
+
+private struct PorcelainPopoverSurface: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
+        content
+            .background {
+                shape
+                    .fill(Theme.surface)
+                    .shadow(color: Theme.popoverAmbientShadow, radius: 4, x: 0, y: 1)
+                    .shadow(color: Theme.popoverElevatedShadow, radius: 24, x: 0, y: 10)
+            }
+            .overlay {
+                shape.strokeBorder(
+                    Theme.cardBorder(for: contrast, isHovered: true),
+                    lineWidth: Theme.hairlineWidth
+                )
+            }
     }
 }

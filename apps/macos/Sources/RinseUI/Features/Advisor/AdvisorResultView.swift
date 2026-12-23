@@ -1,312 +1,248 @@
 import RinseContract
 import SwiftUI
 
-/// 顾问诊断结果态：严格复用 `SpaceView` 的开放摘要头 + 非对称双栏工作台（左清单 + 右 324pt 检查器）。
+/// 单页顾问对话流：用户暖石胶囊靠右、结论文字直落暖纸无气泡、可执行提案落为嵌入式白瓷卡。
 struct AdvisorResultView: View {
+    private static let streamMaxWidth: CGFloat = 680
+    private static let thinkingAnchorID = "advisor-thinking-anchor"
+
+    let model: AppModel
+    @Bindable var advisor: AdvisorViewModel
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.spacing20) {
+                    ForEach(advisor.messages) { message in
+                        messageRow(message)
+                            .id(message.id)
+                    }
+                    if advisor.isDiagnosing {
+                        AdvisorInlineThinkingRow(
+                            elapsedText: advisor.elapsedTimeText
+                        )
+                        .id(Self.thinkingAnchorID)
+                    }
+                }
+                .frame(maxWidth: Self.streamMaxWidth, alignment: .leading)
+                .padding(.top, Theme.spacing8)
+                .padding(.bottom, Theme.spacing24)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: advisor.messages.count) { _, _ in
+                scrollToLatest(proxy: proxy)
+            }
+            .onChange(of: advisor.isDiagnosing) { _, diagnosing in
+                if diagnosing { scrollToLatest(proxy: proxy) }
+            }
+        }
+    }
+
+    private func scrollToLatest(proxy: ScrollViewProxy) {
+        let targetID = advisor.isDiagnosing ? Self.thinkingAnchorID : advisor.messages.last?.id
+        guard let targetID else { return }
+        if reduceMotion {
+            proxy.scrollTo(targetID, anchor: .bottom)
+        } else {
+            withAnimation(.easeOut(duration: Theme.transitionDuration)) {
+                proxy.scrollTo(targetID, anchor: .bottom)
+            }
+        }
+    }
+
+    @ViewBuilder private func messageRow(_ message: AdvisorChatMessage) -> some View {
+        switch message.role {
+        case .user:
+            HStack {
+                Spacer(minLength: Theme.spacing32)
+                Text(message.text)
+                    .font(Theme.fontBody)
+                    .foregroundStyle(Theme.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, Theme.spacing16)
+                    .padding(.vertical, Theme.spacing12)
+                    .background(
+                        Theme.surfaceRaised,
+                        in: RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
+                    )
+            }
+        case .assistant:
+            VStack(alignment: .leading, spacing: Theme.spacing16) {
+                Text(message.text)
+                    .font(Theme.fontBody)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineSpacing(Theme.spacing4)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let result = message.result, !result.proposals.isEmpty {
+                    AdvisorProposalCard(
+                        model: model,
+                        advisor: advisor,
+                        result: result
+                    )
+                }
+            }
+        case .error:
+            VStack(alignment: .leading, spacing: Theme.spacing8) {
+                HStack(spacing: Theme.spacing8) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(Theme.fontCaption)
+                        .foregroundStyle(Theme.danger)
+                    Text(message.text)
+                        .font(Theme.fontBody)
+                        .foregroundStyle(Theme.textSecondary)
+                        .textSelection(.enabled)
+                }
+                HStack(spacing: Theme.spacing12) {
+                    Button("重试") {
+                        advisor.retryErrorMessage(message, model: model)
+                    }
+                    .buttonStyle(TextButtonStyle(tint: Theme.accent))
+
+                    Button("管理模型…") {
+                        advisor.openProvidersManager()
+                    }
+                    .buttonStyle(TextButtonStyle(tint: Theme.textSecondary))
+                }
+                .padding(.leading, Theme.spacing20)
+            }
+        }
+    }
+}
+
+/// 嵌入式白瓷护栏校验建议卡（全屏唯一主色按钮承载处）。
+private struct AdvisorProposalCard: View {
     let model: AppModel
     @Bindable var advisor: AdvisorViewModel
     let result: AdvisorDiagnosisResult
-    let onExcludePath: (String) async -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var hoveredProposalID: String?
 
+    private var checkedProposals: [AdvisorProposal] {
+        advisor.checkedTrashProposals(in: result)
+    }
+
+    private var checkedBytes: UInt64 {
+        advisor.checkedTrashBytes(in: result)
+    }
+
+    private var hasTrashableProposal: Bool {
+        result.proposals.contains { $0.actionKind == .trashPath && !$0.isProtected }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: Theme.cardGap) {
-                resultHero
-                if !result.slices.isEmpty {
-                    attributionGauge
-                }
-                workbenchSplit
+            cardHeader
+            Hairline(color: Theme.cardBorder)
+            proposalList
+            Hairline(color: Theme.cardBorder)
+            cardFooter
+        }
+        .cardChrome()
+    }
+
+    private var cardHeader: some View {
+        HStack {
+            Text("护栏校验建议")
+                .font(Theme.fontCardTitle)
+                .foregroundStyle(Theme.textPrimary)
+            Spacer()
+            if hasTrashableProposal {
+                Text("已选 \(checkedProposals.count) 项 · \(DisplayFormat.byteCount(checkedBytes))")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .monospacedDigit()
+            } else {
+                Text("共 \(result.proposals.count) 项建议")
+                    .font(Theme.fontCaption)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .monospacedDigit()
             }
-            Spacer(minLength: Theme.cardGap)
-            AdvisorSafetyFooter()
+        }
+        .padding(.horizontal, Theme.spacing20)
+        .padding(.vertical, Theme.spacing12)
+    }
+
+    private var proposalList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(result.proposals.enumerated()), id: \.element.id) { index, proposal in
+                if index > 0 {
+                    Hairline()
+                        .padding(.horizontal, Theme.spacing20)
+                }
+                AdvisorInlineProposalRow(
+                    proposal: proposal,
+                    isChecked: advisor.selectedProposalIDs.contains(proposal.id),
+                    isExpanded: advisor.expandedProposalIDs.contains(proposal.id),
+                    isHovered: hoveredProposalID == proposal.id,
+                    onToggleCheck: { advisor.toggleProposalSelection(proposal) },
+                    onToggleExpand: { advisor.toggleProposalExpansion(proposal.id) },
+                    onReveal: {
+                        if let path = proposal.path { advisor.revealInFinder(path) }
+                    },
+                    onHoverChanged: { hovering in
+                        if hovering {
+                            hoveredProposalID = proposal.id
+                        } else if hoveredProposalID == proposal.id {
+                            hoveredProposalID = nil
+                        }
+                    }
+                )
+            }
+        }
+        .onReliableHover { inside in
+            if !inside { hoveredProposalID = nil }
         }
     }
 
-    // MARK: 上段 · 开放式归因摘要头
-
-    private var resultHero: some View {
-        HStack(alignment: .center, spacing: Theme.spacing16) {
-            VStack(alignment: .leading, spacing: Theme.spacing4) {
-                let parts = DisplayFormat.byteParts(result.reclaimableBytes)
-                HStack(alignment: .firstTextBaseline, spacing: Theme.spacing4) {
-                    Text(parts.value)
-                        .font(Theme.fontHero)
-                        .tracking(Theme.trackingHero)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(parts.unit)
-                        .font(Theme.fontTitle)
-                        .foregroundStyle(Theme.textTertiary(for: contrast))
-                    Text(heroSubtitle)
-                        .font(Theme.fontBody)
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.leading, Theme.spacing4)
-                }
-                Text(result.summary)
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: Theme.spacing16)
-            HStack(spacing: Theme.spacing12) {
-                Button("重新提问…") {
-                    advisor.returnToIntro()
-                }
-                .buttonStyle(SecondaryButtonStyle())
-
-                let checkedCount = advisor.checkedTrashProposals.count
+    private var cardFooter: some View {
+        HStack(spacing: Theme.spacing12) {
+            Text(hasTrashableProposal ? "移入废纸篓可随时撤销" : "已通过本地安全护栏校验")
+                .font(Theme.fontCaption)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
+            Spacer()
+            if hasTrashableProposal {
+                let count = checkedProposals.count
                 Button(
                     advisor.isApplyingTrash
                         ? "正在移入废纸篓…"
-                        : "移入废纸篓（\(checkedCount) 项）"
+                        : "移入废纸篓（\(count) 项）"
                 ) {
-                    Task { await advisor.applyCheckedTrashProposals(using: model) }
+                    Task { await advisor.applyCheckedTrashProposals(in: result, using: model) }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(checkedCount == 0 || advisor.isApplyingTrash)
-            }
-            .fixedSize()
-        }
-    }
-
-    private var heroSubtitle: String {
-        let count = result.proposals.count
-        if result.totalAttributedBytes > 0 {
-            let total = DisplayFormat.byteCount(result.totalAttributedBytes)
-            return "/ 共归因 \(total) · \(count) 项已过护栏校验"
-        }
-        return "/ \(count) 项已过本地安全护栏校验"
-    }
-
-    // MARK: 分段归因条
-
-    private var attributionGauge: some View {
-        let total = max(result.slices.reduce(UInt64(0)) { $0 + $1.bytes }, 1)
-        let colors: [Color] = [Theme.accent, Theme.spaceProtectedFill, Theme.spacePurgeableFill]
-        return VStack(alignment: .leading, spacing: Theme.spacing8) {
-            GeometryReader { proxy in
-                let gap = Theme.spacingSegmentGap
-                let count = result.slices.count
-                let usable = max(proxy.size.width - CGFloat(max(count - 1, 0)) * gap, 0)
-                HStack(spacing: gap) {
-                    ForEach(Array(result.slices.enumerated()), id: \.element.id) { idx, slice in
-                        let ratio = Double(slice.bytes) / Double(total)
-                        let width = max(usable * ratio, 4)
-                        RoundedRectangle(cornerRadius: Theme.radiusSegment, style: .continuous)
-                            .fill(colors[idx % colors.count])
-                            .frame(width: width, height: Theme.spaceBarHeight)
-                    }
-                }
-            }
-            .frame(height: Theme.spaceBarHeight)
-
-            HStack(spacing: Theme.spacing16) {
-                ForEach(Array(result.slices.enumerated()), id: \.element.id) { idx, slice in
-                    HStack(spacing: Theme.spacing4) {
-                        StatusDot(color: colors[idx % colors.count], diameter: Theme.spaceLegendDot)
-                        Text("\(slice.title) \(DisplayFormat.byteCount(slice.bytes))")
-                            .font(Theme.fontCaption)
-                            .foregroundStyle(Theme.textSecondary)
-                            .monospacedDigit()
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: 双栏主工作台（左清单 + 右 324pt 检查器）
-
-    private var workbenchSplit: some View {
-        HStack(alignment: .top, spacing: Theme.cardGap) {
-            proposalListCard
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            inspectorCard
-                .frame(width: Theme.spaceInspectorWidth)
-                .frame(maxHeight: .infinity)
-        }
-        .frame(maxHeight: .infinity)
-    }
-
-    private var proposalListCard: some View {
-        BentoCard(padding: Theme.spacing8) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("护栏校验后的建议清单")
-                        .font(Theme.fontCardTitle)
-                        .foregroundStyle(Theme.textPrimary)
-                    Spacer()
-                    Text(
-                        "已选 \(advisor.checkedTrashProposals.count) 项 · \(DisplayFormat.byteCount(advisor.checkedTrashBytes))"
-                    )
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .monospacedDigit()
-                }
-                .padding(.horizontal, Theme.spacing8)
-                .padding(.vertical, Theme.spacing8)
-
-                Hairline()
-                    .padding(.bottom, Theme.spacing8)
-
-                ScrollView {
-                    LazyVStack(spacing: Theme.spacing4) {
-                        ForEach(result.proposals) { proposal in
-                            AdvisorProposalRow(
-                                proposal: proposal,
-                                isChecked: advisor.selectedProposalIDs.contains(proposal.id),
-                                isSelected: advisor.inspectedProposal?.id == proposal.id,
-                                isHovered: hoveredProposalID == proposal.id,
-                                onToggleCheck: { advisor.toggleProposalSelection(proposal) },
-                                onSelect: { advisor.inspectedProposalID = proposal.id },
-                                onHoverChanged: { hovering in
-                                    if hovering {
-                                        hoveredProposalID = proposal.id
-                                    } else if hoveredProposalID == proposal.id {
-                                        hoveredProposalID = nil
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-                .onReliableHover { inside in
-                    if !inside { hoveredProposalID = nil }
-                }
-            }
-        }
-    }
-
-    private var inspectorCard: some View {
-        BentoCard(padding: Theme.spacing16) {
-            if let item = advisor.inspectedProposal {
-                VStack(alignment: .leading, spacing: Theme.spacing16) {
-                    inspectorHeader(item)
-                    Hairline()
-                    inspectorMetadata(item)
-                    inspectorRationale(item)
-                    Spacer(minLength: Theme.spacing8)
-                    inspectorActions(item)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else {
-                Text("选择左侧条目查看护栏与决策依据")
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(Theme.textTertiary(for: contrast))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-    }
-
-    private func inspectorHeader(_ item: AdvisorProposal) -> some View {
-        HStack(spacing: Theme.spacing12) {
-            IconBadge(
-                systemName: symbol(for: item.actionKind),
-                font: Theme.fontTitle,
-                size: Theme.spaceInspectorHeaderIconSize
-            )
-            VStack(alignment: .leading, spacing: Theme.spacing2) {
-                Text(shortTitle(item.title))
-                    .font(Theme.fontCardTitle)
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(item.sizeBytes > 0 ? DisplayFormat.byteCount(item.sizeBytes) : item.riskLabel)
-                    .font(Theme.fontInspectorHero)
-                    .foregroundStyle(Theme.textPrimary)
-                    .monospacedDigit()
-            }
-        }
-    }
-
-    private func inspectorMetadata(_ item: AdvisorProposal) -> some View {
-        VStack(spacing: Theme.spacing8) {
-            KeyValueRow(label: "状态", value: item.lastAccessedText, truncationMode: .middle)
-            KeyValueRow(label: "来源", value: item.sourceText, truncationMode: .middle)
-            KeyValueRow(
-                label: "护栏核验",
-                value: item.guardStatusText,
-                valueColor: item.isProtected ? Theme.textPrimary : Theme.accent,
-                truncationMode: .middle
-            )
-        }
-    }
-
-    private func inspectorRationale(_ item: AdvisorProposal) -> some View {
-        VStack(alignment: .leading, spacing: Theme.spacing6) {
-            Label("AI 决策依据", systemImage: "sparkles")
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textSecondary)
-            Text(item.rationale)
-                .font(Theme.fontCaption)
-                .foregroundStyle(Theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(Theme.spacing12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Theme.surfaceSubtle,
-            in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
-        )
-    }
-
-    private func inspectorActions(_ item: AdvisorProposal) -> some View {
-        VStack(spacing: Theme.spacing8) {
-            if let path = item.path {
-                Button("在 Finder 中显示") {
-                    advisor.revealInFinder(path)
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .frame(maxWidth: .infinity)
-
-                Button("加入排除列表") {
-                    Task {
-                        await onExcludePath(path)
-                        advisor.showToast(tone: .success, message: "已将该路径加入全局排除列表。")
-                    }
-                }
-                .buttonStyle(TextButtonStyle())
-            } else if item.actionKind == .openSpace {
-                Button("前往「空间」透视") {
+                .disabled(count == 0 || advisor.isApplyingTrash)
+            } else if result.proposals.contains(where: { $0.actionKind == .openSpace }) {
+                Button("前往「空间」") {
                     model.openSpace()
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                .frame(maxWidth: .infinity)
-            } else if item.actionKind == .openUninstall {
-                Button("前往「卸载」检查残留") {
+            } else if result.proposals.contains(where: { $0.actionKind == .openUninstall }) {
+                Button("前往「卸载」") {
                     model.openUninstall()
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                .frame(maxWidth: .infinity)
             }
         }
-    }
-
-    private func symbol(for kind: AdvisorActionKind) -> String {
-        switch kind {
-        case .trashPath: "folder"
-        case .addExclusion: "shield"
-        case .manualGuidance: "info.circle"
-        case .openSpace: "internaldrive"
-        case .openUninstall: "square.stack.3d.up"
-        }
-    }
-
-    private func shortTitle(_ raw: String) -> String {
-        let last = URL(fileURLWithPath: raw).lastPathComponent
-        return last.isEmpty ? raw : last
+        .padding(.horizontal, Theme.spacing20)
+        .padding(.vertical, Theme.spacing12)
     }
 }
 
-private struct AdvisorProposalRow: View {
+private struct AdvisorInlineProposalRow: View {
     let proposal: AdvisorProposal
     let isChecked: Bool
-    let isSelected: Bool
+    let isExpanded: Bool
     let isHovered: Bool
     let onToggleCheck: () -> Void
-    let onSelect: () -> Void
+    let onToggleExpand: () -> Void
+    let onReveal: () -> Void
     let onHoverChanged: (Bool) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
@@ -316,32 +252,51 @@ private struct AdvisorProposalRow: View {
     }
 
     var body: some View {
-        HStack(spacing: Theme.spacing12) {
+        HStack(alignment: .top, spacing: Theme.spacing12) {
             leadingControl
-            Button(action: onSelect) {
-                HStack(spacing: Theme.spacing12) {
-                    Text(proposal.title)
-                        .font(proposal.path == nil ? Theme.fontBodyMedium : Theme.fontCaptionMono)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: Theme.spacing8)
-                    if proposal.sizeBytes > 0 {
-                        Text(DisplayFormat.byteCount(proposal.sizeBytes))
-                            .font(Theme.fontTableNumber)
-                            .foregroundStyle(Theme.textSecondary)
-                            .monospacedDigit()
+                .padding(.top, Theme.spacing2)
+
+            Button(action: onToggleExpand) {
+                VStack(alignment: .leading, spacing: Theme.spacing4) {
+                    HStack(spacing: Theme.spacing12) {
+                        Text(proposal.title)
+                            .font(proposal.path == nil ? Theme.fontBodyMedium : Theme.fontCaptionMono)
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: Theme.spacing8)
+                        if proposal.sizeBytes > 0 {
+                            Text(DisplayFormat.byteCount(proposal.sizeBytes))
+                                .font(Theme.fontTableNumber)
+                                .foregroundStyle(Theme.textPrimary)
+                                .monospacedDigit()
+                        }
+                        if proposal.path != nil && isHovered {
+                            Button(action: onReveal) {
+                                Image(systemName: "folder")
+                                    .font(Theme.fontCaption)
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("在 Finder 中显示")
+                            .accessibilityLabel("在 Finder 中显示")
+                        }
+                        badgePill
                     }
-                    badgePill
+                    if isExpanded && !proposal.rationale.isEmpty {
+                        Text(proposal.rationale)
+                            .font(Theme.fontCaption)
+                            .foregroundStyle(Theme.textTertiary(for: contrast))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         }
-        .padding(.horizontal, Theme.spacing8)
-        .padding(.vertical, Theme.spacing8)
-        .listRowBackground(isSelected: isSelected, isHovered: isHovered)
+        .padding(.horizontal, Theme.spacing20)
+        .padding(.vertical, Theme.spacing12)
+        .background(isHovered ? Theme.cardControlFill : Theme.cardControlFill.opacity(0))
         .onReliableHover(perform: onHoverChanged)
     }
 
@@ -376,11 +331,58 @@ private struct AdvisorProposalRow: View {
             } else {
                 Theme.surfaceRaised
             }
-        return Text(proposal.riskLabel)
-            .font(Theme.fontMicro)
-            .foregroundStyle(fg)
-            .padding(.horizontal, Theme.spacing8)
-            .padding(.vertical, Theme.spacing2)
-            .background(bg, in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+        return StatusBadge(
+            title: proposal.riskLabel,
+            foreground: fg,
+            background: bg,
+            horizontalPadding: Theme.spacing8
+        )
+    }
+}
+
+/// 原地无框思考行：海盐青极细旋转圆环 + 单行状态文案 + 右侧等宽计时。
+private struct AdvisorInlineThinkingRow: View {
+    private static let ringSize: CGFloat = 14
+    private static let ringLineWidth: CGFloat = 1.75
+
+    let elapsedText: String
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isSpinning = false
+
+    var body: some View {
+        HStack(spacing: Theme.spacing8) {
+            ZStack {
+                Circle()
+                    .stroke(Theme.border(for: contrast), lineWidth: Self.ringLineWidth)
+                Circle()
+                    .trim(from: 0, to: 0.30)
+                    .stroke(
+                        Theme.accent,
+                        style: StrokeStyle(lineWidth: Self.ringLineWidth, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(isSpinning ? 360 : 0))
+            }
+            .frame(width: Self.ringSize, height: Self.ringSize)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.linear(duration: 0.95).repeatForever(autoreverses: false)) {
+                    isSpinning = true
+                }
+            }
+
+            Text("正在结合本地环境推理…")
+                .font(Theme.fontBody)
+                .foregroundStyle(Theme.textSecondary)
+
+            Spacer(minLength: Theme.spacing12)
+
+            Text(elapsedText)
+                .font(Theme.fontCaptionMono)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
+                .monospacedDigit()
+        }
+        .padding(.vertical, Theme.spacing4)
     }
 }

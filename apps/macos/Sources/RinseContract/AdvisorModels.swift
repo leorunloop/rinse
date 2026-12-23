@@ -262,11 +262,9 @@ package struct AIPrivacyConfig: Codable, Equatable, Sendable {
 
 /// 持久化于 `ai-config.json` 的全部非敏感顾问配置。
 package struct AdvisorConfig: Codable, Equatable, Sendable {
-    /// 内置离线启发式引擎的固定标识。
-    package static let offlineProviderID = "offline-heuristic"
     /// 配置 schema 版本号。
     package var schemaVersion: Int
-    /// 当前启用的唯一引擎标识（`offline-heuristic` 或某供应商 `id`）。
+    /// 当前启用的唯一供应商 `id`（未配置供应商时为空字符串）。
     package var activeProviderID: String
     /// 已配置的用户供应商列表。
     package var providers: [AIProviderConfig]
@@ -277,7 +275,7 @@ package struct AdvisorConfig: Codable, Equatable, Sendable {
 
     package init(
         schemaVersion: Int = 1,
-        activeProviderID: String = AdvisorConfig.offlineProviderID,
+        activeProviderID: String = "",
         providers: [AIProviderConfig] = [],
         privacy: AIPrivacyConfig = .init(),
         mcpReadOnlyEnabled: Bool = false
@@ -289,60 +287,20 @@ package struct AdvisorConfig: Codable, Equatable, Sendable {
         self.mcpReadOnlyEnabled = mcpReadOnlyEnabled
     }
 
-    /// 零配置安全默认态：仅离线规则。
+    /// 零配置默认态（尚未配置模型供应商）。
     package static let `default` = AdvisorConfig()
 
-    /// 当前激活的远程或本机供应商；使用内置离线规则时返回 `nil`。
+    /// 当前激活的模型供应商；尚未配置时返回 `nil`。
     package var activeProvider: AIProviderConfig? {
-        guard activeProviderID != Self.offlineProviderID else { return nil }
+        guard !activeProviderID.isEmpty else { return nil }
         return providers.first { $0.id == activeProviderID }
     }
 
     /// 当前引擎的简短展示名。
     package var activeEngineLabel: String {
-        guard let provider = activeProvider else { return "仅离线规则（默认）" }
+        guard let provider = activeProvider else { return "未配置模型" }
         let model = provider.modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         return model.isEmpty ? provider.displayName : "\(provider.displayName) · \(model)"
-    }
-}
-
-/// 顾问入口页的预设诊断场景。
-package struct AdvisorScenario: Identifiable, Equatable, Sendable {
-    /// 唯一标识。
-    package let id: String
-    /// 卡片行主标题。
-    package let title: String
-    /// 卡片行右侧说明。
-    package let detail: String
-    /// SF Symbol 图标名。
-    package let symbol: String
-    /// 触发诊断时提交给引擎的自然语言查询。
-    package let prompt: String
-    /// 所属分组（症状诊断 / 专项决策）。
-    package let group: Group
-
-    /// 场景分组。
-    package enum Group: String, Equatable, Sendable {
-        /// 左卡：按症状诊断。
-        case symptom
-        /// 右卡：专项决策与整理。
-        case specialty
-    }
-
-    package init(
-        id: String,
-        title: String,
-        detail: String,
-        symbol: String,
-        prompt: String,
-        group: Group
-    ) {
-        self.id = id
-        self.title = title
-        self.detail = detail
-        self.symbol = symbol
-        self.prompt = prompt
-        self.group = group
     }
 }
 
@@ -437,7 +395,7 @@ package struct AdvisorAttributionSlice: Identifiable, Codable, Equatable, Sendab
 }
 
 /// 一次顾问诊断的完整输出。
-package struct AdvisorDiagnosisResult: Equatable, Sendable {
+package struct AdvisorDiagnosisResult: Codable, Equatable, Sendable {
     /// 用户本次提交的问题或症状标题。
     package let query: String
     /// 实际执行本次诊断的引擎名称。
