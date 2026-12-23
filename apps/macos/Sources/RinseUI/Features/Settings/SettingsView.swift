@@ -12,6 +12,8 @@ package struct RinseSettingsView: View {
     private let onOpenFDAGuide: (() -> Void)?
     private let updater: AppUpdateModel
     private let onOpenUpdateSheet: (() -> Void)?
+    private let advisor: AdvisorViewModel?
+    private let onOpenAdvisorProviders: (() -> Void)?
 
     @MainActor
     package init(
@@ -23,13 +25,17 @@ package struct RinseSettingsView: View {
         fullDiskAccess: FullDiskAccess = .unknown,
         onOpenFDAGuide: (() -> Void)? = nil,
         updater: AppUpdateModel? = nil,
-        onOpenUpdateSheet: (() -> Void)? = nil
+        onOpenUpdateSheet: (() -> Void)? = nil,
+        advisor: AdvisorViewModel? = nil,
+        onOpenAdvisorProviders: (() -> Void)? = nil
     ) {
         self.shellPreferences = shellPreferences ?? ShellPreferences()
         self.fullDiskAccess = fullDiskAccess
         self.onOpenFDAGuide = onOpenFDAGuide
         self.updater = updater ?? AppUpdateModel()
         self.onOpenUpdateSheet = onOpenUpdateSheet
+        self.advisor = advisor
+        self.onOpenAdvisorProviders = onOpenAdvisorProviders
         _model = State(
             initialValue: SettingsModel(
                 engine: engine,
@@ -144,6 +150,13 @@ package struct RinseSettingsView: View {
                     Task { await model.runOnceNow() }
                 }
                 .disabled(model.isRunningOnce || model.isSaving || model.isLoading)
+            }
+
+            if let advisor {
+                AdvisorSettingsSections(
+                    advisor: advisor,
+                    onOpenProvidersManager: onOpenAdvisorProviders
+                )
             }
 
             aboutSection

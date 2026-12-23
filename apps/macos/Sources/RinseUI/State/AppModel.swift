@@ -95,6 +95,8 @@ package final class AppModel {
     package let memoryDrain: MemoryDrainModel
     /// 空间透视只读页状态机；与 1 Hz 采样完全隔离。
     package let space: SpaceViewModel
+    /// 智能顾问页状态机；管理模型接入配置与诊断提案。
+    package let advisor: AdvisorViewModel
     /// 定时只读扫描代理；真实 App 注入 LaunchAgent 实现，单测用假实现。
     package let scheduleAgent: any ScheduleAgentManaging
     /// 菜单栏图标、驻留与首次 FDA 引导偏好。
@@ -127,7 +129,8 @@ package final class AppModel {
         scheduleAgent: any ScheduleAgentManaging = NoopScheduleAgentManager(),
         shellPreferences: ShellPreferences = ShellPreferences(),
         fdaGuideSystem: any FDAGuideSystemOpening = SystemFDAGuideOpener(),
-        updater: AppUpdateModel? = nil
+        updater: AppUpdateModel? = nil,
+        advisor: AdvisorViewModel? = nil
     ) {
         self.engine = engine
         self.scheduleAgent = scheduleAgent
@@ -135,6 +138,7 @@ package final class AppModel {
         shellState = AppShellState(system: fdaGuideSystem)
         pendingPlanState = PendingPlanState()
         self.updater = updater ?? AppUpdateModel()
+        self.advisor = advisor ?? AdvisorViewModel()
         uninstall = UninstallModel(
             engine: engine,
             system: uninstallSystem,

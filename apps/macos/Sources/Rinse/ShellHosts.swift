@@ -103,6 +103,15 @@ struct RinseSettingsHost: View {
                     await Task.yield()
                     model.updater.presentSheet()
                 }
+            },
+            advisor: model.advisor,
+            onOpenAdvisorProviders: {
+                ShellWindowActivation.activateMainWindow(using: openWindow)
+                Task { @MainActor in
+                    await Task.yield()
+                    model.openAdvisor()
+                    model.advisor.openProvidersManager()
+                }
             }
         )
     }

@@ -32,10 +32,26 @@ package struct RootView: View {
             case .space:
                 SpaceView(
                     space: model.space,
+                    advisor: model.advisor,
                     disk: model.disk,
                     isFullScreen: isFullScreen,
                     isFullDiskAccess: model.fullDiskAccess == .granted,
+                    excludedPaths: model.config.excludedPaths,
+                    installedAppNames: model.uninstall.installedApps.map(\.name),
+                    homePath: model.status?.home ?? NSHomeDirectory(),
                     onOpenFDAGuide: { model.presentFDAGuide() },
+                    onOpenAdvisorProviders: {
+                        model.openAdvisor()
+                        model.advisor.openProvidersManager()
+                    },
+                    onExcludePath: { await model.excludePath($0) }
+                )
+            case .advisor:
+                AdvisorView(
+                    model: model,
+                    advisor: model.advisor,
+                    isFullScreen: isFullScreen,
+                    onOpenSettings: { openSettings() },
                     onExcludePath: { await model.excludePath($0) }
                 )
             }
@@ -115,6 +131,8 @@ package struct RootView: View {
             !isShowingUninstallResult
         case .space:
             SpaceHeaderBar.showsTopNav(in: model.space.phase)
+        case .advisor:
+            AdvisorHeaderBar.showsTopNav(in: model.advisor.phase)
         }
     }
 
@@ -124,6 +142,7 @@ package struct RootView: View {
         case .scan: model.openScanResults()
         case .uninstall: model.openUninstall()
         case .space: model.openSpace()
+        case .advisor: model.openAdvisor()
         }
     }
 

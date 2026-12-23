@@ -1,4 +1,5 @@
 import AppKit
+import RinseAI
 import RinseBridge
 import RinseUI
 import SwiftUI
@@ -30,7 +31,12 @@ struct RinseApp: App {
         engine: RinseApp.sharedEngine,
         uninstallSystem: MacUninstallSystemService(),
         memoryDrainSystem: MacMemoryDrainSystemService(),
-        scheduleAgent: MacLaunchAgentManager()
+        scheduleAgent: MacLaunchAgentManager(),
+        advisor: AdvisorViewModel(
+            gateway: RemoteAdvisorGateway(),
+            configStore: FileAdvisorConfigStore(),
+            credentialStore: KeychainCredentialStore()
+        )
     )
 
     var body: some Scene {
@@ -74,6 +80,10 @@ struct RinseApp: App {
 
                 Button("空间") { model.openSpace() }
                     .keyboardShortcut("4", modifiers: [.command])
+                    .disabled(isRouteSwitchLocked)
+
+                Button("顾问") { model.openAdvisor() }
+                    .keyboardShortcut("5", modifiers: [.command])
                     .disabled(isRouteSwitchLocked)
 
                 Divider()

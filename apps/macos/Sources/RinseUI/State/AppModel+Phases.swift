@@ -56,4 +56,9 @@ extension AppModel {
     package func openSpace() {
         switchRoute(.space)
     }
+
+    /// 切到智能顾问页；不打断后台扫描。
+    package func openAdvisor() {
+        switchRoute(.advisor)
+    }
 }

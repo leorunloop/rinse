@@ -5,6 +5,7 @@ import SwiftUI
 struct SpaceDuplicatesView: View {
     @Bindable var space: SpaceViewModel
     let onExclude: (SpaceEntry) -> Void
+    let onAnalyzeGroup: (SpaceDuplicateGroup) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -127,6 +128,8 @@ struct SpaceDuplicatesView: View {
                 SpaceDuplicateGroupCard(
                     space: space,
                     group: group,
+                    verdict: space.ai.duplicateVerdict(for: group.id),
+                    isAnalyzingVerdict: space.ai.analyzingDuplicateGroupID == group.id,
                     hoveredEntryID: hoveredEntryID,
                     onHoverChanged: { entryID, hovering in
                         if hovering {
@@ -135,7 +138,8 @@ struct SpaceDuplicatesView: View {
                             hoveredEntryID = nil
                         }
                     },
-                    onExclude: onExclude
+                    onExclude: onExclude,
+                    onAnalyzeGroup: { onAnalyzeGroup(group) }
                 )
             }
         }

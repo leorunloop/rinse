@@ -10,6 +10,10 @@ struct SpaceResultsView: View {
     let onGuide: (SpaceGuideTarget) -> Void
     /// 把路径加入全局排除列表。
     let onExclude: (SpaceEntry) -> Void
+    /// 触发当前列表的批量 AI 判别。
+    let onAnalyzeAI: () -> Void
+    /// 触发单个重复文件组的 AI 判别。
+    let onAnalyzeDuplicateGroup: (SpaceDuplicateGroup) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var hoveredEntryID: UInt32?
@@ -55,9 +59,13 @@ struct SpaceResultsView: View {
                     restrictedBadge(skipped)
                 }
                 Spacer(minLength: Theme.spacing8)
-                SpaceToolbarView(space: space)
+                SpaceToolbarView(space: space, onAnalyzeAI: onAnalyzeAI)
             }
-            SpaceDuplicatesView(space: space, onExclude: onExclude)
+            SpaceDuplicatesView(
+                space: space,
+                onExclude: onExclude,
+                onAnalyzeGroup: onAnalyzeDuplicateGroup
+            )
         }
     }
 
@@ -65,6 +73,25 @@ struct SpaceResultsView: View {
         VStack(spacing: 0) {
             cardHeader
             Hairline(color: Theme.borderSubtle)
+            if space.ai.hasVerdicts(in: space) {
+                SpaceAIFilterStrip(
+                    counts: space.ai.counts(in: space),
+                    totalEntryCount: space.entries.count,
+                    selectedFilter: space.ai.filter,
+                    isAnalyzing: space.ai.isAnalyzingBatch,
+                    onSelectFilter: { space.ai.filter = $0 },
+                    onStageDeletions: { space.ai.stageRecommendedDeletions(in: space) },
+                    onReanalyze: onAnalyzeAI
+                )
+                let planGroups = space.ai.actionPlanGroups(in: space)
+                if !planGroups.isEmpty {
+                    Hairline(color: Theme.borderSubtle)
+                    SpaceAIActionPlanStrip(groups: planGroups) { group in
+                        space.ai.stageGroup(group, in: space)
+                    }
+                }
+                Hairline(color: Theme.borderSubtle)
+            }
             listBody
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -75,7 +102,10 @@ struct SpaceResultsView: View {
         HStack(spacing: Theme.spacing8) {
             headerIdentity
             Spacer(minLength: Theme.spacing8)
-            SpaceToolbarView(space: space)
+            SpaceToolbarView(
+                space: space,
+                onAnalyzeAI: space.ai.hasVerdicts(in: space) ? nil : onAnalyzeAI
+            )
         }
         .padding(.horizontal, Theme.spacing16)
         .padding(.vertical, Theme.spacing12)
@@ -185,54 +215,67 @@ struct SpaceResultsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 let ceiling = maxEntryBytes
-                ScrollView(.vertical) {
-                    LazyVStack(spacing: Theme.spacing2) {
-                        ForEach(space.entries) { entry in
-                            SpaceEntryRow(
-                                entry: entry,
-                                barRatio: barRatio(for: entry, ceiling: ceiling),
-                                isSelected: space.selectedEntryID == entry.id,
-                                isHovered: hoveredEntryID == entry.id,
-                                isStaged: space.stagedEntries[entry.id] != nil,
-                                canStage: space.canStage(entry),
-                                onHoverChanged: { hovering in
-                                    if hovering {
-                                        hoveredEntryID = entry.id
-                                    } else if hoveredEntryID == entry.id {
-                                        hoveredEntryID = nil
-                                    }
-                                },
-                                onSelect: {
-                                    space.select(entry)
-                                },
-                                onToggleStage: {
-                                    space.toggleStage(entry)
-                                },
-                                onOpen: {
-                                    Task { await space.open(entry) }
-                                },
-                                onPreview: {
-                                    SpaceQuickLook.toggle(path: entry.path)
-                                },
-                                onReveal: {
-                                    SpaceQuickLook.reveal(path: entry.path)
-                                },
-                                onCopyPath: {
-                                    SpaceQuickLook.copyPath(entry.path)
-                                },
-                                onExclude: { onExclude(entry) },
-                                onGuide: onGuide
-                            )
-                        }
+                let displayed = space.ai.filteredEntries(in: space)
+                if displayed.isEmpty {
+                    VStack(spacing: Theme.spacing8) {
+                        Text("当前筛选下没有匹配条目")
+                            .font(Theme.fontBodyMedium)
+                            .foregroundStyle(Theme.textSecondary)
+                        Button("查看全部") { space.ai.filter = .all }
+                            .buttonStyle(TextButtonStyle(tint: Theme.accent))
                     }
-                    .padding(.vertical, Theme.spacing6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView(.vertical) {
+                        LazyVStack(spacing: Theme.spacing2) {
+                            ForEach(displayed) { entry in
+                                SpaceEntryRow(
+                                    entry: entry,
+                                    verdict: space.ai.verdict(for: entry.id, in: space),
+                                    barRatio: barRatio(for: entry, ceiling: ceiling),
+                                    isSelected: space.selectedEntryID == entry.id,
+                                    isHovered: hoveredEntryID == entry.id,
+                                    isStaged: space.stagedEntries[entry.id] != nil,
+                                    canStage: space.canStage(entry),
+                                    onHoverChanged: { hovering in
+                                        if hovering {
+                                            hoveredEntryID = entry.id
+                                        } else if hoveredEntryID == entry.id {
+                                            hoveredEntryID = nil
+                                        }
+                                    },
+                                    onSelect: {
+                                        space.select(entry)
+                                    },
+                                    onToggleStage: {
+                                        space.toggleStage(entry)
+                                    },
+                                    onOpen: {
+                                        Task { await space.open(entry) }
+                                    },
+                                    onPreview: {
+                                        SpaceQuickLook.toggle(path: entry.path)
+                                    },
+                                    onReveal: {
+                                        SpaceQuickLook.reveal(path: entry.path)
+                                    },
+                                    onCopyPath: {
+                                        SpaceQuickLook.copyPath(entry.path)
+                                    },
+                                    onExclude: { onExclude(entry) },
+                                    onGuide: onGuide
+                                )
+                            }
+                        }
+                        .padding(.vertical, Theme.spacing6)
+                    }
+                    .scrollIndicators(.never)
+                    .onReliableHover { inside in
+                        if !inside { hoveredEntryID = nil }
+                    }
+                    .onChange(of: space.mode) { hoveredEntryID = nil }
+                    .onChange(of: space.breadcrumbs.count) { hoveredEntryID = nil }
                 }
-                .scrollIndicators(.never)
-                .onReliableHover { inside in
-                    if !inside { hoveredEntryID = nil }
-                }
-                .onChange(of: space.mode) { hoveredEntryID = nil }
-                .onChange(of: space.breadcrumbs.count) { hoveredEntryID = nil }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

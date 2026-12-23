@@ -53,7 +53,7 @@ let packageDependencies: [Package.Dependency] =
     : []
 
 let appDependencies: [Target.Dependency] =
-    ["RinseBridge", "RinseUI"]
+    ["RinseBridge", "RinseAI", "RinseUI"]
     + (isHotReloadEnabled ? [.product(name: "InjectionLite", package: "InjectionLite")] : [])
 
 /// 可执行文件在热更新 Debug 下的链接选项：额外启用 `-interposable` 支持动态重绑定。
@@ -75,10 +75,13 @@ let package = Package(
         // C ABI 的 Swift 包装：唯一能 import CRinse 的模块，也是唯一接触裸指针的地方。
         .target(name: "RinseBridge", dependencies: ["CRinse", "RinseContract"]),
 
-        // 界面：状态、给人看的写法、设计系统、各区域的视图。不依赖 RinseBridge，拿不到 C 函数。
+        // AI 顾问网络、协议方言适配、钥匙串凭证与离线兜底引擎。不碰磁盘写路径。
+        .target(name: "RinseAI", dependencies: ["RinseContract"]),
+
+        // 界面：状态、给人看的写法、设计系统、各区域的视图。不依赖 RinseBridge 与 RinseAI。
         .target(name: "RinseUI", dependencies: ["RinseContract"]),
 
-        // 入口：把真实的内核接到界面上；仅在 `RINSE_HOT_RELOAD=1` 时接入 InjectionLite。
+        // 入口：把真实的内核与 AI 网关接到界面上；仅在 `RINSE_HOT_RELOAD=1` 时接入 InjectionLite。
         .executableTarget(
             name: "Rinse",
             dependencies: appDependencies,

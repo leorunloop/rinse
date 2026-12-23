@@ -5,6 +5,8 @@ import SwiftUI
 /// 空间结果页右侧即时检查器：紧凑身份头、体积主卡、主要占用、详细信息与单行操作栏。
 struct SpaceInspectorCard: View {
     let entry: SpaceEntry?
+    let verdict: SpaceEntryVerdict?
+    let isAnalyzingVerdict: Bool
     let sameNameCount: Int
     let isDirectoryMode: Bool
     let isStaged: Bool
@@ -18,6 +20,8 @@ struct SpaceInspectorCard: View {
     let onTrash: (SpaceEntry) -> Void
     let onToggleStage: (SpaceEntry) -> Void
     let onGuide: (SpaceGuideTarget) -> Void
+    let onAnalyzeVerdict: (SpaceEntry) -> Void
+    let onOpenAdvisorProviders: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var thumbnail: NSImage?
@@ -61,6 +65,13 @@ struct SpaceInspectorCard: View {
                     } else if let thumbnail {
                         thumbnailPreview(thumbnail, entry: entry)
                     }
+
+                    SpaceInspectorAISection(
+                        verdict: verdict,
+                        isAnalyzing: isAnalyzingVerdict,
+                        onAnalyzeSingle: { onAnalyzeVerdict(entry) },
+                        onOpenAdvisorProviders: onOpenAdvisorProviders
+                    )
 
                     detailsSection(entry)
 

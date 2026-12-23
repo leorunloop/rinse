@@ -5,6 +5,8 @@ import SwiftUI
 /// 空间列表的一行：悬浮/选中显现的圆形暂存框、真实图标、名称与副标题、占比微条与等宽数字体积。
 struct SpaceEntryRow: View {
     let entry: SpaceEntry
+    /// AI 或离线规则给出的处置裁决；未分析时为空。
+    var verdict: SpaceEntryVerdict? = nil
     /// 列表内可视化比例条宽度比例（目录透视用目录占比，扁平切片用当前列表最大值归一化）。
     let barRatio: Double
     let isSelected: Bool
@@ -93,6 +95,9 @@ struct SpaceEntryRow: View {
                         .lineLimit(1)
                     if entry.protected {
                         SpaceTagChip(label: "受保护")
+                    }
+                    if let verdict, !(entry.protected && verdict.verdict == .keep) {
+                        SpaceVerdictBadge(verdict: verdict.verdict)
                     }
                 }
 

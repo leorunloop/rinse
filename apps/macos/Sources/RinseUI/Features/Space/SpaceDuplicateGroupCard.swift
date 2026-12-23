@@ -6,9 +6,12 @@ import SwiftUI
 struct SpaceDuplicateGroupCard: View {
     @Bindable var space: SpaceViewModel
     let group: SpaceDuplicateGroup
+    let verdict: SpaceDuplicateGroupVerdict?
+    let isAnalyzingVerdict: Bool
     let hoveredEntryID: UInt32?
     let onHoverChanged: (UInt32, Bool) -> Void
     let onExclude: (SpaceEntry) -> Void
+    let onAnalyzeGroup: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -22,6 +25,7 @@ struct SpaceDuplicateGroupCard: View {
                         space: space,
                         group: group,
                         entry: entry,
+                        roleBadge: roleBadge(for: entry, verdict: verdict),
                         isHovered: hoveredEntryID == entry.id,
                         onHoverChanged: { hovering in onHoverChanged(entry.id, hovering) },
                         onExclude: onExclude
@@ -52,6 +56,29 @@ struct SpaceDuplicateGroupCard: View {
                 background: Theme.surfaceSubtle,
                 horizontalPadding: Theme.spacing8
             )
+            if let verdict {
+                groupVerdictChip(verdict.verdict)
+            }
+            Button(action: onAnalyzeGroup) {
+                if isAnalyzingVerdict {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    HStack(spacing: Theme.spacing4) {
+                        Image(systemName: verdict == nil ? "sparkles" : "arrow.clockwise")
+                            .font(Theme.fontMicro)
+                        if verdict == nil {
+                            Text("AI 判别")
+                                .font(Theme.fontMicro)
+                        }
+                    }
+                    .foregroundStyle(verdict == nil ? Theme.accent : Theme.textTertiary(for: contrast))
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(isAnalyzingVerdict)
+            .help(verdict == nil ? "分析这组重复文件该全删、留一还是保留" : "重新分析此组")
+            .accessibilityLabel(verdict == nil ? "AI 判别此组重复文件" : "重新分析此组重复文件")
             Spacer()
             Text("可释放 \(DisplayFormat.byteCount(group.reclaimableBytes))")
                 .font(Theme.fontCaption)
@@ -62,6 +89,74 @@ struct SpaceDuplicateGroupCard: View {
         .frame(height: Theme.spacing32 + Theme.spacing16)
     }
 
+    private func verdictBanner(_ verdict: SpaceDuplicateGroupVerdict) -> some View {
+        let canRecommendStage =
+            (verdict.verdict == .deleteAll || verdict.verdict == .keepOne)
+            && !verdict.recommendedDeleteEntryIDs.isEmpty
+        return HStack(spacing: Theme.spacing8) {
+            Image(systemName: verdict.guardedByLocalRule ? "lock.shield" : "sparkles")
+                .font(Theme.fontMicro)
+                .foregroundStyle(Theme.accent)
+            Text(verdict.reason)
+                .font(Theme.fontMicro)
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(2)
+            Spacer(minLength: Theme.spacing8)
+            if canRecommendStage {
+                Button("按建议选中") {
+                    space.ai.stageDuplicateRecommendations(
+                        for: group,
+                        verdict: verdict,
+                        in: space
+                    )
+                }
+                .buttonStyle(TintedPillButtonStyle())
+                .fixedSize()
+            }
+        }
+        .padding(.horizontal, Theme.spacing16)
+        .padding(.vertical, Theme.spacing8)
+        .background(Theme.surfaceSubtle)
+    }
+
+    private func groupVerdictChip(_ kind: SpaceDuplicateVerdictKind) -> some View {
+        let label: String
+        let fg: Color
+        let bg: Color
+        switch kind {
+        case .deleteAll:
+            label = "整组可删"
+            fg = Theme.accent
+            bg = Theme.accentSubtle
+        case .keepOne:
+            label = "留一删余"
+            fg = Theme.accent
+            bg = Theme.accentSubtle
+        case .keepAll:
+            label = "整组保留"
+            fg = Theme.textTertiary(for: contrast)
+            bg = Theme.surfaceSubtle
+        case .review:
+            label = "需确认"
+            fg = Theme.caution
+            bg = Theme.caution.opacity(Theme.tintFillOpacity)
+        }
+        return StatusBadge(title: label, foreground: fg, background: bg)
+    }
+
+    private func roleBadge(
+        for entry: SpaceEntry,
+        verdict: SpaceDuplicateGroupVerdict?
+    ) -> SpaceVerdictKind? {
+        guard let verdict else { return nil }
+        if verdict.recommendedKeepEntryID == entry.id || verdict.verdict == .keepAll {
+            return .keep
+        }
+        if verdict.recommendedDeleteEntryIDs.contains(entry.id) {
+            return .delete
+        }
+        return nil
+    }
 }
 
 /// 重复组内的一行文件：统一圆形勾选框、SF Pro 等宽数字与父级托管悬停态。
@@ -69,6 +164,7 @@ private struct SpaceDuplicateFileRow: View {
     @Bindable var space: SpaceViewModel
     let group: SpaceDuplicateGroup
     let entry: SpaceEntry
+    let roleBadge: SpaceVerdictKind?
     let isHovered: Bool
     let onHoverChanged: (Bool) -> Void
     let onExclude: (SpaceEntry) -> Void
@@ -153,6 +249,9 @@ private struct SpaceDuplicateFileRow: View {
                         .font(Theme.fontBodyMedium)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
+                    if let roleBadge {
+                        SpaceVerdictBadge(verdict: roleBadge)
+                    }
                 }
                 Text(parentPath)
                     .font(Theme.fontMicro)

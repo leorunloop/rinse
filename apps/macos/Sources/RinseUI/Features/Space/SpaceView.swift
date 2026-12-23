@@ -5,11 +5,17 @@ import SwiftUI
 /// 空间透视只读页：引导、扫描、主从双栏结果与错误四态，以及键盘预览闭环。
 struct SpaceView: View {
     @Bindable var space: SpaceViewModel
+    /// 共享顾问状态机：供空间页 AI 判别复用当前激活引擎与钥匙串密钥。
+    let advisor: AdvisorViewModel
     /// 真实磁盘读数；供初始入口态直接复用，避免额外内核调用。
     let disk: DiskStat?
     let isFullScreen: Bool
     let isFullDiskAccess: Bool
+    let excludedPaths: [String]
+    let installedAppNames: [String]
+    let homePath: String
     let onOpenFDAGuide: () -> Void
+    let onOpenAdvisorProviders: () -> Void
     /// 由 AppModel 把路径原子写入全局排除列表。
     let onExcludePath: (String) async -> String?
 
@@ -32,6 +38,11 @@ struct SpaceView: View {
             )
         }
         .background(Theme.background)
+        .floatingToast(
+            space.ai.activeToast,
+            placement: SpaceHeaderBar.showsTopNav(in: space.phase) ? .bottom : .topChrome,
+            onDismiss: { space.ai.dismissToast() }
+        )
         .sheet(isPresented: $space.isShowingConfirmSheet) {
             SpaceConfirmSheet(space: space)
         }
@@ -224,6 +235,32 @@ struct SpaceView: View {
                     }
                 }
             },
+            onAnalyzeAI: {
+                if space.mode == .duplicates {
+                    space.ai.analyzeTopDuplicateGroups(
+                        groups: space.duplicateSnapshot?.page?.groups ?? [],
+                        advisor: advisor,
+                        excludedPaths: excludedPaths,
+                        home: homePath
+                    )
+                } else {
+                    space.ai.analyzeCurrentList(
+                        space: space,
+                        advisor: advisor,
+                        excludedPaths: excludedPaths,
+                        installedAppNames: installedAppNames,
+                        home: homePath
+                    )
+                }
+            },
+            onAnalyzeDuplicateGroup: { group in
+                space.ai.analyzeSingleDuplicateGroup(
+                    group,
+                    advisor: advisor,
+                    excludedPaths: excludedPaths,
+                    home: homePath
+                )
+            }
         )
     }
 
@@ -237,6 +274,8 @@ struct SpaceView: View {
             }
         return SpaceInspectorCard(
             entry: selected,
+            verdict: selected.flatMap { space.ai.verdict(for: $0.id, in: space) },
+            isAnalyzingVerdict: selected.map { space.ai.analyzingEntryID == $0.id } ?? false,
             sameNameCount: sameNameCount,
             isDirectoryMode: space.mode == .directory,
             isStaged: selected.map { space.stagedEntries[$0.id] != nil } ?? false,
@@ -264,7 +303,18 @@ struct SpaceView: View {
             onToggleStage: { entry in
                 space.toggleStage(entry)
             },
-            onGuide: { space.guide($0) }
+            onGuide: { space.guide($0) },
+            onAnalyzeVerdict: { entry in
+                space.ai.analyzeSingleEntry(
+                    entry,
+                    space: space,
+                    advisor: advisor,
+                    excludedPaths: excludedPaths,
+                    installedAppNames: installedAppNames,
+                    home: homePath
+                )
+            },
+            onOpenAdvisorProviders: onOpenAdvisorProviders
         )
     }
 

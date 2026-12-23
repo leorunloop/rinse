@@ -6,6 +6,7 @@ import SwiftUI
 /// 主视角四段分段栏已收拢至顶栏 `SpaceHeaderBar`，此处只保留安静的筛选与排序控件。
 struct SpaceToolbarView: View {
     @Bindable var space: SpaceViewModel
+    var onAnalyzeAI: (() -> Void)?
 
     private static let categoryModes: [SpaceViewModel.Mode] = [
         .installersArchives, .buildArtifacts, .mediaProjects, .modelImages,
@@ -23,6 +24,22 @@ struct SpaceToolbarView: View {
 
     var body: some View {
         HStack(spacing: Theme.spacing12) {
+
+            if let onAnalyzeAI {
+                SpaceAIActionButton(
+                    isAnalyzing: space.mode == .duplicates
+                        ? space.ai.isAnalyzingDuplicates
+                        : space.ai.isAnalyzingBatch,
+                    progressLabel: space.mode == .duplicates
+                        ? space.ai.duplicateAnalyzingHint
+                        : space.ai.analyzingHint,
+                    isDisabled: space.mode == .duplicates
+                        ? (space.duplicateSnapshot?.page?.groups.isEmpty ?? true)
+                        : (space.entries.isEmpty || space.isQuerying),
+                    action: onAnalyzeAI
+                )
+            }
+            Spacer(minLength: Theme.spacing8)
             if thresholdOptions != nil {
                 thresholdMenu
             }

@@ -6,4 +6,5 @@ package enum AppRoute: Equatable, Sendable {
     case scan
     case uninstall
     case space
+    case advisor
 }

@@ -70,6 +70,8 @@ package final class SpaceViewModel {
     package private(set) var scanStartedAt: Date?
     /// 空间首页 6 个常用目录的顶层项数缓存；避免每次切回空间页重复扫描并闪动。
     package var quickDirectoryItemCounts: [String: Int] = [:]
+    /// 空间透视内嵌的 AI 判别协调器。
+    package let ai = SpaceAIController()
 
     /// 扫描状态变化回调；AppModel 用它点亮顶栏呼吸点。
     @ObservationIgnored package var onScanningChanged: ((Bool) -> Void)?
@@ -197,6 +199,7 @@ package final class SpaceViewModel {
         resetDuplicateState()
         resetInsightState()
         resetStaging()
+        ai.clearSessionCache()
         guard let previousSession else { return }
         _ = try? await engine.freeSpaceSession(sessionId: previousSession)
     }
@@ -207,6 +210,7 @@ package final class SpaceViewModel {
         self.sessionID = nil
         resetDuplicateState()
         resetInsightState()
+        ai.clearSessionCache()
         _ = try? await engine.freeSpaceSession(sessionId: sessionID)
     }
 
@@ -398,6 +402,7 @@ package final class SpaceViewModel {
             totalCount = page.totalCount
             selectedEntryID = page.entries.first?.id
             errorMessage = nil
+            ai.onViewChanged()
         } catch {
             guard generation == requestGeneration,
                 scanGeneration == self.scanGeneration,
@@ -435,6 +440,7 @@ package final class SpaceViewModel {
             totalCount = page.totalCount
             selectedEntryID = page.entries.first?.id
             errorMessage = nil
+            ai.onViewChanged()
         } catch {
             guard generation == requestGeneration,
                 scanGeneration == self.scanGeneration,
@@ -460,6 +466,7 @@ package final class SpaceViewModel {
         resetDuplicateState()
         resetInsightState()
         resetStaging()
+        ai.clearSessionCache()
     }
 
     private func apply(_ next: SpaceScanSnapshot) {

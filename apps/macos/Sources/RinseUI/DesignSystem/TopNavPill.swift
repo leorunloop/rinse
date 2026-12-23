@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 52pt 统一顶栏中的四段胶囊导航：概览 / 清理 / 卸载 / 空间。
+/// 52pt 统一顶栏中的五段胶囊导航：概览 / 清理 / 卸载 / 空间 / 顾问。
 /// 底层采用原生 AppKit `CALayer` + `CASpringAnimation` 驱动滑块，通过 WindowServer GPU 独立渲染。
 struct TopNavPill: View {
     let selection: AppRoute
@@ -34,7 +34,7 @@ struct TopNavPill: View {
 
 enum TopNavPillMetrics {
     static let items: [(route: AppRoute, title: String)] = [
-        (.overview, "概览"), (.scan, "清理"), (.uninstall, "卸载"), (.space, "空间"),
+        (.overview, "概览"), (.scan, "清理"), (.uninstall, "卸载"), (.space, "空间"), (.advisor, "顾问"),
     ]
     static let itemWidth: CGFloat = 56
     static let itemHeight: CGFloat = 28
