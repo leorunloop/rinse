@@ -40,7 +40,7 @@ extension ScanResultsView {
             emptyState
         } else {
             let showsCategoryTag = showsCategoryColumn
-            let showsSelectionDot = (query.tab == .all)
+            let showsFilteredBadge = (query.tab == .all)
             let rows = snapshot.findingRows
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -50,7 +50,7 @@ extension ScanResultsView {
                             home: scan.home,
                             category: row.category,
                             showsCategoryTag: showsCategoryTag,
-                            showsSelectionDot: showsSelectionDot,
+                            showsFilteredBadge: showsFilteredBadge,
                             relativeShare: row.relativeShare,
                             isSelected: row.isSelected,
                             showsCheckbox: canCheckRows,
@@ -69,6 +69,7 @@ extension ScanResultsView {
                     }
                 }
                 .padding(.bottom, Theme.spacing8)
+                .transaction { $0.animation = nil }
             }
             .scrollIndicators(.automatic)
         }
@@ -95,6 +96,7 @@ extension ScanResultsView {
                     }
                 }
                 .padding(.bottom, Theme.spacing8)
+                .transaction { $0.animation = nil }
             }
             .scrollIndicators(.automatic)
         }

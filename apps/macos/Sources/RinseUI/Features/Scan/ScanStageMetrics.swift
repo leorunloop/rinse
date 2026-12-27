@@ -23,8 +23,8 @@ enum ScanStageMetrics {
 
     /// 左栏选项行之间的呼吸：比 `Theme.spacing2` 松一点点，让 6 行选项不粘成一堵墙。
     static let railRowSpacing: CGFloat = 3
-    /// 左栏选项行的上下内边距：略小于左右，保持行高 34pt 的紧凑手感。
-    static let railRowPaddingV: CGFloat = 9
+    /// 左栏选项行固定高度，确保单一选中胶囊可按精确步长垂直滑移。
+    static let railRowHeight: CGFloat = 34
     /// 左栏底部合计条的上下内边距：与选项行同高，让分割线上下留白对等。
     static let railFooterPaddingV: CGFloat = 10
     /// 左栏图标与标题之间的内容间距。

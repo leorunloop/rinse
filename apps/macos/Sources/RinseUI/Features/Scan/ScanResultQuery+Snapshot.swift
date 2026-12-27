@@ -211,14 +211,14 @@ extension ScanResultQuery {
         let base = tab == .all ? analysis.classified : analysis.classified.filter(\.isSelected)
         let ordered = sortedFindings(filterFindings(base, to: selectedCategory))
         let maxBytes = ordered.map(\.finding.bytes).max() ?? 0
-        let showsSelectionDot = (tab == .all)
+        let showsFilteredBadge = (tab == .all)
 
         return ordered.map { item in
             ScanFindingRowItem(
                 finding: item.finding,
                 category: item.category,
                 isSelected: item.isSelected,
-                skipReason: showsSelectionDot && !item.isSelected
+                skipReason: showsFilteredBadge && !item.isSelected
                     ? analysis.reasonByFindingID[item.finding.id] : nil,
                 relativeShare: maxBytes > 0 ? Double(item.finding.bytes) / Double(maxBytes) : 0,
                 isChecked: checkedFindingIDs.contains(item.finding.id),

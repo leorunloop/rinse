@@ -121,11 +121,13 @@ struct ScanCompositionBar: View {
 /// 扫描结果页左侧域导览卡片：与右侧明细卡等高对齐，统一「全部 + 5 域」纯文本单行排版。
 struct ScanDomainRail: View {
     static let width: CGFloat = 244
+    fileprivate static let rowCornerRadius: CGFloat = Theme.spacing8
+    private static let rowHeight = ScanStageMetrics.railRowHeight
     private static let menuPadding: CGFloat = Theme.spacing8
     private static let rowSpacing = ScanStageMetrics.railRowSpacing
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @State private var hoveredKey: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let tab: ScanResultTab
     let summaries: [ScanDomainSummary]
@@ -137,6 +139,15 @@ struct ScanDomainRail: View {
     var usesCompactLabels = false
     var supplementingDomain: ScanDomain? = nil
     let onSelect: (ScanResultCategory?) -> Void
+
+    private var selectedRowIndex: Int {
+        guard let selectedCategory,
+            let index = summaries.firstIndex(where: { $0.category == selectedCategory })
+        else {
+            return 0
+        }
+        return index + 1
+    }
 
     private var footerTitle: String {
         if let selectedCategory {
@@ -173,43 +184,30 @@ struct ScanDomainRail: View {
                         title: "全部",
                         valueText: allValueText,
                         isSelected: selectedCategory == nil,
-                        isHovered: hoveredKey == "__all__",
                         isMuted: false,
-                        onHoverChanged: { hovering in
-                            if hovering {
-                                hoveredKey = "__all__"
-                            } else if hoveredKey == "__all__" {
-                                hoveredKey = nil
-                            }
-                        },
                         onSelect: { onSelect(nil) }
                     )
 
                     ForEach(summaries) { summary in
-                        let key = summary.id
                         ScanRailOptionRow(
                             icon: summary.category.icon,
                             title: usesCompactLabels ? summary.category.shortLabel : summary.category.title,
                             valueText: metricText(for: summary),
                             isSelected: selectedCategory == summary.category,
-                            isHovered: hoveredKey == key,
                             isMuted: summary.count == 0 && !summary.isIncludedInScan,
-                            onHoverChanged: { hovering in
-                                if hovering {
-                                    hoveredKey = key
-                                } else if hoveredKey == key {
-                                    hoveredKey = nil
-                                }
-                            },
                             onSelect: { onSelect(summary.category) }
                         )
                     }
                 }
+                .background(alignment: .top) {
+                    RoundedRectangle(cornerRadius: Self.rowCornerRadius, style: .continuous)
+                        .fill(Theme.railSelectedFill)
+                        .frame(height: Self.rowHeight)
+                        .offset(y: CGFloat(selectedRowIndex) * (Self.rowHeight + Self.rowSpacing))
+                }
+                .animation(reduceMotion ? nil : Theme.navSpring, value: selectedRowIndex)
             }
             .scrollIndicators(.never)
-            .onReliableHover { inside in
-                if !inside { hoveredKey = nil }
-            }
             .padding(Self.menuPadding)
 
             Spacer(minLength: 0)
@@ -258,24 +256,18 @@ private struct ScanRailOptionRow: View {
     private static let iconSize: CGFloat = 16
     private static let contentSpacing = ScanStageMetrics.railRowContentSpacing
     private static let paddingH: CGFloat = Theme.spacing12
-    private static let paddingV = ScanStageMetrics.railRowPaddingV
-    private static let rowCornerRadius: CGFloat = Theme.spacing8
-    private static let mutedOpacity = 0.62
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let icon: String
     let title: String
     let valueText: String
     let isSelected: Bool
-    let isHovered: Bool
     let isMuted: Bool
-    let onHoverChanged: (Bool) -> Void
     let onSelect: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.rowCornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: ScanDomainRail.rowCornerRadius, style: .continuous)
 
         Button(action: onSelect) {
             HStack(spacing: Self.contentSpacing) {
@@ -300,13 +292,10 @@ private struct ScanRailOptionRow: View {
                     .fixedSize()
             }
             .padding(.horizontal, Self.paddingH)
-            .padding(.vertical, Self.paddingV)
-            .background(rowBackground(shape: shape))
+            .frame(height: ScanStageMetrics.railRowHeight)
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
-        .onReliableHover(perform: onHoverChanged)
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isSelected)
+        .buttonStyle(PressedOpacityButtonStyle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -315,16 +304,5 @@ private struct ScanRailOptionRow: View {
             return Theme.accent
         }
         return Theme.textSecondary
-    }
-
-    @ViewBuilder
-    private func rowBackground(shape: RoundedRectangle) -> some View {
-        if isSelected {
-            shape.fill(Theme.railSelectedFill)
-        } else if isHovered {
-            shape.fill(Theme.surfaceRaised.opacity(ScanStageMetrics.hoverRowOpacity))
-        } else {
-            Color.clear
-        }
     }
 }

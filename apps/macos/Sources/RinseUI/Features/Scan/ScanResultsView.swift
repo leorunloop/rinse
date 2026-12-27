@@ -330,15 +330,11 @@ struct ScanResultsView: View {
     }
 
     func selectTab(_ target: ScanResultTab) {
-        apply(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration)) {
-            $0.selectTab(target, in: scan)
-        }
+        applyQueryChange { $0.selectTab(target, in: scan) }
     }
 
     func selectCategory(_ category: ScanResultCategory?) {
-        apply(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration)) {
-            $0.selectCategory(category, in: scan)
-        }
+        applyQueryChange { $0.selectCategory(category, in: scan) }
         if let category, !scan.includes(category) {
             inspectedFindingID = nil
             if case .domain(let domain) = category, !isCleaning, supplementingDomain == nil {
@@ -348,22 +344,13 @@ struct ScanResultsView: View {
     }
 
     func selectSort(_ option: ScanResultSort) {
-        apply(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration)) {
-            $0.sort = option
-        }
+        applyQueryChange { $0.sort = option }
     }
 
-    /// 查询状态变更的唯一入口：改状态的同时重建快照，并在需要时套上同一段动效。
-    private func apply(_ animation: Animation?, _ change: (inout ScanResultQuery) -> Void) {
-        if animation == nil {
-            change(&query)
-            rebuildSnapshot()
-        } else {
-            withAnimation(animation) {
-                change(&query)
-                rebuildSnapshot()
-            }
-        }
+    /// 查询状态变更的唯一入口：直接更新并重建快照，避免整批行切换时触发 SwiftUI 交叉淡变重影。
+    private func applyQueryChange(_ change: (inout ScanResultQuery) -> Void) {
+        change(&query)
+        rebuildSnapshot()
     }
 
     func rebuildSnapshot(for scan: CompletedScan? = nil) {

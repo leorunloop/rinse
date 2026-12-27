@@ -173,6 +173,8 @@ struct ScanSummaryHero: View {
         .accessibilityLabel(isAnalyzingAdvisor ? "取消智能顾问分析" : "智能顾问")
     }
 
+    private static let cleanButtonMinWidth: CGFloat = 164
+
     private var cleanButton: some View {
         Button(action: onClean) {
             HStack(spacing: Theme.spacing6) {
@@ -187,6 +189,7 @@ struct ScanSummaryHero: View {
                 Text(cleanTitle)
                     .monospacedDigit()
             }
+            .frame(minWidth: Self.cleanButtonMinWidth)
         }
         .buttonStyle(PrimaryButtonStyle())
         .disabled(pendingCount == 0 || isCleaning)

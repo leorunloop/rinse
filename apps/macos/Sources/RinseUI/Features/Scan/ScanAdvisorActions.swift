@@ -88,6 +88,10 @@ extension ScanResultsView {
                 isAnalyzingSingleFinding: isAnalyzingInspectedFinding,
                 singleFindingError: singleFindingDiagnosisError,
                 hasConfiguredAdvisor: hasConfiguredAdvisor,
+                isCleaning: isCleaning,
+                isInspectedFindingCleaned: inspectedFindingItem.map {
+                    query.cleanedFindingIDs.contains($0.finding.id)
+                } ?? false,
                 onSelectStrategy: applyAdvisorStrategy,
                 onClearInspection: {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration)) {
@@ -99,6 +103,7 @@ extension ScanResultsView {
                     inspectedFindingID = nil
                     onExclude(path)
                 },
+                onCleanFinding: cleanInspectedFinding,
                 onAskAboutFinding: askAdvisorAboutFinding,
                 onOpenProviders: onOpenAdvisorProviders,
                 onContinueInAdvisor: continueInAdvisor,
@@ -262,6 +267,19 @@ extension ScanResultsView {
 
     func diagnoseInspectedFinding(_ item: ScanInspectedFinding) {
         advisor?.startSingleFindingDiagnosis(item.finding, scan: scan, category: item.category)
+    }
+
+    func cleanInspectedFinding(_ item: ScanInspectedFinding) {
+        guard !isCleaning, !query.cleanedFindingIDs.contains(item.finding.id) else { return }
+        let applyItem = ApplyItem(
+            findingID: item.finding.id,
+            path: item.finding.path,
+            bytes: item.finding.bytes,
+            risk: item.finding.risk,
+            categoryID: item.category.id
+        )
+        let shortPath = DisplayFormat.shortPath(item.finding.path, home: item.home)
+        onApply(shortPath, [applyItem])
     }
 
     func handleAdvisorButtonTap() {

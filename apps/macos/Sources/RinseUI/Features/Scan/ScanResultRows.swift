@@ -13,9 +13,6 @@ struct ScanFindingRow: View {
     static let rowHeight: CGFloat = 41
     static let minWashFraction = 0.02
 
-    private static let statusDotDiameter: CGFloat = 6
-    private static let dotLeadingInset: CGFloat = Theme.spacing8
-    private static let ringLineWidth: CGFloat = 1.3
     private static let tagPaddingH: CGFloat = 6
     private static let tagPaddingV: CGFloat = 2
 
@@ -25,7 +22,7 @@ struct ScanFindingRow: View {
     let home: String
     let category: ScanResultCategory
     let showsCategoryTag: Bool
-    let showsSelectionDot: Bool
+    let showsFilteredBadge: Bool
     let relativeShare: Double
     let isSelected: Bool
     /// 是否显示行首复选框（只有可清理的视角才给）。
@@ -107,7 +104,7 @@ struct ScanFindingRow: View {
                     .fixedSize()
             }
 
-            if showsSelectionDot, !isSelected, !isCleaned {
+            if showsFilteredBadge, !isSelected, !isCleaned {
                 Text("已过滤")
                     .font(Theme.fontMicro)
                     .foregroundStyle(Theme.textTertiary(for: contrast))
@@ -158,12 +155,6 @@ struct ScanFindingRow: View {
         .padding(.horizontal, Self.rowPaddingH)
         .padding(.vertical, advisorSubtitle?.isEmpty == false ? Theme.spacing6 : 0)
         .frame(minHeight: Self.rowHeight)
-        .overlay(alignment: .leading) {
-            if showsSelectionDot {
-                selectionIndicator
-                    .padding(.leading, Self.dotLeadingInset)
-            }
-        }
         .contentShape(Rectangle())
         .onTapGesture {
             onInspect?()
@@ -172,15 +163,8 @@ struct ScanFindingRow: View {
             ZStack {
                 ScanRowBackdrop(bytes: finding.bytes, relativeShare: relativeShare)
                 if isInspected {
-                    Theme.railSelectedFill.opacity(0.75)
+                    Theme.railSelectedFill
                 }
-            }
-        }
-        .overlay(alignment: .leading) {
-            if isInspected {
-                Rectangle()
-                    .fill(Theme.accent)
-                    .frame(width: 2.5)
             }
         }
         .overlay(alignment: .bottom) {
@@ -203,19 +187,6 @@ struct ScanFindingRow: View {
         }
         return lines.joined(separator: "\n\n")
     }
-
-    @ViewBuilder
-    private var selectionIndicator: some View {
-        if isSelected {
-            StatusDot(color: Theme.accent, diameter: Self.statusDotDiameter)
-                .help("已纳入建议清理")
-        } else {
-            Circle()
-                .strokeBorder(Theme.border(for: contrast), lineWidth: Self.ringLineWidth)
-                .frame(width: Self.statusDotDiameter, height: Self.statusDotDiameter)
-                .help(skipReason ?? "未纳入建议清理")
-        }
-    }
 }
 
 /// 扫描结果列表里的已过滤行：优先展示路径、所属域、简化过滤原因、体积与 Finder 按钮。
@@ -234,6 +205,12 @@ struct ScanSkippedRow: View {
 
     var body: some View {
         HStack(spacing: ScanFindingRow.columnSpacing) {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+                .font(Theme.fontCaption)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
+                .frame(width: ScanRowCheckbox.boxSize, height: ScanRowCheckbox.boxSize)
+                .accessibilityHidden(true)
+
             if let path = item.path {
                 let relativePath = DisplayFormat.shortPath(path, home: home)
                 Text(relativePath)
@@ -337,7 +314,7 @@ private struct FinderRevealButton: View {
 ///
 /// 已移入废纸篓的行禁用它——同一条目不能清理两次。
 struct ScanRowCheckbox: View {
-    private static let boxSize: CGFloat = 14
+    static let boxSize: CGFloat = 14
     private static let ringWidth: CGFloat = 1.3
 
     @Environment(\.colorSchemeContrast) private var contrast
