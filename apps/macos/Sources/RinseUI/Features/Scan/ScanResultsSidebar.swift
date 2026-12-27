@@ -99,39 +99,16 @@ struct ScanCompositionBar: View {
     }
 
     private func segmentRects(totalWidth: CGFloat) -> [(summary: ScanDomainSummary, minX: CGFloat, width: CGFloat)] {
-        guard totalWidth > 0, !segments.isEmpty, totalBytes > 0 else { return [] }
-        let gap = Theme.spacingSegmentGap
-        let totalGap = CGFloat(max(0, segments.count - 1)) * gap
-        let usableWidth = max(0, totalWidth - totalGap)
-        guard usableWidth > 0 else { return [] }
-
-        var widths = segments.map { usableWidth * CGFloat(Double($0.bytes) / Double(totalBytes)) }
-        var deficit: CGFloat = 0
-        for idx in widths.indices where widths[idx] < Self.minSegmentWidth {
-            deficit += Self.minSegmentWidth - widths[idx]
-            widths[idx] = Self.minSegmentWidth
+        guard totalBytes > 0 else { return [] }
+        let shares = segments.map { Double($0.bytes) / Double(totalBytes) }
+        return SegmentedBarLayout.segments(
+            shares: shares,
+            totalWidth: totalWidth,
+            minWidth: Self.minSegmentWidth,
+            gap: Theme.spacingSegmentGap
+        ).map { rect in
+            (segments[rect.index], rect.minX, rect.width)
         }
-
-        // 小占比段补到最小宽度后，多出来的宽度按各段「可让出的余量」等比例扣回，整条不溢出。
-        if deficit > 0 {
-            let slack = widths.map { max(0, $0 - Self.minSegmentWidth) }
-            let totalSlack = slack.reduce(0, +)
-            if totalSlack > 0 {
-                let absorb = min(deficit, totalSlack)
-                for idx in widths.indices where slack[idx] > 0 {
-                    widths[idx] -= absorb * (slack[idx] / totalSlack)
-                }
-            }
-        }
-
-        var result: [(summary: ScanDomainSummary, minX: CGFloat, width: CGFloat)] = []
-        var cursor: CGFloat = 0
-        for (index, segment) in segments.enumerated() {
-            let width = widths[index]
-            result.append((segment, cursor, width))
-            cursor += width + gap
-        }
-        return result
     }
 
     private func segmentHelp(for summary: ScanDomainSummary) -> String {
@@ -155,6 +132,10 @@ struct ScanDomainRail: View {
     let totalBytes: UInt64
     let totalCount: Int
     let selectedCategory: ScanResultCategory?
+    var width: CGFloat = Self.width
+    /// 三栏收窄时改用分类短名，避免左栏文字出现省略号。
+    var usesCompactLabels = false
+    var supplementingDomain: ScanDomain? = nil
     let onSelect: (ScanResultCategory?) -> Void
 
     private var footerTitle: String {
@@ -166,6 +147,14 @@ struct ScanDomainRail: View {
         case .all: return "全部扫描域"
         case .skipped: return "已过滤合计"
         }
+    }
+
+    private var isSelectedUnscanned: Bool {
+        guard let selectedCategory else { return false }
+        guard let summary = summaries.first(where: { $0.category == selectedCategory }) else {
+            return false
+        }
+        return !summary.isIncludedInScan
     }
 
     private var footerCount: Int {
@@ -200,7 +189,7 @@ struct ScanDomainRail: View {
                         let key = summary.id
                         ScanRailOptionRow(
                             icon: summary.category.icon,
-                            title: summary.category.title,
+                            title: usesCompactLabels ? summary.category.shortLabel : summary.category.title,
                             valueText: metricText(for: summary),
                             isSelected: selectedCategory == summary.category,
                             isHovered: hoveredKey == key,
@@ -225,9 +214,11 @@ struct ScanDomainRail: View {
 
             Spacer(minLength: 0)
 
-            railFooter
+            if !isSelectedUnscanned {
+                railFooter
+            }
         }
-        .frame(width: Self.width)
+        .frame(width: width)
         .frame(maxHeight: .infinity)
         .cardChrome()
     }
@@ -247,8 +238,11 @@ struct ScanDomainRail: View {
     }
 
     private func metricText(for summary: ScanDomainSummary) -> String {
+        if case .domain(let domain) = summary.category, supplementingDomain == domain {
+            return "扫描中…"
+        }
         if summary.count == 0 && !summary.isIncludedInScan {
-            return "未检查"
+            return "+ 扫描"
         }
         if tab == .skipped {
             return "\(DisplayFormat.groupedCount(UInt64(summary.count))) 项"
@@ -256,7 +250,7 @@ struct ScanDomainRail: View {
         if summary.bytes > 0 {
             return DisplayFormat.byteCount(summary.bytes)
         }
-        return summary.isIncludedInScan ? "0 B" : "未检查"
+        return summary.isIncludedInScan ? "0 B" : "+ 扫描"
     }
 }
 
@@ -292,7 +286,9 @@ private struct ScanRailOptionRow: View {
 
                 Text(title)
                     .font(isSelected ? Theme.fontBodyMedium : Theme.fontBody)
-                    .foregroundStyle(isSelected ? Theme.accent : Theme.textPrimary)
+                    .foregroundStyle(
+                        isSelected ? Theme.accent : (isMuted ? Theme.textSecondary : Theme.textPrimary)
+                    )
                     .lineLimit(1)
 
                 Spacer(minLength: Theme.spacing4)
@@ -306,7 +302,6 @@ private struct ScanRailOptionRow: View {
             .padding(.horizontal, Self.paddingH)
             .padding(.vertical, Self.paddingV)
             .background(rowBackground(shape: shape))
-            .opacity(isMuted && !isSelected ? Self.mutedOpacity : 1)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -316,10 +311,10 @@ private struct ScanRailOptionRow: View {
     }
 
     private var valueForeground: Color {
-        if isSelected {
+        if isSelected || isMuted {
             return Theme.accent
         }
-        return isMuted ? Theme.textTertiary(for: contrast) : Theme.textSecondary
+        return Theme.textSecondary
     }
 
     @ViewBuilder

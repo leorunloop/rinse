@@ -67,6 +67,8 @@ pub struct ScanRequest {
     pub max_seconds: Option<u64>,
     /// 是否向 stderr 输出进度行（只有快遍历支持）。
     pub progress: bool,
+    /// 仅扫描指定的目标 ID 列表；为空时遍历全部目标（供单域按需补扫使用）。
+    pub target_ids: Vec<String>,
 }
 
 impl ScanRequest {
@@ -79,6 +81,7 @@ impl ScanRequest {
             walker: WalkerChoice::default(),
             max_seconds: None,
             progress: false,
+            target_ids: Vec::new(),
         }
     }
 }
@@ -97,7 +100,15 @@ pub fn plan_scan(request: &ScanRequest) -> Result<Plan, EngineError> {
         progress: request.progress,
         ..WalkOptions::default()
     };
-    let targets = targets_for(&request.home);
+    let mut targets = targets_for(&request.home);
+    if !request.target_ids.is_empty() {
+        targets.retain(|target| {
+            request
+                .target_ids
+                .iter()
+                .any(|id| id.as_str() == target.id.as_str())
+        });
+    }
     let (excluded_paths, config_warning) = match crate::config::load_config(&request.home) {
         Ok(config) => (config.excluded_paths, None),
         Err(error) => (

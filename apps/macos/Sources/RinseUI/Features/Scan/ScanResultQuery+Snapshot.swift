@@ -35,9 +35,14 @@ extension ScanResultQuery {
         return ScanResultsSnapshot(
             compositionSegments: summarize(
                 items: byteItems(analysis.classified.filter(\.isSelected)),
-                panel: scan.plan.panel
+                panel: scan.plan.panel,
+                supplementedDomains: scan.supplementedDomains
             ).filter { $0.bytes > 0 },
-            domainSummaries: summarize(items: railItems, panel: scan.plan.panel),
+            domainSummaries: summarize(
+                items: railItems,
+                panel: scan.plan.panel,
+                supplementedDomains: scan.supplementedDomains
+            ),
             railTotalBytes: railItems.reduce(UInt64(0)) { $0.saturatingAdding($1.bytes) },
             railTotalCount: railItems.count,
             tabCounts: counts(from: analysis),
@@ -147,7 +152,8 @@ extension ScanResultQuery {
     /// 按核心五大扫描域聚合统计（仅当存在域外发现项时追加「其他项目」行）。
     func summarize(
         items: [(category: ScanResultCategory, bytes: UInt64)],
-        panel: PlanPanel
+        panel: PlanPanel,
+        supplementedDomains: Set<ScanDomain> = []
     ) -> [ScanDomainSummary] {
         var bytes: [ScanResultCategory: UInt64] = [:]
         var counts: [ScanResultCategory: Int] = [:]
@@ -169,7 +175,10 @@ extension ScanResultQuery {
         }
 
         var summaries = ScanDomain.resultOrder.map {
-            summary(.domain($0), isIncluded: $0.participates(in: panel))
+            summary(
+                .domain($0),
+                isIncluded: $0.participates(in: panel) || supplementedDomains.contains($0)
+            )
         }
         if counts[.other, default: 0] > 0 {
             summaries.append(summary(.other, isIncluded: true))

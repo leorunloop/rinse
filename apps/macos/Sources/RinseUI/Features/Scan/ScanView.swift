@@ -14,6 +14,8 @@ struct ScanView: View {
     let isFullScreen: Bool
     /// 清理结果页是否在场：顶栏标题与唯一的返回入口都跟着它切换，并同步控制 RootView 持久胶囊的显隐。
     @Binding var isShowingCleanResult: Bool
+    var onOpenAdvisorProviders: () -> Void = {}
+    var onContinueInAdvisor: (_ query: String) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -115,8 +117,16 @@ struct ScanView: View {
             cleanPhase: model.cleanPhase,
             lastBatch: model.lastBatch,
             lastReview: model.lastReview,
+            advisor: model.advisor,
+            supplementingDomain: model.supplementingDomain,
+            supplementScanError: model.supplementScanError,
             showsResultPage: $isShowingCleanResult,
+            onOpenAdvisorProviders: onOpenAdvisorProviders,
+            onContinueInAdvisor: onContinueInAdvisor,
             onRescan: { Task { await model.scan() } },
+            onScanDomain: { domain in
+                Task { await model.scanDomain(domain) }
+            },
             onExclude: { path in
                 Task { await model.excludePath(path) }
             },

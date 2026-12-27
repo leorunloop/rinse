@@ -1,5 +1,6 @@
 /target
 /apps/macos/build
+/apps/macos/Package.resolved
 .build/
 .DS_Store
 *.swp

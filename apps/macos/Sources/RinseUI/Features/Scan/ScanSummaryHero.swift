@@ -17,8 +17,13 @@ struct ScanSummaryHero: View {
     let isDefaultSelection: Bool
     /// 清理进行中：主按钮换成进度态并禁用重扫。
     let isCleaning: Bool
+    /// 智能顾问分析进行中：顾问按钮切换为进度态，再次点击可取消。
+    var isAnalyzingAdvisor = false
+    /// 是否已配置模型供应商（仅用于悬停提示说明）。
+    var hasConfiguredAdvisor = false
     let onSelectCategory: (ScanResultCategory) -> Void
     let onRescan: () -> Void
+    var onAdvisorAction: (() -> Void)? = nil
     let onClean: () -> Void
 
     var body: some View {
@@ -119,19 +124,53 @@ struct ScanSummaryHero: View {
         }
     }
 
-    /// 右侧操作区：主行动按钮（清理）+ 次按钮（重扫）。
-    ///
-    /// 清理是这一屏唯一的主操作，因此用实心海盐青胶囊并带柔光；重扫降为白底微浮胶囊。
+    /// 右侧操作区：按「轻 → 中 → 重」递进（重扫 → 智能顾问 → 一键清理），主按钮稳落最右。
     private var actionCluster: some View {
         HStack(spacing: Theme.spacing8) {
-            cleanButton
+            Button(action: onRescan) {
+                HStack(spacing: Theme.spacing4) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(Theme.fontMicro)
+                    Text("重新扫描")
+                }
+            }
+            .buttonStyle(ScanGhostPillButtonStyle())
+            .disabled(isCleaning)
+            .help("重新扫描 (⌘R)")
+            .accessibilityLabel("重新扫描")
 
-            Button("重新扫描", action: onRescan)
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(isCleaning)
-                .help("重新扫描 (⌘R)")
-                .accessibilityLabel("重新扫描")
+            if let onAdvisorAction {
+                advisorButton(action: onAdvisorAction)
+            }
+
+            cleanButton
         }
+    }
+
+    private func advisorButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Theme.spacing4) {
+                if isAnalyzingAdvisor {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(Theme.accent)
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(Theme.fontMicro)
+                }
+                Text(isAnalyzingAdvisor ? "分析中…" : "智能顾问")
+            }
+        }
+        .buttonStyle(ScanAdvisorPillButtonStyle())
+        .disabled(isCleaning)
+        .help(
+            isAnalyzingAdvisor
+                ? "点击取消本次智能顾问分析"
+                : (hasConfiguredAdvisor
+                    ? "分析每项缓存的删除影响并生成清理策略"
+                    : "分析每项缓存的删除影响与清理方案（需先配置模型）")
+        )
+        .accessibilityLabel(isAnalyzingAdvisor ? "取消智能顾问分析" : "智能顾问")
     }
 
     private var cleanButton: some View {
@@ -141,8 +180,12 @@ struct ScanSummaryHero: View {
                     ProgressView()
                         .controlSize(.small)
                         .tint(Theme.onAccent)
+                } else {
+                    Image(systemName: "trash")
+                        .font(Theme.fontMicro)
                 }
                 Text(cleanTitle)
+                    .monospacedDigit()
             }
         }
         .buttonStyle(PrimaryButtonStyle())
@@ -151,14 +194,15 @@ struct ScanSummaryHero: View {
         .accessibilityLabel(cleanTitle)
     }
 
-    /// 按钮文案跟着「范围 + 勾选状态」走：用户总能从按钮上看出这次要点掉什么。
+    /// 按钮文案跟着「范围 + 勾选状态」走：自定义勾选时直接显示本次释放体积，联动更直观。
     private var cleanTitle: String {
         if isCleaning { return "清理中…" }
         guard pendingCount > 0 else { return "一键清理" }
-        if let scopeName = selectedCategory?.title {
-            return "清理\(scopeName)"
+        let sizeText = DisplayFormat.byteCount(pendingBytes)
+        if let scopeName = selectedCategory?.shortLabel {
+            return "清理\(scopeName) · \(sizeText)"
         }
-        return isDefaultSelection ? "一键清理" : "清理已选"
+        return isDefaultSelection ? "一键清理" : "清理 \(sizeText)"
     }
 
     private var cleanHelp: String {
@@ -180,5 +224,68 @@ struct ScanSummaryHero: View {
         summary += "，\(plan.resultsMetaCaption)"
         guard isShowingStaleFromFailure else { return summary }
         return "\(summary)，上次扫描结果"
+    }
+}
+
+/// 轻级胶囊按钮：透明底 + 细描边，用于「重新扫描」等低频辅助操作。
+private struct ScanGhostPillButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isActive = isHovered && isEnabled
+        configuration.label
+            .font(Theme.fontCaption)
+            .foregroundStyle(isActive ? Theme.textPrimary : Theme.textSecondary)
+            .padding(.horizontal, Theme.spacing12)
+            .frame(minHeight: Theme.buttonHeight, maxHeight: Theme.buttonHeight)
+            .background(isActive ? Theme.surface.opacity(0.75) : Color.clear, in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        Theme.cardBorder(for: contrast, isHovered: isActive),
+                        lineWidth: Theme.hairlineWidth
+                    )
+            }
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+            .onReliableHover { isHovered = $0 }
+    }
+}
+
+/// 中级浅青胶囊按钮：与主按钮同高 32pt，浅青底 + 强调细边，用于「智能顾问」。
+private struct ScanAdvisorPillButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isActive = isHovered && isEnabled
+        configuration.label
+            .font(Theme.fontCaption)
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, Theme.spacing12)
+            .frame(minHeight: Theme.buttonHeight, maxHeight: Theme.buttonHeight)
+            .background(Theme.accentSubtle, in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        Theme.accent.opacity(
+                            isActive || contrast == .increased
+                                ? Theme.tintBorderOpacity
+                                : Theme.tintFillOpacity
+                        ),
+                        lineWidth: Theme.hairlineWidth
+                    )
+            }
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? Theme.buttonPressedScale : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? Theme.pressedOpacity : 1) : Theme.disabledOpacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
+            .onReliableHover { isHovered = $0 }
     }
 }

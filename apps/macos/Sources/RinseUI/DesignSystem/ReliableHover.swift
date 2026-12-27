@@ -30,6 +30,11 @@ private final class HoverTrackingNSView: NSView {
     var onHover: ((Bool) -> Void)?
     private var trackingArea: NSTrackingArea?
     private var isHovered = false
+    private var isObservingResignKey = false
+
+    deinit {
+        stopObservingResignKey()
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
@@ -37,9 +42,8 @@ private final class HoverTrackingNSView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
-        }
+        // `.inVisibleRect` 会自动跟随可见区域，无需在滚动期间反复拆建 NSTrackingArea。
+        guard trackingArea == nil else { return }
         let options: NSTrackingArea.Options = [
             .mouseEnteredAndExited,
             .activeInKeyWindow,
@@ -52,30 +56,9 @@ private final class HoverTrackingNSView: NSView {
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
-        NotificationCenter.default.removeObserver(
-            self,
-            name: NSWindow.didResignKeyNotification,
-            object: nil
-        )
+        stopObservingResignKey()
         if newWindow == nil {
             emitHover(false, async: true)
-        }
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        guard let window else {
-            emitHover(false, async: true)
-            return
-        }
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleWindowResignKey),
-            name: NSWindow.didResignKeyNotification,
-            object: window
-        )
-        if !bounds.isEmpty, !visibleRect.isEmpty {
-            syncHoverState(async: true)
         }
     }
 
@@ -104,15 +87,25 @@ private final class HoverTrackingNSView: NSView {
         emitHover(false, async: false)
     }
 
-    private func syncHoverState(async: Bool) {
-        if async {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.emitHover(self.isPointerInside(), async: false)
-            }
-        } else {
-            emitHover(isPointerInside(), async: false)
-        }
+    private func startObservingResignKey() {
+        guard !isObservingResignKey, let window else { return }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWindowResignKey),
+            name: NSWindow.didResignKeyNotification,
+            object: window
+        )
+        isObservingResignKey = true
+    }
+
+    private func stopObservingResignKey() {
+        guard isObservingResignKey else { return }
+        NotificationCenter.default.removeObserver(
+            self,
+            name: NSWindow.didResignKeyNotification,
+            object: nil
+        )
+        isObservingResignKey = false
     }
 
     private func isPointerInside(windowLocation: NSPoint? = nil) -> Bool {
@@ -127,6 +120,11 @@ private final class HoverTrackingNSView: NSView {
     private func emitHover(_ hovered: Bool, async: Bool) {
         guard hovered != isHovered else { return }
         isHovered = hovered
+        if hovered {
+            startObservingResignKey()
+        } else {
+            stopObservingResignKey()
+        }
         guard let onHover else { return }
         if async {
             DispatchQueue.main.async { [weak self] in

@@ -195,4 +195,18 @@ package protocol AdvisorGateway: Sendable {
         provider: AIProviderConfig?,
         apiKey: String?
     ) async throws -> [SpaceDuplicateGroupVerdict]
+
+    /// 对清理页候选列表进行影响说明与清理策略分组（未配置供应商时抛出错误，不做离线兜底）。
+    func analyzeScanFindings(
+        packet: ScanAdvisorPacket,
+        provider: AIProviderConfig?,
+        apiKey: String?
+    ) async throws -> ScanAdvisorResult
+
+    /// 对清理页单条候选结合一层子目录元数据抽样进行深度诊断（未配置供应商时抛出错误）。
+    func analyzeSingleScanFinding(
+        packet: ScanSingleFindingPacket,
+        provider: AIProviderConfig?,
+        apiKey: String?
+    ) async throws -> ScanFindingAdvice
 }

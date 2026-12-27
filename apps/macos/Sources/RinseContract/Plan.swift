@@ -27,6 +27,26 @@ package struct Plan: Decodable, Equatable, Sendable {
     package var isLowerBound: Bool {
         scan.isPartial || scan.unreadableDirs > 0
     }
+
+    package init(
+        panel: PlanPanel,
+        generatedAtUnix: UInt64,
+        findings: [Finding],
+        selected: [SelectedItem],
+        skipped: [SkipNote],
+        reclaimableBytes: UInt64,
+        dispatch: DispatchTrace,
+        scan: ScanStats
+    ) {
+        self.panel = panel
+        self.generatedAtUnix = generatedAtUnix
+        self.findings = findings
+        self.selected = selected
+        self.skipped = skipped
+        self.reclaimableBytes = reclaimableBytes
+        self.dispatch = dispatch
+        self.scan = scan
+    }
 }
 
 /// 一个可回收的候选项。
@@ -97,6 +117,20 @@ package struct ScanStats: Decodable, Equatable, Sendable {
         case walker
         case isPartial = "partial"
         case unreadableDirs
+    }
+
+    package init(
+        files: UInt64,
+        elapsedMs: UInt64,
+        walker: WalkerKind,
+        isPartial: Bool,
+        unreadableDirs: UInt64
+    ) {
+        self.files = files
+        self.elapsedMs = elapsedMs
+        self.walker = walker
+        self.isPartial = isPartial
+        self.unreadableDirs = unreadableDirs
     }
 }
 

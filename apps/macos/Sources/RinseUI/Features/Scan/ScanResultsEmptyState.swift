@@ -9,7 +9,11 @@ struct ScanResultsEmptyState: View {
     let selectedCategory: ScanResultCategory?
     let scan: CompletedScan
     let allCategoryCount: Int
+    var supplementingDomain: ScanDomain? = nil
+    var supplementScanError: String? = nil
+    var isBusy = false
     let onSwitchTab: (ScanResultTab) -> Void
+    var onScanDomain: (ScanDomain) -> Void = { _ in }
 
     var body: some View {
         content
@@ -28,13 +32,8 @@ struct ScanResultsEmptyState: View {
     private func categoryEmptyState(for category: ScanResultCategory) -> some View {
         let countText = DisplayFormat.groupedCount(UInt64(allCategoryCount))
 
-        if !category.participates(in: scan.plan.panel) {
-            CenteredMessage(
-                title: "本次未检查\(category.title)",
-                detail: "当前空间充足，默认快速扫描策略暂未遍历该类目录；点击左侧其他域可查看明细。"
-            ) {
-                domainIcon(category, color: Theme.textTertiary(for: contrast))
-            }
+        if !scan.includes(category), case .domain(let domain) = category {
+            unscannedDomainView(category: category, domain: domain)
         } else if tab == .selected, allCategoryCount > 0 {
             CenteredMessage(
                 title: "\(category.title)暂无建议清理项",
@@ -128,5 +127,79 @@ struct ScanResultsEmptyState: View {
             .font(Theme.fontMessageIcon)
             .foregroundStyle(color)
             .accessibilityHidden(true)
+    }
+
+    private func unscannedDomainView(category: ScanResultCategory, domain: ScanDomain) -> some View {
+        let isScanningThis = (supplementingDomain == domain)
+        let scopeTags =
+            category.scope
+            .components(separatedBy: " · ")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+
+        return VStack(spacing: Theme.spacing16) {
+            RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous)
+                .fill(Theme.railSelectedFill)
+                .frame(width: 48, height: 48)
+                .overlay {
+                    Image(systemName: category.icon)
+                        .font(Theme.fontMessageIcon)
+                        .foregroundStyle(Theme.accent)
+                }
+                .accessibilityHidden(true)
+
+            VStack(spacing: Theme.spacing8) {
+                Text(category.shortLabel)
+                    .font(Theme.fontCardTitle)
+                    .foregroundStyle(Theme.textPrimary)
+
+                if !scopeTags.isEmpty {
+                    HStack(spacing: Theme.spacing6) {
+                        ForEach(scopeTags, id: \.self) { tag in
+                            Text(tag)
+                                .font(Theme.fontMicro)
+                                .foregroundStyle(Theme.textSecondary)
+                                .padding(.horizontal, Theme.spacing8)
+                                .padding(.vertical, 3)
+                                .background(Theme.surfaceRaised)
+                                .overlay {
+                                    Capsule()
+                                        .strokeBorder(Theme.borderSubtle, lineWidth: 1)
+                                }
+                                .clipShape(Capsule())
+                        }
+                    }
+                }
+            }
+
+            VStack(spacing: Theme.spacing8) {
+                if isScanningThis {
+                    HStack(spacing: Theme.spacing8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("正在扫描\(category.shortLabel)…")
+                            .font(Theme.fontCaption)
+                            .foregroundStyle(Theme.accent)
+                    }
+                } else {
+                    Button("开始扫描") {
+                        onScanDomain(domain)
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(isBusy || supplementingDomain != nil)
+                }
+
+                if let supplementScanError, !isScanningThis {
+                    Text(supplementScanError)
+                        .font(Theme.fontMicro)
+                        .foregroundStyle(Theme.danger)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .padding(.top, Theme.spacing4)
+        }
+        .frame(maxWidth: 320)
+        .padding(.horizontal, Theme.spacing24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

@@ -29,22 +29,25 @@ private struct CardChromeModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(fill)
             .clipShape(shape)
+            .background {
+                shape
+                    .fill(fill)
+                    .shadow(
+                        color: showsShadow
+                            ? (isHovered ? Theme.cardShadowHover : Theme.cardShadow)
+                            : .clear,
+                        radius: showsShadow ? Theme.cardShadowRadius : 0,
+                        x: 0,
+                        y: showsShadow ? Theme.cardShadowY : 0
+                    )
+            }
             .overlay {
                 shape.strokeBorder(
                     Theme.cardBorder(for: contrast, isHovered: isHovered),
                     lineWidth: Theme.hairlineWidth
                 )
             }
-            .shadow(
-                color: showsShadow
-                    ? (isHovered ? Theme.cardShadowHover : Theme.cardShadow)
-                    : .clear,
-                radius: showsShadow ? Theme.cardShadowRadius : 0,
-                x: 0,
-                y: showsShadow ? Theme.cardShadowY : 0
-            )
     }
 }
 

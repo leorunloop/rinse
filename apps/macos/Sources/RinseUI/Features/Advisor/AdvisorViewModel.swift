@@ -37,6 +37,20 @@ package final class AdvisorViewModel {
     var activeToast: FloatingToastItem?
     /// 是否正在通过既有安全链路移入废纸篓。
     package private(set) var isApplyingTrash = false
+    /// 清理页智能顾问的内联条状态（随 `AdvisorViewModel` 跨页保留，仅在新扫描或手动收起时重置）。
+    var scanAdvisorStripState: ScanAdvisorStrip.StateKind?
+    /// 清理页右侧「智能顾问」检视栏是否展开（收起时保留行内副标题与分析缓存）。
+    var isScanAdvisorPanelOpen = false
+    /// 清理页智能顾问是否正在后台或前台分析。
+    var isAnalyzingScanAdvisor = false
+    /// 与 `scanAdvisorStripState` 绑定的扫描时间戳；用于识别新扫描并失效旧结果。
+    var scanAdvisorTimestamp: UInt64?
+    var scanAdvisorTask: Task<Void, Never>?
+    /// 清理页单条深度诊断正在处理的 findingID。
+    var analyzingSingleFindingID: String?
+    /// 清理页单条深度诊断最近一次错误信息。
+    var singleFindingError: String?
+    var singleFindingTask: Task<Void, Never>?
 
     private let gateway: any AdvisorGateway
     private let configStore: any AdvisorConfigStore
@@ -158,12 +172,32 @@ package final class AdvisorViewModel {
         return try await gateway.analyzeSpace(packet: packet, provider: activeProvider, apiKey: apiKey)
     }
 
+    package var hasConfiguredProvider: Bool {
+        config.activeProvider != nil
+    }
+
     package func analyzeDuplicates(
         packet: SpaceDuplicateAnalysisPacket
     ) async throws -> [SpaceDuplicateGroupVerdict] {
         let activeProvider = config.activeProvider
         let apiKey = activeProvider.flatMap { credentialStore.loadKey(for: $0.id) }
         return try await gateway.analyzeDuplicates(packet: packet, provider: activeProvider, apiKey: apiKey)
+    }
+
+    package func analyzeScanFindings(
+        packet: ScanAdvisorPacket
+    ) async throws -> ScanAdvisorResult {
+        let activeProvider = config.activeProvider
+        let apiKey = activeProvider.flatMap { credentialStore.loadKey(for: $0.id) }
+        return try await gateway.analyzeScanFindings(packet: packet, provider: activeProvider, apiKey: apiKey)
+    }
+
+    package func analyzeSingleScanFinding(
+        packet: ScanSingleFindingPacket
+    ) async throws -> ScanFindingAdvice {
+        let activeProvider = config.activeProvider
+        let apiKey = activeProvider.flatMap { credentialStore.loadKey(for: $0.id) }
+        return try await gateway.analyzeSingleScanFinding(packet: packet, provider: activeProvider, apiKey: apiKey)
     }
 
     /// 发起一次单页对话诊断（按会话 ID 独立运行；新建或切换会话不中断后台推理）。

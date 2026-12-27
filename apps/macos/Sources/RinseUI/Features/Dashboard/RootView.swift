@@ -24,7 +24,16 @@ package struct RootView: View {
                 ScanView(
                     model: model,
                     isFullScreen: isFullScreen,
-                    isShowingCleanResult: $isShowingCleanResult
+                    isShowingCleanResult: $isShowingCleanResult,
+                    onOpenAdvisorProviders: {
+                        model.openAdvisor()
+                        model.advisor.openProvidersManager()
+                    },
+                    onContinueInAdvisor: { query in
+                        model.openAdvisor()
+                        model.advisor.startNewConversation()
+                        model.advisor.startDiagnosis(query: query, model: model)
+                    }
                 )
             case .uninstall:
                 UninstallView(model: model, isFullScreen: isFullScreen)

@@ -96,6 +96,27 @@ package enum ScanDomain: String, CaseIterable, Identifiable, Hashable, Sendable 
         }
     }
 
+    /// 该域对应的内核目标 ID 集合（用于按需补扫时只遍历该域目录）。
+    package var targetIDs: [String] {
+        switch self {
+        case .appCaches:
+            return ["user-caches", "app-support-caches"]
+        case .pkgCaches:
+            return ["homebrew-cache", "pkg-manager-caches"]
+        case .logs:
+            return ["user-logs"]
+        case .devArtifacts:
+            return ["xcode-derived", "xcode-archives", "ios-device-support", "simulator-caches"]
+        case .savedState:
+            return ["saved-state"]
+        }
+    }
+
+    /// 就地按需补扫时传给内核的档位：确保该域下所有目标（含强力洗专属目标）都能参与遍历。
+    package var supplementPanelChoice: PanelChoice {
+        .heavy
+    }
+
     /// 供扫描进行中页面使用的完整 6 卡片描述列表（前 5 域共享单源 + 第 6 阶段分级选档）。
     static func progressDescriptors() -> [ScanDomainDescriptor] {
         var list = progressOrder.enumerated().map { index, domain in

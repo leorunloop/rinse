@@ -68,6 +68,10 @@ package final class AppModel {
     package private(set) var scanStartedAt: Date?
     /// 最近一次成功的扫描。重新扫描期间、以及重新扫描失败之后，都保留上一次的结果。
     package private(set) var lastScan: CompletedScan?
+    /// 正在就地按需补扫的单个扫描域；未在补扫时为 `nil`。
+    package private(set) var supplementingDomain: ScanDomain?
+    /// 最近一次按需补扫失败的原因；成功或重新扫描时清空。
+    package private(set) var supplementScanError: String?
     /// 下一次扫描用的档位。
     package var panel: PanelChoice = .auto
     /// 一键清理的状态。
@@ -360,10 +364,14 @@ package final class AppModel {
         }
         scanPhase = .scanning
         scanStartedAt = Date()
-        let panel = panel
+        supplementingDomain = nil
+        supplementScanError = nil
+        // 默认「自动」档直接按标准档全量覆盖五大扫描域（应用缓存 / 包缓存 / 系统日志 / 开发产物 / 恢复状态），
+        // 同时保持只将安全项纳入默认「建议清理」，避免谨慎项被误勾；用户在设置里显式选了其他档位则按用户设置走。
+        let effectivePanel: PanelChoice = (panel == .auto) ? .standard : panel
         do {
             let home = try await scanRoot()
-            let plan = try await engine.scan(ScanRequest(home: home, panel: panel))
+            let plan = try await engine.scan(ScanRequest(home: home, panel: effectivePanel))
             lastScan = CompletedScan(home: home, plan: plan)
             // 新一次扫描意味着列表重排：上一次的「已移入废纸篓」标记不再适用。
             cleanedFindingIDs = []
@@ -373,6 +381,32 @@ package final class AppModel {
         } catch {
             scanStartedAt = nil
             scanPhase = .failed(error.localizedDescription)
+        }
+    }
+
+    /// 对单个未检查域发起就地按需补扫，并将该域发现无损合并到当前 `lastScan`。
+    package func scanDomain(_ domain: ScanDomain) async {
+        guard scanPhase != .scanning, supplementingDomain == nil, let current = lastScan else { return }
+        if let engineIncompatibility {
+            supplementScanError = engineIncompatibility
+            return
+        }
+        supplementingDomain = domain
+        supplementScanError = nil
+        do {
+            let request = ScanRequest(
+                home: current.home,
+                panel: domain.supplementPanelChoice,
+                targetIDs: domain.targetIDs
+            )
+            let supplementPlan = try await engine.scan(request)
+            if let latest = lastScan, latest.plan.generatedAtUnix == current.plan.generatedAtUnix {
+                lastScan = latest.merging(domain: domain, supplementPlan: supplementPlan)
+            }
+            supplementingDomain = nil
+        } catch {
+            supplementScanError = error.localizedDescription
+            supplementingDomain = nil
         }
     }
 

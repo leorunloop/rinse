@@ -13,11 +13,99 @@ extension ScanResultsView {
         static let sortButtonPaddingV: CGFloat = 4
     }
 
+    var isViewingUnscannedDomain: Bool {
+        guard let category = query.selectedCategory else { return false }
+        return !scan.includes(category)
+    }
+
+    var detailCard: some View {
+        VStack(spacing: 0) {
+            if isViewingUnscannedDomain {
+                emptyState
+            } else {
+                detailToolbar
+                Hairline(color: Theme.borderSubtle)
+                tableSubhead
+                Hairline(color: Theme.borderSubtle)
+                if query.tab == .skipped { skippedContent } else { findingsContent }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .cardChrome()
+    }
+
+    @ViewBuilder
+    var findingsContent: some View {
+        if snapshot.findingRows.isEmpty {
+            emptyState
+        } else {
+            let showsCategoryTag = showsCategoryColumn
+            let showsSelectionDot = (query.tab == .all)
+            let rows = snapshot.findingRows
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        ScanFindingRow(
+                            finding: row.finding,
+                            home: scan.home,
+                            category: row.category,
+                            showsCategoryTag: showsCategoryTag,
+                            showsSelectionDot: showsSelectionDot,
+                            relativeShare: row.relativeShare,
+                            isSelected: row.isSelected,
+                            showsCheckbox: canCheckRows,
+                            isChecked: row.isChecked,
+                            isCleaned: row.isCleaned,
+                            onToggleCheck: { toggleCheck(row.finding.id) },
+                            onExclude: { onExclude(row.finding.path) },
+                            skipReason: row.skipReason,
+                            advisorSubtitle: advisorResult?.adviceByFindingID[row.finding.id]?.subtitle,
+                            deltaBadge: scanDelta?.deltasByFindingID[row.finding.id]?.badgeText,
+                            showsAgeColumn: showsAgeColumn,
+                            isInspected: inspectedFindingID == row.finding.id,
+                            onInspect: { toggleInspectFinding(row.finding.id) },
+                            showsHairline: index < rows.count - 1
+                        )
+                    }
+                }
+                .padding(.bottom, Theme.spacing8)
+            }
+            .scrollIndicators(.automatic)
+        }
+    }
+
+    @ViewBuilder
+    var skippedContent: some View {
+        if snapshot.skippedRows.isEmpty {
+            emptyState
+        } else {
+            let showsCategoryTag = showsCategoryColumn
+            let rows = snapshot.skippedRows
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        ScanSkippedRow(
+                            index: index + 1,
+                            item: row.item,
+                            home: scan.home,
+                            showsCategoryTag: showsCategoryTag,
+                            relativeShare: row.relativeShare,
+                            showsHairline: index < rows.count - 1
+                        )
+                    }
+                }
+                .padding(.bottom, Theme.spacing8)
+            }
+            .scrollIndicators(.automatic)
+        }
+    }
+
     var detailToolbar: some View {
         let counts = snapshot.tabCounts
         let tabs: [ScanResultTab] = [.selected, .all, .skipped]
+        let compact = isAdvisorInspectorOpen
 
-        return HStack(spacing: Theme.spacing12) {
+        return HStack(spacing: compact ? Theme.spacing8 : Theme.spacing12) {
             SegmentedPillControl(
                 options: tabs,
                 selection: query.tab,
@@ -35,16 +123,21 @@ extension ScanResultsView {
                     case .skipped: "未纳入建议清理的项目及过滤原因"
                     }
                 },
-                horizontalPadding: Layout.tabButtonPaddingH,
+                horizontalPadding: compact ? Theme.spacing8 : Layout.tabButtonPaddingH,
                 verticalPadding: Theme.spacing4
             ) { tab in
                 selectTab(tab)
             }
+            .fixedSize(horizontal: true, vertical: false)
 
-            Spacer(minLength: Theme.spacing8)
+            Spacer(minLength: Theme.spacing4)
 
             if query.tab != .skipped || snapshot.hasSortableSkipped {
-                sortControl
+                if compact {
+                    compactSortMenu
+                } else {
+                    sortControl
+                }
             }
         }
         .padding(.horizontal, Theme.spacing12)
@@ -60,11 +153,43 @@ extension ScanResultsView {
                 ) { selectSort(option) }
             }
         }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// 三栏展开时把排序收进紧凑下拉菜单，防止右侧排序按钮被挤成细条。
+    var compactSortMenu: some View {
+        Menu {
+            ForEach(ScanResultSort.allCases, id: \.self) { option in
+                Button {
+                    selectSort(option)
+                } label: {
+                    if query.sort == option {
+                        Label(option.label, systemImage: "checkmark")
+                    } else {
+                        Text(option.label)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(Theme.fontMicro)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: Theme.spacing24, height: Theme.spacing24)
+                .background(
+                    Theme.segmentedTrack,
+                    in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+                )
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("当前排序：\(query.sort.label)")
+        .accessibilityLabel("排序方式：\(query.sort.label)")
     }
 
     var tableSubhead: some View {
         let scopeName = query.selectedCategory?.title ?? "全部"
-        let showsCategoryTag = (query.selectedCategory == nil)
+        let showsCategoryTag = showsCategoryColumn
 
         return Group {
             if query.tab == .skipped {
@@ -87,6 +212,7 @@ extension ScanResultsView {
                 .font(Theme.fontMicro)
                 .foregroundStyle(Theme.textSecondary)
                 .monospacedDigit()
+                .lineLimit(1)
 
             Spacer(minLength: Theme.spacing6)
 
@@ -106,23 +232,29 @@ extension ScanResultsView {
 
     func findingsSubhead(scopeName: String, showsCategoryTag: Bool) -> some View {
         let countText = DisplayFormat.groupedCount(UInt64(snapshot.findingRows.count))
-        let subheadTitle =
-            query.tab == .all
-            ? "\(scopeName) · 共发现 \(countText) 项（含已过滤）"
-            : "\(scopeName) · 建议清理 \(countText) 项"
+        let subheadTitle: String =
+            if isAdvisorInspectorOpen {
+                query.tab == .all ? "共发现 \(countText) 项" : "建议清理 \(countText) 项"
+            } else if query.tab == .all {
+                "\(scopeName) · 共发现 \(countText) 项（含已过滤）"
+            } else {
+                "\(scopeName) · 建议清理 \(countText) 项"
+            }
 
         return HStack(spacing: ScanFindingRow.columnSpacing) {
             Text(subheadTitle)
                 .font(Theme.fontMicro)
                 .foregroundStyle(Theme.textSecondary)
                 .monospacedDigit()
+                .lineLimit(1)
 
-            // 全选快捷开关：只在真有可勾选的 Safe 项时出现，避免占位却点不动。
+            // 全选快捷开关：只在真有可勾选的 Safe 项时出现。
             if snapshot.canSelectAllSafe {
                 Button(snapshot.allSafeAreChecked ? "取消全选" : "全选安全项") {
                     toggleAllSafeChecks()
                 }
                 .buttonStyle(AccentLinkButtonStyle(font: Theme.fontMicro))
+                .fixedSize(horizontal: true, vertical: false)
                 .help(
                     snapshot.allSafeAreChecked
                         ? "取消勾选当前范围内所有安全项"
@@ -139,7 +271,9 @@ extension ScanResultsView {
 
                 subheadLabel("风险", width: RiskChip.width, alignment: .center)
                 subheadLabel("体积", width: ScanFindingRow.sizeWidth, alignment: .trailing)
-                subheadLabel("变动", width: ScanFindingRow.ageWidth, alignment: .trailing)
+                if showsAgeColumn {
+                    subheadLabel("变动", width: ScanFindingRow.ageWidth, alignment: .trailing)
+                }
 
                 Color.clear
                     .frame(width: ScanFindingRow.revealWidth, height: 1)

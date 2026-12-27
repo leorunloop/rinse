@@ -23,6 +23,7 @@ struct ScanApplyConfirmSheet: View {
 
     let items: [ApplyItem]
     let selectedCategory: ScanResultCategory?
+    var savingsEstimate: ScanSavingsEstimate? = nil
     let onConfirm: () -> Void
 
     /// 按域汇总后的分组，顺序沿用左栏的展示顺序。
@@ -62,12 +63,22 @@ struct ScanApplyConfirmSheet: View {
         return "将 \(count) 项移入废纸篓？"
     }
 
+    private var subtitleText: String {
+        let base =
+            "范围：\(scopeName) · 共 \(DisplayFormat.groupedCount(UInt64(items.count))) 项 · "
+            + DisplayFormat.byteCount(totalBytes)
+        guard let estimate = savingsEstimate, estimate.totalBytes > 0 else {
+            return base
+        }
+        let durable = DisplayFormat.byteCount(estimate.durableBytes)
+        let rebound = DisplayFormat.byteCount(estimate.reboundBytes)
+        return "\(base)（持久净省 \(durable) · 约 \(rebound) 按需重建）"
+    }
+
     var body: some View {
         ConfirmSheetScaffold(
             title: title,
-            subtitle:
-                "范围：\(scopeName) · 共 \(DisplayFormat.groupedCount(UInt64(items.count))) 项 · "
-                + DisplayFormat.byteCount(totalBytes),
+            subtitle: subtitleText,
             honestyNote:
                 "文件将移入系统废纸篓，不会永久删除；清理完成后可一键撤销，或前往废纸篓清空以释放磁盘空间。"
                 + "正被应用写入的目录会自动跳过，退出相关应用后重新清理即可。",

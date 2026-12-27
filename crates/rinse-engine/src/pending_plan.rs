@@ -61,6 +61,7 @@ fn run_scheduled_scan_resolved(
         walker: WalkerChoice::Fast,
         max_seconds: None,
         progress: false,
+        target_ids: Vec::new(),
     };
     let snapshot = match plan_scan(&request) {
         Ok(plan) => snapshot_from_plan(&plan, config.schedule.panel),

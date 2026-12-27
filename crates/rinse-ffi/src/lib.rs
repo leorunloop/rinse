@@ -66,6 +66,8 @@ struct ScanRequestBody {
     walker: WalkerChoice,
     #[serde(default)]
     max_seconds: Option<u64>,
+    #[serde(default)]
+    target_ids: Vec<String>,
 }
 
 /// 一次调用失败的原因。只用来写 stderr；对 C 调用方一律是空指针。
@@ -309,6 +311,7 @@ fn scan_json(request_json: &str) -> Result<String, FfiError> {
         max_seconds: body.max_seconds,
         // 进度行是给终端看的；库的调用方没有地方显示它。
         progress: false,
+        target_ids: body.target_ids,
     };
     to_json(&rinse_engine::plan_scan(&request)?)
 }

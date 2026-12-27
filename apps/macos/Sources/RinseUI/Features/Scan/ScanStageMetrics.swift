@@ -16,10 +16,8 @@ enum ScanStageMetrics {
     static let revealOffsetY: CGFloat = 8
     /// 结果行「已过滤」微徽章的底：比表头更实一点，保证小字仍读得清。
     static let filteredTagFillOpacity = 0.85
-    /// 结果行悬停时 Finder 按钮的柔底与图标显隐。
-    static let finderButtonHoverFillOpacity = 0.65
-    static let finderIconIdleOpacity = 0.25
-    static let finderIconHoverOpacity = 0.92
+    /// 行尾 Finder 图标的常态不透明度：无需悬停也能一眼辨认，同时不抢体积数字的视觉重心。
+    static let finderIconOpacity = 0.68
 
     // MARK: 结果页侧栏局部间距（脱离 Theme 阶梯的两处小余量，在此具名）
 

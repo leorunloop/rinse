@@ -68,6 +68,30 @@ package struct NoopAdvisorGateway: AdvisorGateway {
             )
         }
     }
+
+    package func analyzeScanFindings(
+        packet: ScanAdvisorPacket,
+        provider: AIProviderConfig?,
+        apiKey: String?
+    ) async throws -> ScanAdvisorResult {
+        ScanAdvisorResult(
+            summary: "已完成本次清理清单的影响评估。",
+            adviceByFindingID: [:]
+        )
+    }
+
+    package func analyzeSingleScanFinding(
+        packet: ScanSingleFindingPacket,
+        provider: AIProviderConfig?,
+        apiKey: String?
+    ) async throws -> ScanFindingAdvice {
+        ScanFindingAdvice(
+            findingID: packet.findingID,
+            subtitle: "\(packet.category) · 按需重建",
+            tier: .rebuildableCache,
+            detail: "根据目录抽样元数据评估，该项属于常规可重建缓存。"
+        )
+    }
 }
 
 /// 供单测使用的内存配置存储器。

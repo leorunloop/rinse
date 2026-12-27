@@ -6,14 +6,9 @@ import SwiftUI
 /// 页面所有派生统计都来自 `snapshot`：它在页面初始化与每次切换视角/分类/排序时重建一次，
 /// `body` 与 `ForEach` 只读字段，渲染期不再重算分域统计、跳过映射与逐行归类。
 struct ScanResultsView: View {
-    private static let toolbarHeight: CGFloat = 46
-    private static let subheadHeight: CGFloat = 30
-    private static let tabButtonPaddingH: CGFloat = 10
-    private static let sortButtonPaddingH: CGFloat = 9
-    private static let sortButtonPaddingV: CGFloat = 4
 
     @Environment(\.colorSchemeContrast) var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @ObserveInjection private var inject
 
     @State var query: ScanResultQuery
@@ -30,7 +25,9 @@ struct ScanResultsView: View {
     @State private var cleanStageHoldTask: Task<Void, Never>?
     @State private var cleaningItemCount = 0
     @State private var cleaningBytes: UInt64 = 0
-    @State private var hoveredRowID: String?
+    @State var activeStrategyID: String?
+    @State var inspectedFindingID: String?
+    @State var scanDelta: ScanDeltaSnapshot?
 
     let scan: CompletedScan
     let isShowingStaleFromFailure: Bool
@@ -41,7 +38,14 @@ struct ScanResultsView: View {
     let lastBatch: ApplyReport?
     /// 最近一次清理后的离线复核建议。
     let lastReview: ApplyReviewAdvice?
+    /// 跨页持有的顾问状态机：切去顾问或概览再切回清理时，保留当前扫描的分析结果。
+    let advisor: AdvisorViewModel?
+    let supplementingDomain: ScanDomain?
+    let supplementScanError: String?
+    let onOpenAdvisorProviders: () -> Void
+    let onContinueInAdvisor: (_ query: String) -> Void
     let onRescan: () -> Void
+    let onScanDomain: (ScanDomain) -> Void
     /// 把路径加入全局排除列表。
     let onExclude: (String) -> Void
     let onApply: (_ scopeLabel: String, _ items: [ApplyItem]) -> Void
@@ -55,8 +59,14 @@ struct ScanResultsView: View {
         cleanPhase: AppModel.CleanPhase,
         lastBatch: ApplyReport?,
         lastReview: ApplyReviewAdvice?,
+        advisor: AdvisorViewModel? = nil,
+        supplementingDomain: ScanDomain? = nil,
+        supplementScanError: String? = nil,
         showsResultPage: Binding<Bool>,
+        onOpenAdvisorProviders: @escaping () -> Void = {},
+        onContinueInAdvisor: @escaping (_ query: String) -> Void = { _ in },
         onRescan: @escaping () -> Void,
+        onScanDomain: @escaping (ScanDomain) -> Void = { _ in },
         onExclude: @escaping (String) -> Void,
         onApply: @escaping (_ scopeLabel: String, _ items: [ApplyItem]) -> Void,
         onRollback: @escaping () -> Void,
@@ -75,8 +85,14 @@ struct ScanResultsView: View {
         self.cleanPhase = cleanPhase
         self.lastBatch = lastBatch
         self.lastReview = lastReview
+        self.advisor = advisor
+        self.supplementingDomain = supplementingDomain
+        self.supplementScanError = supplementScanError
         self._showsResultPage = showsResultPage
+        self.onOpenAdvisorProviders = onOpenAdvisorProviders
+        self.onContinueInAdvisor = onContinueInAdvisor
         self.onRescan = onRescan
+        self.onScanDomain = onScanDomain
         self.onExclude = onExclude
         self.onApply = onApply
         self.onRollback = onRollback
@@ -90,7 +106,7 @@ struct ScanResultsView: View {
     }
 
     /// 清理是否正在进行：期间锁住勾选、重扫与撤销，防止并发重入。
-    private var isCleaning: Bool {
+    var isCleaning: Bool {
         switch cleanPhase {
         case .applying, .rollingBack: return true
         default: return false
@@ -129,9 +145,14 @@ struct ScanResultsView: View {
             .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isApplying)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: scan) { _, newScan in
-            query.reconcile(with: newScan)
-            rebuildSnapshot(for: newScan)
+        .onAppear { syncScanAdvisorAndDelta(for: scan) }
+        .onChange(of: scan) { oldScan, newScan in
+            handleScanChange(from: oldScan, to: newScan)
+        }
+        .onChange(of: advisorResult) { oldResult, newResult in
+            if oldResult == nil, newResult != nil {
+                applyRecommendedAdvisorStrategyIfNeeded()
+            }
         }
         .onChange(of: cleanedFindingIDs) { _, newIDs in
             // 清理或撤销后，列表要立刻反映「已移入废纸篓」的置灰与勾选禁用。
@@ -184,6 +205,7 @@ struct ScanResultsView: View {
             ScanApplyConfirmSheet(
                 items: snapshot.pendingItems,
                 selectedCategory: query.selectedCategory,
+                savingsEstimate: resolvedSavingsEstimate,
                 onConfirm: {
                     onApply(scan.plan.resultsHeroTitle.isEmpty ? "全部" : scopeLabel, snapshot.pendingItems)
                 }
@@ -208,10 +230,11 @@ struct ScanResultsView: View {
                 pendingBytes: snapshot.pendingBytes,
                 isDefaultSelection: query.checkedFindingIDs == ScanResultQuery.checkedIDsByDefault(for: scan),
                 isCleaning: isCleaning,
-                onSelectCategory: { category in
-                    selectCategory(category)
-                },
+                isAnalyzingAdvisor: isAnalyzingAdvisor,
+                hasConfiguredAdvisor: hasConfiguredAdvisor,
+                onSelectCategory: selectCategory,
                 onRescan: onRescan,
+                onAdvisorAction: handleAdvisorButtonTap,
                 onClean: { isConfirmingClean = true }
             )
 
@@ -270,20 +293,11 @@ struct ScanResultsView: View {
         query.selectedCategory?.title ?? "全部"
     }
 
-    /// 直接重试本批未移出的条目。
-    ///
-    /// 风险等级从扫描计划里按 `finding_id` 取回：`ApplyOutcome` 只带结果，不带请求端的风险；
-    /// 找不到时退回 `safe`（内核仍会独立复核，不会因为这里的默认值放宽限制）。
     private func retrySkippedItems() {
         guard let report = appliedReport else { return }
         let risks = Dictionary(uniqueKeysWithValues: scan.plan.findings.map { ($0.id, $0.risk) })
-        let items = report.problemOutcomes.map { outcome in
-            ApplyItem(
-                findingID: outcome.findingID,
-                path: outcome.path,
-                bytes: outcome.bytes,
-                risk: risks[outcome.findingID] ?? .safe
-            )
+        let items = report.problemOutcomes.map {
+            ApplyItem(findingID: $0.findingID, path: $0.path, bytes: $0.bytes, risk: risks[$0.findingID] ?? .safe)
         }
         guard !items.isEmpty else { return }
         showsResultPage = false
@@ -298,112 +312,20 @@ struct ScanResultsView: View {
                 totalBytes: snapshot.railTotalBytes,
                 totalCount: snapshot.railTotalCount,
                 selectedCategory: query.selectedCategory,
-                onSelect: { category in
-                    selectCategory(category)
-                }
+                width: domainRailWidth,
+                usesCompactLabels: isAdvisorInspectorOpen,
+                supplementingDomain: supplementingDomain,
+                onSelect: selectCategory
             )
 
             detailCard
+
+            advisorInspectorColumn
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var detailCard: some View {
-        VStack(spacing: 0) {
-            detailToolbar
-            Hairline(color: Theme.borderSubtle)
-            tableSubhead
-            Hairline(color: Theme.borderSubtle)
-            if query.tab == .skipped { skippedContent } else { findingsContent }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .cardChrome()
-    }
-
-    @ViewBuilder
-    private var findingsContent: some View {
-        if snapshot.findingRows.isEmpty {
-            emptyState
-        } else {
-            let showsCategoryTag = (query.selectedCategory == nil)
-            let showsSelectionDot = (query.tab == .all)
-            let rows = snapshot.findingRows
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        ScanFindingRow(
-                            finding: row.finding,
-                            home: scan.home,
-                            category: row.category,
-                            showsCategoryTag: showsCategoryTag,
-                            showsSelectionDot: showsSelectionDot,
-                            relativeShare: row.relativeShare,
-                            isSelected: row.isSelected,
-                            isHovered: hoveredRowID == row.id,
-                            onHoverChanged: { setHoveredRow(row.id, $0) },
-                            showsCheckbox: canCheckRows,
-                            isChecked: row.isChecked,
-                            isCleaned: row.isCleaned,
-                            onToggleCheck: { toggleCheck(row.finding.id) },
-                            onExclude: { onExclude(row.finding.path) },
-                            skipReason: row.skipReason,
-                            showsHairline: index < rows.count - 1
-                        )
-                    }
-                }
-                .padding(.bottom, Theme.spacing8)
-            }
-            .scrollIndicators(.automatic)
-            .onReliableHover { if !$0 { hoveredRowID = nil } }
-        }
-    }
-
-    @ViewBuilder
-    private var skippedContent: some View {
-        if snapshot.skippedRows.isEmpty {
-            emptyState
-        } else {
-            let showsCategoryTag = (query.selectedCategory == nil)
-            let rows = snapshot.skippedRows
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        ScanSkippedRow(
-                            index: index + 1,
-                            item: row.item,
-                            home: scan.home,
-                            showsCategoryTag: showsCategoryTag,
-                            relativeShare: row.relativeShare,
-                            isHovered: hoveredRowID == row.id,
-                            onHoverChanged: { setHoveredRow(row.id, $0) },
-                            showsHairline: index < rows.count - 1
-                        )
-                    }
-                }
-                .padding(.bottom, Theme.spacing8)
-            }
-            .scrollIndicators(.automatic)
-            .onReliableHover { if !$0 { hoveredRowID = nil } }
-        }
-    }
-
-    private func setHoveredRow(_ id: String, _ hovering: Bool) {
-        if hovering {
-            hoveredRowID = id
-        } else if hoveredRowID == id {
-            hoveredRowID = nil
-        }
-    }
-
-    private var emptyState: some View {
-        ScanResultsEmptyState(
-            tab: query.tab,
-            selectedCategory: query.selectedCategory,
-            scan: scan,
-            allCategoryCount: snapshot.allCategoryCountForEmptyState,
-            onSwitchTab: { target in
-                selectTab(target)
-            }
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
+            value: isAdvisorInspectorOpen
         )
     }
 
@@ -416,6 +338,12 @@ struct ScanResultsView: View {
     func selectCategory(_ category: ScanResultCategory?) {
         apply(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration)) {
             $0.selectCategory(category, in: scan)
+        }
+        if let category, !scan.includes(category) {
+            inspectedFindingID = nil
+            if case .domain(let domain) = category, !isCleaning, supplementingDomain == nil {
+                onScanDomain(domain)
+            }
         }
     }
 
@@ -438,29 +366,30 @@ struct ScanResultsView: View {
         }
     }
 
-    private func rebuildSnapshot(for scan: CompletedScan? = nil) {
-        hoveredRowID = nil
+    func rebuildSnapshot(for scan: CompletedScan? = nil) {
         snapshot = query.snapshot(for: scan ?? self.scan)
     }
 
     // MARK: 勾选
 
     /// 只有「建议清理」与「全部发现」两列可勾选；已过滤列表没有清理意义。
-    private var canCheckRows: Bool {
+    var canCheckRows: Bool {
         query.tab != .skipped && !isCleaning
     }
 
     /// 表头「全选安全项 / 取消全选」：只动 `Safe`，谨慎项永远要用户自己点。
     func toggleAllSafeChecks() {
+        activeStrategyID = nil
         let shouldCheck = !snapshot.allSafeAreChecked
         applyCheckChange { $0.setAllSafeChecked(shouldCheck, in: scan) }
     }
 
-    private func toggleCheck(_ findingID: String) {
+    func toggleCheck(_ findingID: String) {
+        activeStrategyID = nil
         applyCheckChange { $0.toggleCheck(findingID) }
     }
 
-    private func applyCheckChange(_ change: (inout ScanResultQuery) -> Void) {
+    func applyCheckChange(_ change: (inout ScanResultQuery) -> Void) {
         if reduceMotion {
             change(&query)
             rebuildSnapshot()
