@@ -85,9 +85,20 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
           ARCH: ${{ steps.meta.outputs.arch }}
         run: |
-          gh release create "${TAG}" \
-            "dist/Rinse-${TAG}-macos-${ARCH}.zip" \
-            "dist/Rinse-${TAG}-macos-${ARCH}.dmg" \
-            dist/checksums.txt \
-            --title "Rinse ${TAG}" \
-            --notes-file release-notes.md
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" \
+              "dist/Rinse-${TAG}-macos-${ARCH}.zip" \
+              "dist/Rinse-${TAG}-macos-${ARCH}.dmg" \
+              dist/checksums.txt \
+              --clobber
+            gh release edit "${TAG}" \
+              --title "Rinse ${TAG}" \
+              --notes-file release-notes.md
+          else
+            gh release create "${TAG}" \
+              "dist/Rinse-${TAG}-macos-${ARCH}.zip" \
+              "dist/Rinse-${TAG}-macos-${ARCH}.dmg" \
+              dist/checksums.txt \
+              --title "Rinse ${TAG}" \
+              --notes-file release-notes.md
+          fi
