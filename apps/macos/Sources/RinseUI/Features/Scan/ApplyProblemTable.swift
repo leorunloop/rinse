@@ -101,7 +101,7 @@ private struct ProblemRowView: View {
         }
         .padding(.horizontal, Theme.spacing20)
         .frame(height: Metrics.rowHeight)
-        .background(isHovered ? Theme.surfaceRaised : Theme.surface)
+        .background(isHovered ? Theme.rowHoverFill : Color.clear)
         .onReliableHover(perform: onHoverChanged)
         .help("\(row.path)\n\(row.detail)")
         .accessibilityElement(children: .combine)

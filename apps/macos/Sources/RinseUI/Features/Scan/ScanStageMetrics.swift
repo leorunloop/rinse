@@ -10,8 +10,7 @@ enum ScanStageMetrics {
 
     /// 扫描计时刷新节拍（秒）。
     static let timerInterval: TimeInterval = 1.0
-    /// 结果行悬停高亮、体积微光洗色与结果态入场收敛位移。
-    static let hoverRowOpacity = 0.72
+    /// 体积微光洗色与结果态入场收敛位移。
     static let rowWashOpacity = 0.10
     static let revealOffsetY: CGFloat = 8
     /// 结果行「已过滤」微徽章的底：比表头更实一点，保证小字仍读得清。

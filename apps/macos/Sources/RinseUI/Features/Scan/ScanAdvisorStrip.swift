@@ -15,9 +15,10 @@ struct ScanAdvisorStrip: View {
 
     static let inspectorWidth: CGFloat = 224
     private static let bodyLineSpacing: CGFloat = 3
-    private static let rowCornerRadius: CGFloat = Theme.spacing8
+    private static let rowCornerRadius: CGFloat = Theme.radiusRow
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hoveredStrategyID: String?
 
     let state: StateKind?
     let inspectedFinding: ScanInspectedFinding?
@@ -222,12 +223,17 @@ struct ScanAdvisorStrip: View {
                             ScanAdvisorStrategyRow(
                                 strategy: strategy,
                                 isActive: isActive,
-                                cornerRadius: Self.rowCornerRadius
+                                isHovered: hoveredStrategyID == strategy.id,
+                                cornerRadius: Self.rowCornerRadius,
+                                onHoverChanged: { hoveredStrategyID.updateHover(strategy.id, isHovered: $0) }
                             ) {
                                 onSelectStrategy(strategy)
                             }
                             .help(isActive ? (activeStrategyHint ?? "") : "")
                         }
+                    }
+                    .onReliableHover { inside in
+                        if !inside { hoveredStrategyID = nil }
                     }
                 }
             }
@@ -292,11 +298,12 @@ struct ScanAdvisorStrip: View {
 private struct ScanAdvisorStrategyRow: View {
     let strategy: ScanAdvisorStrategy
     let isActive: Bool
+    let isHovered: Bool
     let cornerRadius: CGFloat
+    let onHoverChanged: (Bool) -> Void
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -320,24 +327,13 @@ private struct ScanAdvisorStrategyRow: View {
             .padding(.horizontal, Theme.spacing12)
             .padding(.vertical, Theme.spacing8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(rowBackground(shape: shape))
+            .listRowBackground(isSelected: isActive, isHovered: isHovered, cornerRadius: cornerRadius)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .onReliableHover { isHovered = $0 }
+        .onReliableHover(perform: onHoverChanged)
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isActive)
         .accessibilityAddTraits(isActive ? .isSelected : [])
-    }
-
-    @ViewBuilder
-    private func rowBackground(shape: RoundedRectangle) -> some View {
-        if isActive {
-            shape.fill(Theme.railSelectedFill)
-        } else if isHovered {
-            shape.fill(Theme.surfaceRaised.opacity(ScanStageMetrics.hoverRowOpacity))
-        } else {
-            Color.clear
-        }
     }
 }
 

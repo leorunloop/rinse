@@ -121,13 +121,14 @@ struct ScanCompositionBar: View {
 /// 扫描结果页左侧域导览卡片：与右侧明细卡等高对齐，统一「全部 + 5 域」纯文本单行排版。
 struct ScanDomainRail: View {
     static let width: CGFloat = 244
-    fileprivate static let rowCornerRadius: CGFloat = Theme.spacing8
+    fileprivate static let rowCornerRadius: CGFloat = Theme.radiusRow
     private static let rowHeight = ScanStageMetrics.railRowHeight
     private static let menuPadding: CGFloat = Theme.spacing8
     private static let rowSpacing = ScanStageMetrics.railRowSpacing
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hoveredRowKey: String?
 
     let tab: ScanResultTab
     let summaries: [ScanDomainSummary]
@@ -184,17 +185,22 @@ struct ScanDomainRail: View {
                         title: "全部",
                         valueText: allValueText,
                         isSelected: selectedCategory == nil,
+                        isHovered: hoveredRowKey == "all" && selectedCategory != nil,
                         isMuted: false,
+                        onHoverChanged: { hoveredRowKey.updateHover("all", isHovered: $0) },
                         onSelect: { onSelect(nil) }
                     )
 
                     ForEach(summaries) { summary in
+                        let isSelected = selectedCategory == summary.category
                         ScanRailOptionRow(
                             icon: summary.category.icon,
                             title: usesCompactLabels ? summary.category.shortLabel : summary.category.title,
                             valueText: metricText(for: summary),
-                            isSelected: selectedCategory == summary.category,
+                            isSelected: isSelected,
+                            isHovered: hoveredRowKey == summary.id && !isSelected,
                             isMuted: summary.count == 0 && !summary.isIncludedInScan,
+                            onHoverChanged: { hoveredRowKey.updateHover(summary.id, isHovered: $0) },
                             onSelect: { onSelect(summary.category) }
                         )
                     }
@@ -209,6 +215,11 @@ struct ScanDomainRail: View {
             }
             .scrollIndicators(.never)
             .padding(Self.menuPadding)
+            .onReliableHover { inside in
+                if !inside { hoveredRowKey = nil }
+            }
+            .onChange(of: tab) { _, _ in hoveredRowKey = nil }
+            .onChange(of: selectedCategory) { _, _ in hoveredRowKey = nil }
 
             Spacer(minLength: 0)
 
@@ -263,7 +274,9 @@ private struct ScanRailOptionRow: View {
     let title: String
     let valueText: String
     let isSelected: Bool
+    let isHovered: Bool
     let isMuted: Bool
+    let onHoverChanged: (Bool) -> Void
     let onSelect: () -> Void
 
     var body: some View {
@@ -293,9 +306,11 @@ private struct ScanRailOptionRow: View {
             }
             .padding(.horizontal, Self.paddingH)
             .frame(height: ScanStageMetrics.railRowHeight)
+            .listRowBackground(isHovered: isHovered, cornerRadius: ScanDomainRail.rowCornerRadius)
             .contentShape(shape)
         }
         .buttonStyle(PressedOpacityButtonStyle())
+        .onReliableHover(perform: onHoverChanged)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

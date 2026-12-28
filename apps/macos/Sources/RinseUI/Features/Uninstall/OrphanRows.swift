@@ -39,8 +39,8 @@ struct OrphanGroupRow: View {
             }
             .padding(.horizontal, Theme.spacing12)
             .padding(.vertical, Theme.spacing8)
-            .listRowBackground(isSelected: selected, isHovered: isHovered, cornerRadius: Theme.spacing8)
-            .contentShape(RoundedRectangle(cornerRadius: Theme.spacing8, style: .continuous))
+            .listRowBackground(isSelected: selected, isHovered: isHovered, cornerRadius: Theme.radiusRow)
+            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusRow, style: .continuous))
         }
         .buttonStyle(.plain)
         .onReliableHover(perform: onHoverChanged)

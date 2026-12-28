@@ -63,6 +63,8 @@ extension ScanResultsView {
                             deltaBadge: scanDelta?.deltasByFindingID[row.finding.id]?.badgeText,
                             showsAgeColumn: showsAgeColumn,
                             isInspected: inspectedFindingID == row.finding.id,
+                            isHovered: hoveredRowID == row.finding.id,
+                            onHoverChanged: { hoveredRowID.updateHover(row.finding.id, isHovered: $0) },
                             onInspect: { toggleInspectFinding(row.finding.id) },
                             showsHairline: index < rows.count - 1
                         )
@@ -72,6 +74,9 @@ extension ScanResultsView {
                 .transaction { $0.animation = nil }
             }
             .scrollIndicators(.automatic)
+            .onReliableHover { inside in
+                if !inside { hoveredRowID = nil }
+            }
         }
     }
 
@@ -91,6 +96,8 @@ extension ScanResultsView {
                             home: scan.home,
                             showsCategoryTag: showsCategoryTag,
                             relativeShare: row.relativeShare,
+                            isHovered: hoveredRowID == row.item.id,
+                            onHoverChanged: { hoveredRowID.updateHover(row.item.id, isHovered: $0) },
                             showsHairline: index < rows.count - 1
                         )
                     }
@@ -99,6 +106,9 @@ extension ScanResultsView {
                 .transaction { $0.animation = nil }
             }
             .scrollIndicators(.automatic)
+            .onReliableHover { inside in
+                if !inside { hoveredRowID = nil }
+            }
         }
     }
 

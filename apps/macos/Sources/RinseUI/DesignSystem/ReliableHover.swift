@@ -12,6 +12,17 @@ extension View {
     }
 }
 
+extension Optional where Wrapped: Equatable {
+    /// 父容器单选托管悬停状态：移入设为当前 ID，移出仅在仍指向自身时清空，避免覆盖相邻行的新悬停态。
+    mutating func updateHover(_ id: Wrapped, isHovered: Bool) {
+        if isHovered {
+            self = id
+        } else if self == id {
+            self = nil
+        }
+    }
+}
+
 private struct ReliableHoverRepresentable: NSViewRepresentable {
     let onHover: (Bool) -> Void
 

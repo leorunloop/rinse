@@ -296,7 +296,7 @@ private struct AdvisorInlineProposalRow: View {
         }
         .padding(.horizontal, Theme.spacing20)
         .padding(.vertical, Theme.spacing12)
-        .background(isHovered ? Theme.cardControlFill : Theme.cardControlFill.opacity(0))
+        .background(isHovered ? Theme.rowHoverFill : Color.clear)
         .onReliableHover(perform: onHoverChanged)
     }
 

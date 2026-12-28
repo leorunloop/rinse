@@ -34,6 +34,8 @@ enum Theme {
     static let cardBorderHover = Color(light: 0x16181A, lightAlpha: 0.11, dark: 0xFFFFFF, darkAlpha: 0.14)
     /// 白瓷卡片内控件底槽、徽章与轻胶囊的清透中性底色（避免暖纸深米灰在纯白卡上显脏）。
     static let cardControlFill = Color(light: 0x16181A, lightAlpha: 0.045, dark: 0xFFFFFF, darkAlpha: 0.07)
+    /// 全站列表行与高密度表格行统一悬停底色（白瓷卡片上的清透中性雾底，不遮盖体积微光条）。
+    static let rowHoverFill = cardControlFill
     /// 白瓷卡片内选中态与悬停态的克制中性底色。
     static let cardControlHoverFill = Color(
         light: 0x16181A,
@@ -205,7 +207,7 @@ enum Theme {
         dark: 0x000000,
         darkAlpha: 0.44
     )
-    static let popoverRowCornerRadius: CGFloat = 8
+    static let popoverRowCornerRadius: CGFloat = radiusRow
     /// 主行动按钮的柔和浅青微光投影与顶缘高光。
     static let accentGlowOpacity = 0.20
     static let accentGlowRadius: CGFloat = 8
@@ -319,6 +321,8 @@ enum Theme {
     static let radiusMediumGauge: CGFloat = 10
     /// 常规面板、分段控件这类「面」。
     static let radiusSurface: CGFloat = 10
+    /// 侧栏导航、分组列表行与浮层菜单行的统一内缩圆角。
+    static let radiusRow: CGFloat = 8
     /// 徽标、按钮这类小元素。
     static let radiusChip: CGFloat = 6
     /// 细微进度条、核心柱状条这类微图形。

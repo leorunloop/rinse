@@ -198,7 +198,7 @@ private struct ProcessRowView: View {
         }
         .padding(.horizontal, Theme.spacing8)
         .frame(height: Self.rowHeight)
-        .background(rowShape.fill(isHovered ? Theme.surfaceRaised : Color.clear))
+        .listRowBackground(isHovered: isHovered)
         .contentShape(rowShape)
         .onReliableHover(perform: onHoverChanged)
         .help(tooltip)

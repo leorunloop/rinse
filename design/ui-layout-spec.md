@@ -26,12 +26,12 @@
 
 全站只允许以下两套列表语汇，绝不混搭：
 
-- **交互清单与导航行（方案 A）**：适用于目录入口、视角卡片、侧栏导航、应用列表、关联文件清单、空间结果与重复文件行。
+- **交互清单与导航行（方案 A）**：适用于目录入口、视角卡片、侧栏导航、应用列表、关联文件清单、空间结果、重复文件行与悬浮菜单。
   - **无行间分割线**，行与行之间靠 `Theme.spacing2` 留白分离。
-  - 悬停与选中态使用内缩圆角底块（`Theme.radiusChip` / `Theme.radiusSurface`），选中使用 `Theme.railSelectedFill`，悬停使用 `Theme.surfaceSubtle`。
+  - 悬停与选中态统一通过 `.listRowBackground(...)` 呈现内缩圆角底块（`Theme.radiusChip` / `Theme.radiusRow` / `Theme.radiusSurface`），选中使用 `Theme.railSelectedFill`，悬停统一使用 `Theme.rowHoverFill`。
   - 卡片标题与行内图标左缘对齐（如卡片 8pt 外边距 + 标题/行内各 8pt 水平内边距 = 16pt 视觉左缘）。
-- **高密度数据表格**：仅适用于带体积微光条的扫描明细表（`ScanResultRows`）与异常路径对照表（`ApplyProblemTable`）。
-  - 保持全宽直角悬停 + 行底 `Hairline`，不混入圆角底块。
+- **高密度数据表格**：仅适用于带体积微光条的扫描明细表（`ScanResultRows`）、异常路径对照表（`ApplyProblemTable`）与顾问嵌入式提案表（`AdvisorResultView`）。
+  - 保持全宽直角悬停（统一使用 `Theme.rowHoverFill`）+ 行底 `Hairline`，不混入圆角底块。
 - **结构性 `Hairline`**：仅用于区分卡片顶栏/表头、列表本体、页脚等不同功能区块，不作为交互清单的行间分隔。
 
 ## 5. 可靠悬停检测〔机检〕

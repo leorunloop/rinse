@@ -27,6 +27,7 @@ struct ScanResultsView: View {
     @State private var cleaningBytes: UInt64 = 0
     @State var activeStrategyID: String?
     @State var inspectedFindingID: String?
+    @State var hoveredRowID: String?
     @State var scanDelta: ScanDeltaSnapshot?
 
     let scan: CompletedScan
@@ -350,6 +351,7 @@ struct ScanResultsView: View {
 
     /// 查询状态变更的唯一入口：直接更新并重建快照，避免整批行切换时触发 SwiftUI 交叉淡变重影。
     private func applyQueryChange(_ change: (inout ScanResultQuery) -> Void) {
+        hoveredRowID = nil
         change(&query)
         rebuildSnapshot()
     }

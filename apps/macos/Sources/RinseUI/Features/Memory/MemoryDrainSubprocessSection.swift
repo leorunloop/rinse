@@ -123,12 +123,12 @@ struct MemoryDrainSubprocessSection: View {
                         .font(Theme.fontCaption)
                         .foregroundStyle(
                             isHovered
-                                ? Theme.accent
+                                ? Theme.textPrimary
                                 : Theme.textTertiary(for: contrast)
                         )
                         .background {
                             Circle()
-                                .fill(isHovered ? Theme.accentSubtle : Color.clear)
+                                .fill(isHovered ? Theme.rowHoverFill : Color.clear)
                                 .frame(width: Theme.spacing24, height: Theme.spacing24)
                         }
                 }

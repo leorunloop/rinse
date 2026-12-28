@@ -43,6 +43,8 @@ struct ScanFindingRow: View {
     var showsAgeColumn = true
     /// 当前行是否正在右侧检视栏中查看详情。
     var isInspected = false
+    var isHovered = false
+    let onHoverChanged: (Bool) -> Void
     /// 点击行主体查看单项详情建议。
     var onInspect: (() -> Void)? = nil
     var showsHairline = true
@@ -164,6 +166,8 @@ struct ScanFindingRow: View {
                 ScanRowBackdrop(bytes: finding.bytes, relativeShare: relativeShare)
                 if isInspected {
                     Theme.railSelectedFill
+                } else if isHovered {
+                    Theme.rowHoverFill
                 }
             }
         }
@@ -172,6 +176,7 @@ struct ScanFindingRow: View {
                 Hairline(color: Theme.borderSubtle)
             }
         }
+        .onReliableHover(perform: onHoverChanged)
         .contextMenu {
             if let onExclude {
                 Button("不再扫描此项", action: onExclude)
@@ -201,6 +206,8 @@ struct ScanSkippedRow: View {
     let home: String
     let showsCategoryTag: Bool
     let relativeShare: Double
+    var isHovered = false
+    let onHoverChanged: (Bool) -> Void
     var showsHairline = true
 
     var body: some View {
@@ -263,14 +270,21 @@ struct ScanSkippedRow: View {
         }
         .padding(.horizontal, ScanFindingRow.rowPaddingH)
         .frame(height: ScanFindingRow.rowHeight)
+        .contentShape(Rectangle())
         .background {
-            ScanRowBackdrop(bytes: item.bytes, relativeShare: relativeShare)
+            ZStack {
+                ScanRowBackdrop(bytes: item.bytes, relativeShare: relativeShare)
+                if isHovered {
+                    Theme.rowHoverFill
+                }
+            }
         }
         .overlay(alignment: .bottom) {
             if showsHairline {
                 Hairline(color: Theme.borderSubtle)
             }
         }
+        .onReliableHover(perform: onHoverChanged)
     }
 }
 

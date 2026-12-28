@@ -241,10 +241,7 @@ struct AdvisorHistoryDrawer: View {
         }
         .padding(.horizontal, Theme.spacing8)
         .padding(.vertical, Theme.spacing6)
-        .background(
-            isHovered ? Theme.cardControlFill : Theme.cardControlFill.opacity(0),
-            in: RoundedRectangle(cornerRadius: Theme.popoverRowCornerRadius, style: .continuous)
-        )
+        .listRowBackground(isHovered: isHovered, cornerRadius: Theme.popoverRowCornerRadius)
         .contentShape(
             RoundedRectangle(cornerRadius: Theme.popoverRowCornerRadius, style: .continuous)
         )

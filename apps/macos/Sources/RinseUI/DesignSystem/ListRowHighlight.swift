@@ -12,7 +12,7 @@ extension View {
                 .fill(
                     isSelected
                         ? Theme.railSelectedFill
-                        : (isHovered ? Theme.surfaceSubtle : Color.clear)
+                        : (isHovered ? Theme.rowHoverFill : Color.clear)
                 )
         )
     }
