@@ -90,6 +90,8 @@ extension AppModel {
         maybePresentInitialFDAGuide(isAutoscanRequested: isAutoscanRequested)
         if isAutoscanRequested {
             await scan()
+        } else {
+            updater.scheduleAutomaticCheck()
         }
     }
 

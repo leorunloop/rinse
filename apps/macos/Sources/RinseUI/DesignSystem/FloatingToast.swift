@@ -47,6 +47,8 @@ struct FloatingToastItem: Equatable {
     let id: String
     let tone: FloatingToastTone
     let message: String
+    /// 可选右侧轻量动作按钮文案（如「查看更新」）。
+    let actionLabel: String?
     /// 自动消失时长（秒）；`nil` 表示常驻直到用户手动关闭。
     let autoDismissSeconds: Double?
 
@@ -54,11 +56,13 @@ struct FloatingToastItem: Equatable {
         id: String,
         tone: FloatingToastTone,
         message: String,
+        actionLabel: String? = nil,
         autoDismissSeconds: Double? = nil
     ) {
         self.id = id
         self.tone = tone
         self.message = message
+        self.actionLabel = actionLabel
         self.autoDismissSeconds = autoDismissSeconds
     }
 }
@@ -79,6 +83,7 @@ extension View {
         _ item: FloatingToastItem?,
         placement: FloatingToastPlacement = .topChrome,
         bottomPadding: CGFloat = Theme.pagePadding,
+        onAction: (() -> Void)? = nil,
         onDismiss: @escaping () -> Void
     ) -> some View {
         modifier(
@@ -86,6 +91,7 @@ extension View {
                 item: item,
                 placement: placement,
                 bottomPadding: bottomPadding,
+                onAction: onAction,
                 onDismiss: onDismiss
             )
         )
@@ -96,6 +102,7 @@ private struct FloatingToastOverlayModifier: ViewModifier {
     let item: FloatingToastItem?
     let placement: FloatingToastPlacement
     let bottomPadding: CGFloat
+    let onAction: (() -> Void)?
     let onDismiss: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -139,6 +146,7 @@ private struct FloatingToastOverlayModifier: ViewModifier {
         let pill = FloatingToastPill(
             item: item,
             placement: placement,
+            onAction: onAction,
             onDismiss: onDismiss,
             onHoverChanged: handleHoverChanged
         )
@@ -187,6 +195,7 @@ private struct FloatingToastOverlayModifier: ViewModifier {
 private struct FloatingToastPill: View {
     let item: FloatingToastItem
     let placement: FloatingToastPlacement
+    let onAction: (() -> Void)?
     let onDismiss: () -> Void
     let onHoverChanged: (Bool) -> Void
 
@@ -220,6 +229,12 @@ private struct FloatingToastPill: View {
                 .monospacedDigit()
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if let actionLabel = item.actionLabel, let onAction {
+                Button(actionLabel, action: onAction)
+                    .buttonStyle(TextButtonStyle(tint: Theme.accent))
+                    .fixedSize()
+            }
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")

@@ -204,7 +204,7 @@ package struct RinseSettingsView: View {
             if let releasesURL = AppVersion.releasesURL {
                 Link("前往 GitHub Releases", destination: releasesURL)
             }
-            Text("仅在手动检查更新时向 GitHub 只读查询最新版本，不上传本地信息。")
+            Text("启动时静默向 GitHub 只读查询最新版本（每 24 小时一次），不上传本地信息。")
                 .font(Theme.fontCaption)
                 .foregroundStyle(Theme.textTertiary(for: contrast))
         }

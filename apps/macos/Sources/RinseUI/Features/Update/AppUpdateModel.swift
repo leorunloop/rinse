@@ -42,21 +42,33 @@ package final class AppUpdateModel {
         case failed(message: String, release: AppUpdateReleaseInfo?)
     }
 
+    private enum PreferenceKey {
+        static let lastAutoCheckAt = "rinse.update.lastAutoCheckAt"
+        static let lastNotifiedTag = "rinse.update.lastNotifiedTag"
+    }
+
     package private(set) var state: State = .idle
     package var isPresentingSheet = false
     package private(set) var lastCheckedUsedCachedETag = false
+    /// 后台静默检查首次发现新版本时暂存的轻提示载体（每个新版本仅触发一次）。
+    package private(set) var pendingToastRelease: AppUpdateReleaseInfo?
 
     @ObservationIgnored private let checker: any AppUpdateChecking
     @ObservationIgnored private let downloader: any AppUpdateDownloading
     @ObservationIgnored private let workspace: any AppUpdateWorkspaceOpening
     @ObservationIgnored private let installer: any AppUpdateInstalling
+    @ObservationIgnored private let userDefaults: UserDefaults
+    @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored private let autoCheckIntervalSeconds: TimeInterval
     @ObservationIgnored private let currentVersionProvider: @Sendable () -> String
     @ObservationIgnored private let architectureProvider: @Sendable () -> String
     @ObservationIgnored private let fileExists: @Sendable (String) -> Bool
 
     @ObservationIgnored private var activeCheckTask: Task<Void, Never>?
+    @ObservationIgnored private var autoCheckTask: Task<Void, Never>?
     @ObservationIgnored private var activeDownloadTask: Task<Void, Never>?
     @ObservationIgnored private var activeInstallTask: Task<Void, Never>?
+    @ObservationIgnored private var isAutoChecking = false
     @ObservationIgnored private var isDownloadCancelled = false
 
     package init(
@@ -64,6 +76,9 @@ package final class AppUpdateModel {
         downloader: any AppUpdateDownloading = URLSessionUpdateDownloader(),
         workspace: any AppUpdateWorkspaceOpening = SystemAppUpdateWorkspaceOpener(),
         installer: any AppUpdateInstalling = SystemAppUpdateInstaller(),
+        userDefaults: UserDefaults = .standard,
+        now: @escaping @MainActor () -> Date = Date.init,
+        autoCheckIntervalSeconds: TimeInterval = 24 * 60 * 60,
         currentVersionProvider: @escaping @Sendable () -> String = { AppVersion.current },
         architectureProvider: @escaping @Sendable () -> String = { AppUpdateAssetSelector.currentArchitecture },
         fileExists: @escaping @Sendable (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
@@ -72,6 +87,9 @@ package final class AppUpdateModel {
         self.downloader = downloader
         self.workspace = workspace
         self.installer = installer
+        self.userDefaults = userDefaults
+        self.now = now
+        self.autoCheckIntervalSeconds = autoCheckIntervalSeconds
         self.currentVersionProvider = currentVersionProvider
         self.architectureProvider = architectureProvider
         self.fileExists = fileExists
@@ -92,13 +110,32 @@ package final class AppUpdateModel {
         installer.canInstallInPlace
     }
 
+    /// 存在可更新或已下载待安装的新版本时返回版本号，供顶栏圆点徽标读取。
+    package var availableUpdateVersion: String? {
+        switch state {
+        case .available(let info), .downloaded(let info, _):
+            info.latestVersion
+        default:
+            nil
+        }
+    }
+
+    /// 关闭新版本顶部轻提示。
+    package func dismissUpdateToast() {
+        pendingToastRelease = nil
+    }
+
     /// 仅弹出更新窗口，不自动发起网络请求。
     package func presentSheet() {
+        pendingToastRelease = nil
+        markCurrentAvailableReleaseNotified()
         isPresentingSheet = true
     }
 
     /// 弹出更新窗口；空闲或非忙碌态时主动检查最新版本（已下载同版本且文件仍在时会自动保留就绪态）。
     package func presentAndCheck() {
+        pendingToastRelease = nil
+        markCurrentAvailableReleaseNotified()
         isPresentingSheet = true
         guard !isBusy else { return }
         activeCheckTask?.cancel()
@@ -107,54 +144,125 @@ package final class AppUpdateModel {
         }
     }
 
-    /// 手动向 GitHub Releases 查询最新版本（不自动触发）。
+    /// 启动后台静默更新检查循环：冷启动延迟片刻检查一次，之后按间隔周期复查。
+    package func scheduleAutomaticCheck(initialDelaySeconds: Double = 3) {
+        guard autoCheckTask == nil else { return }
+        autoCheckTask = Task { [weak self] in
+            if initialDelaySeconds > 0 {
+                try? await Task.sleep(for: .seconds(initialDelaySeconds))
+            }
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.checkForUpdatesSilentlyIfNeeded()
+                let interval = max(60, self.autoCheckIntervalSeconds)
+                try? await Task.sleep(for: .seconds(interval))
+            }
+        }
+    }
+
+    /// 静默检查更新：受 24 小时节流约束，失败静默忽略，首次发现新版本时触发一次顶部轻提示。
+    package func checkForUpdatesSilentlyIfNeeded() async {
+        guard !isBusy, !isAutoChecking else { return }
+        let currentTimestamp = now().timeIntervalSince1970
+        let lastCheckedAt = userDefaults.double(forKey: PreferenceKey.lastAutoCheckAt)
+        if lastCheckedAt > 0, currentTimestamp - lastCheckedAt < autoCheckIntervalSeconds {
+            return
+        }
+        let currentVersion = currentVersionProvider()
+        guard SemanticVersion(currentVersion) != nil else { return }
+        let previousDownloaded = currentDownloadedRecord
+
+        isAutoChecking = true
+        defer { isAutoChecking = false }
+
+        do {
+            let result = try await checker.fetchLatestRelease()
+            applyFetchedRelease(
+                result,
+                currentVersion: currentVersion,
+                previousDownloaded: previousDownloaded,
+                isSilent: true
+            )
+        } catch {
+            // 后台静默检查失败不打扰用户，也不记录检查时间戳以便下次重试。
+        }
+    }
+
+    /// 手动向 GitHub Releases 查询最新版本。
     package func checkForUpdates() async {
         guard !isBusy else { return }
-        let previousDownloaded: (tagName: String, fileURL: URL)? =
-            if case .downloaded(let existing, fileURL: let url) = state {
-                (existing.tagName, url)
-            } else {
-                nil
-            }
+        let previousDownloaded = currentDownloadedRecord
 
         state = .checking
         do {
             let result = try await checker.fetchLatestRelease()
-            let currentVersion = currentVersionProvider()
-            let info = AppUpdateReleaseInfo.from(
-                release: result.release,
-                currentVersion: currentVersion,
-                architecture: architectureProvider()
+            applyFetchedRelease(
+                result,
+                currentVersion: currentVersionProvider(),
+                previousDownloaded: previousDownloaded,
+                isSilent: false
             )
-            lastCheckedUsedCachedETag = result.usedCachedETag
-
-            guard let latestSemVer = SemanticVersion(result.release.tagName) else {
-                state = .failed(
-                    message: "无法解析最新版本号（\(result.release.tagName)），请前往发布页查看。",
-                    release: info
-                )
-                return
-            }
-            if let previousDownloaded,
-                previousDownloaded.tagName == info.tagName,
-                fileExists(previousDownloaded.fileURL.path)
-            {
-                state = .downloaded(info, fileURL: previousDownloaded.fileURL)
-                return
-            }
-            guard let currentSemVer = SemanticVersion(currentVersion) else {
-                state = .developmentBuild(info)
-                return
-            }
-            if latestSemVer > currentSemVer {
-                state = .available(info)
-            } else {
-                state = .upToDate(current: currentSemVer.description, latest: latestSemVer.description)
-            }
         } catch is CancellationError {
             state = .idle
         } catch {
             state = .failed(message: error.localizedDescription, release: nil)
+        }
+    }
+
+    private var currentDownloadedRecord: (tagName: String, fileURL: URL)? {
+        if case .downloaded(let existing, fileURL: let url) = state {
+            (existing.tagName, url)
+        } else {
+            nil
+        }
+    }
+
+    private func applyFetchedRelease(
+        _ result: AppUpdateCheckResult,
+        currentVersion: String,
+        previousDownloaded: (tagName: String, fileURL: URL)?,
+        isSilent: Bool
+    ) {
+        let info = AppUpdateReleaseInfo.from(
+            release: result.release,
+            currentVersion: currentVersion,
+            architecture: architectureProvider()
+        )
+        lastCheckedUsedCachedETag = result.usedCachedETag
+        userDefaults.set(now().timeIntervalSince1970, forKey: PreferenceKey.lastAutoCheckAt)
+
+        guard let latestSemVer = SemanticVersion(result.release.tagName) else {
+            if !isSilent {
+                state = .failed(
+                    message: "无法解析最新版本号（\(result.release.tagName)），请前往发布页查看。",
+                    release: info
+                )
+            }
+            return
+        }
+        if let previousDownloaded,
+            previousDownloaded.tagName == info.tagName,
+            fileExists(previousDownloaded.fileURL.path)
+        {
+            state = .downloaded(info, fileURL: previousDownloaded.fileURL)
+            return
+        }
+        guard let currentSemVer = SemanticVersion(currentVersion) else {
+            if !isSilent {
+                state = .developmentBuild(info)
+            }
+            return
+        }
+        if latestSemVer > currentSemVer {
+            state = .available(info)
+            if isSilent, !isPresentingSheet,
+                userDefaults.string(forKey: PreferenceKey.lastNotifiedTag) != info.tagName
+            {
+                userDefaults.set(info.tagName, forKey: PreferenceKey.lastNotifiedTag)
+                pendingToastRelease = info
+            }
+        } else {
+            state = .upToDate(current: currentSemVer.description, latest: latestSemVer.description)
         }
     }
 
@@ -316,5 +424,14 @@ package final class AppUpdateModel {
             return .developmentBuild(release)
         }
         return .available(release)
+    }
+
+    private func markCurrentAvailableReleaseNotified() {
+        switch state {
+        case .available(let info), .downloaded(let info, _):
+            userDefaults.set(info.tagName, forKey: PreferenceKey.lastNotifiedTag)
+        default:
+            break
+        }
     }
 }

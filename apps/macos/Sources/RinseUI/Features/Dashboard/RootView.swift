@@ -95,6 +95,13 @@ package struct RootView: View {
             }
         )
         .tint(Theme.accent)
+        .environment(model.updater)
+        .floatingToast(
+            updateToastItem,
+            placement: showsTopNavPill ? .belowChrome : .topChrome,
+            onAction: { model.updater.presentSheet() },
+            onDismiss: { model.updater.dismissUpdateToast() }
+        )
         .modifier(LiveUpdateLifecycle(model: model))
         .sheet(
             isPresented: Binding(
@@ -118,6 +125,17 @@ package struct RootView: View {
                 CompletionChime.playIfEnabled()
             }
         }
+    }
+
+    private var updateToastItem: FloatingToastItem? {
+        guard let release = model.updater.pendingToastRelease else { return nil }
+        return FloatingToastItem(
+            id: "app-update-\(release.tagName)",
+            tone: .success,
+            message: "发现新版本 \(release.latestVersion)",
+            actionLabel: "查看更新",
+            autoDismissSeconds: Theme.toastSuccessDurationSeconds
+        )
     }
 
     private var isShowingUninstallResult: Bool {
