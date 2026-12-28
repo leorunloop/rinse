@@ -116,7 +116,6 @@ struct ScanView: View {
             cleanedFindingIDs: model.cleanedFindingIDs,
             cleanPhase: model.cleanPhase,
             lastBatch: model.lastBatch,
-            lastReview: model.lastReview,
             advisor: model.advisor,
             supplementingDomain: model.supplementingDomain,
             supplementScanError: model.supplementScanError,

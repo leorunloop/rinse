@@ -1,7 +1,8 @@
 import RinseContract
 import SwiftUI
 
-/// 清理结束后的独立结果页：左对齐摘要与扫描结果页同源，右侧直接给出下一步动作。
+/// 清理结束后的独立结果页：全部成功时展示「水落平静」光影舞台与自适应明细卡；
+/// 存在跳过或失败项时保留左对齐摘要与遗留问题明细表，方便逐条排查或重试。
 ///
 /// 页面不再自带返回按钮：顶栏的 `‹` 与 `Esc` 统一回到扫描结果列表。
 struct ScanApplyResultPage: View {
@@ -9,11 +10,11 @@ struct ScanApplyResultPage: View {
 
     private static let badgeSize: CGFloat = 32
     private static let summaryMaxWidth: CGFloat = 920
-    private static let completionCardMaxWidth: CGFloat = 560
+    private static let compactStageThreshold = 3
+    private static let compactStageHeight: CGFloat = 232
+    private static let spaciousStageMinHeight: CGFloat = 280
 
     let report: ApplyReport
-    /// 离线复核建议：没有可用建议时仍展示原有完成态。
-    let review: ApplyReviewAdvice?
     /// 扫描根：路径列用它显示 `Caches/Google` 这样的短路径。
     let home: String
     /// 直接重试本批未移出的条目。
@@ -23,30 +24,147 @@ struct ScanApplyResultPage: View {
     let onDone: () -> Void
 
     var body: some View {
-        // 单次渲染只派生一次遗留行与跳过摘要，避免各子视图重复计算。
         let rows = ApplyProblemRow.rows(for: report)
-        let digest = ApplySkipDigest.digest(of: report.outcomes)
 
-        VStack(spacing: Theme.cardGap) {
-            summary(problemCount: rows.count, digest: digest)
-                .frame(maxWidth: Self.summaryMaxWidth, alignment: .leading)
-
+        Group {
             if rows.isEmpty {
-                completionCard
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                completedView
             } else {
-                ApplyProblemTable(
-                    rows: rows,
-                    labelHeader: "占用应用 / 原因",
-                    home: home
-                )
-                .frame(maxWidth: Self.summaryMaxWidth, maxHeight: .infinity)
+                problemView(rows: rows, digest: ApplySkipDigest.digest(of: report.outcomes))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background)
         .onExitCommand {
             onDone()
+        }
+    }
+
+    // MARK: - 全部完成态（水落平静光影舞台 + 自适应明细卡）
+
+    private var completedView: some View {
+        let trashed = report.trashedOutcomes
+        let isManyItems = trashed.count > Self.compactStageThreshold
+
+        return VStack(spacing: Theme.spacing16) {
+            ScanResultCalmStage(
+                bytes: report.trashedBytes,
+                itemCount: report.trashedCount,
+                isCompact: isManyItems
+            )
+            .frame(maxWidth: .infinity)
+            .frame(
+                minHeight: isManyItems ? Self.compactStageHeight : Self.spaciousStageMinHeight,
+                maxHeight: isManyItems ? Self.compactStageHeight : .infinity
+            )
+
+            if !trashed.isEmpty {
+                trashedItemsCard(items: trashed, scrollable: isManyItems)
+            }
+
+            completionActionBar
+        }
+        .frame(maxWidth: Self.summaryMaxWidth, maxHeight: .infinity)
+        .padding(.bottom, Theme.spacing4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("全部清理完成，\(trashedCount) 项，约 \(trashedBytes)")
+    }
+
+    /// 已移入废纸篓的明细陶瓷卡：少于等于 3 项时紧贴内容收口，超过 3 项时平滑滚动展示。
+    private func trashedItemsCard(items: [ApplyOutcome], scrollable: Bool) -> some View {
+        VStack(spacing: 0) {
+            if scrollable {
+                HStack {
+                    Text("已移入废纸篓明细 · \(DisplayFormat.groupedCount(UInt64(items.count))) 项")
+                        .font(Theme.fontMicro)
+                        .foregroundStyle(Theme.textTertiary(for: contrast))
+                        .monospacedDigit()
+                    Spacer(minLength: Theme.spacing8)
+                    Text("体积")
+                        .font(Theme.fontMicro)
+                        .foregroundStyle(Theme.textTertiary(for: contrast))
+                }
+                .padding(.horizontal, Theme.spacing20)
+                .frame(height: 30)
+                .background(Theme.surfaceSubtle)
+
+                Hairline(color: Theme.borderSubtle)
+
+                ScrollView(.vertical) {
+                    LazyVStack(spacing: 0) {
+                        trashedRows(items: items)
+                    }
+                }
+                .scrollIndicators(.automatic)
+            } else {
+                VStack(spacing: 0) {
+                    trashedRows(items: items)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(maxHeight: scrollable ? .infinity : nil)
+        .cardChrome()
+    }
+
+    @ViewBuilder
+    private func trashedRows(items: [ApplyOutcome]) -> some View {
+        ForEach(items) { outcome in
+            if outcome.id != items.first?.id {
+                Hairline(color: Theme.borderSubtle)
+            }
+            ScanResultTrashedRow(outcome: outcome, home: home)
+        }
+    }
+
+    /// 底部左右平衡操作栏：左侧静默撤销，右侧「打开废纸篓」与「返回结果」主按钮。
+    private var completionActionBar: some View {
+        HStack(spacing: Theme.spacing8) {
+            if report.canRollback {
+                Button {
+                    onRollback()
+                } label: {
+                    HStack(spacing: Theme.spacing6) {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(Theme.fontMicro)
+                        Text("撤销本次清理")
+                    }
+                }
+                .buttonStyle(TextButtonStyle())
+                .help("按清理日志把已移出的文件放回")
+            }
+
+            Spacer(minLength: Theme.spacing16)
+
+            Button("打开废纸篓") {
+                onOpenTrash()
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .help("在 Finder 中打开废纸篓")
+
+            Button("返回结果") {
+                onDone()
+            }
+            .buttonStyle(PrimaryButtonStyle())
+        }
+    }
+
+    // MARK: - 遗留问题态（有跳过或失败项）
+
+    private func problemView(
+        rows: [ApplyProblemRow],
+        digest: [ApplySkipDigest.Category]
+    ) -> some View {
+        VStack(spacing: Theme.cardGap) {
+            summary(problemCount: rows.count, digest: digest)
+                .frame(maxWidth: Self.summaryMaxWidth, alignment: .leading)
+
+            ApplyProblemTable(
+                rows: rows,
+                labelHeader: "占用应用 / 原因",
+                home: home
+            )
+            .frame(maxWidth: Self.summaryMaxWidth, maxHeight: .infinity)
         }
     }
 
@@ -73,7 +191,7 @@ struct ScanApplyResultPage: View {
 
             Spacer(minLength: Theme.spacing16)
 
-            actionCluster(hasProblems: problemCount > 0)
+            actionCluster
         }
     }
 
@@ -115,95 +233,30 @@ struct ScanApplyResultPage: View {
     }
 
     /// 有遗留项时：主按钮直接重试，撤销与废纸篓降为次级文字入口。
-    @ViewBuilder
-    private func actionCluster(hasProblems: Bool) -> some View {
-        if hasProblems {
-            VStack(alignment: .trailing, spacing: Theme.spacing8) {
-                Button("重试清理") {
-                    onRetry()
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .help("重新尝试清理这些未移出的条目")
-
-                if movedAnything, report.canRollback {
-                    HStack(spacing: Theme.spacing12) {
-                        Button("撤销") {
-                            onRollback()
-                        }
-                        .buttonStyle(TextButtonStyle())
-                        .help("按清理日志把已移出的文件放回")
-
-                        Button("打开废纸篓") {
-                            onOpenTrash()
-                        }
-                        .buttonStyle(TextButtonStyle())
-                        .help("在 Finder 中打开废纸篓")
-                    }
-                }
+    private var actionCluster: some View {
+        VStack(alignment: .trailing, spacing: Theme.spacing8) {
+            Button("重试清理") {
+                onRetry()
             }
-        }
-    }
+            .buttonStyle(PrimaryButtonStyle())
+            .help("重新尝试清理这些未移出的条目")
 
-    /// 全部移出、没有遗留项时，用一张居中的陶瓷卡承接完成感与快捷操作。
-    private var completionCard: some View {
-        VStack(spacing: Theme.spacing12) {
-            Image(systemName: "checkmark.seal.fill")
-                .font(Theme.fontMessageIcon)
-                .foregroundStyle(Theme.safe)
-                .accessibilityHidden(true)
-
-            Text("全部清理完成")
-                .font(Theme.fontTitle)
-                .foregroundStyle(Theme.textPrimary)
-
-            Text("\(trashedCount) 项 · 约 \(trashedBytes)")
-                .font(Theme.fontReadout)
-                .foregroundStyle(Theme.textSecondary)
-                .monospacedDigit()
-
-            if let review {
-                VStack(spacing: Theme.spacing4) {
-                    Text(review.headline)
-                        .font(Theme.fontCaption)
-                        .foregroundStyle(Theme.textPrimary)
-                    ForEach(review.suggestions.prefix(3), id: \.self) { suggestion in
-                        Text(suggestion)
-                            .font(Theme.fontCaption)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: Self.completionCardMaxWidth)
-            }
-
-            HStack(spacing: Theme.spacing8) {
-                if report.canRollback {
-                    Button("撤销本次清理") {
+            if movedAnything, report.canRollback {
+                HStack(spacing: Theme.spacing12) {
+                    Button("撤销") {
                         onRollback()
                     }
                     .buttonStyle(TextButtonStyle())
                     .help("按清理日志把已移出的文件放回")
-                }
 
-                Button("打开废纸篓") {
-                    onOpenTrash()
+                    Button("打开废纸篓") {
+                        onOpenTrash()
+                    }
+                    .buttonStyle(TextButtonStyle())
+                    .help("在 Finder 中打开废纸篓")
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .help("在 Finder 中打开废纸篓")
-
-                Button("返回结果") {
-                    onDone()
-                }
-                .buttonStyle(PrimaryButtonStyle())
             }
-            .padding(.top, Theme.spacing8)
         }
-        .padding(Theme.spacing32)
-        .frame(maxWidth: Self.completionCardMaxWidth)
-        .cardChrome()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("全部清理完成，\(trashedCount) 项，约 \(trashedBytes)")
     }
 
     private func primaryTitle(problemCount: Int, digest: [ApplySkipDigest.Category]) -> String {
@@ -223,7 +276,7 @@ struct ScanApplyResultPage: View {
 
     private func subtitle(digest: [ApplySkipDigest.Category]) -> String {
         if movedAnything {
-            return "文件位于系统废纸篓，随时可撤销或前往清空以释放磁盘空间"
+            return "部分条目因被占用或校验变化未移出，可关闭对应应用后重试"
         }
         if digest.count == 1, digest.first?.kind == .inUse {
             return "退出正在运行的用户应用后可重试；系统后台服务占用的目录建议跳过"
@@ -241,5 +294,58 @@ struct ScanApplyResultPage: View {
 
     private var trashedBytes: String {
         DisplayFormat.byteCount(report.trashedBytes)
+    }
+}
+
+/// 已移入废纸篓的单条明细行：域图标 + 双行路径 + 归属微标签 + 体积。
+private struct ScanResultTrashedRow: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    let outcome: ApplyOutcome
+    let home: String
+
+    var body: some View {
+        let category = ScanDomain.classifyPath(outcome.path, home: home)
+        let shortPath = DisplayFormat.shortPath(outcome.path, home: home)
+        let tildePath = DisplayFormat.abbreviatedHomePath(outcome.path, home: home)
+
+        HStack(spacing: Theme.spacing12) {
+            Image(systemName: category.icon)
+                .font(Theme.fontBody)
+                .foregroundStyle(Theme.textTertiary(for: contrast))
+                .frame(width: Theme.spacing20, height: Theme.spacing20)
+
+            VStack(alignment: .leading, spacing: Theme.spacing2) {
+                Text(shortPath)
+                    .font(Theme.fontBodyMedium)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Text(tildePath)
+                    .font(Theme.fontMicro)
+                    .foregroundStyle(Theme.textTertiary(for: contrast))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: Theme.spacing12)
+
+            Text(category.shortLabel)
+                .font(Theme.fontMicro)
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, Theme.spacing8)
+                .padding(.vertical, Theme.spacing2)
+                .background(Theme.surfaceSubtle, in: Capsule())
+                .fixedSize()
+
+            Text(DisplayFormat.byteCount(outcome.bytes))
+                .font(Theme.fontTableNumber)
+                .foregroundStyle(Theme.textPrimary)
+                .monospacedDigit()
+                .frame(minWidth: 74, alignment: .trailing)
+        }
+        .padding(.horizontal, Theme.spacing20)
+        .padding(.vertical, Theme.spacing12)
     }
 }

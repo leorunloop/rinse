@@ -36,8 +36,6 @@ struct ScanResultsView: View {
     let cleanPhase: AppModel.CleanPhase
     /// 最近一次成功清理的报告：执行期间仍保留，让撤销入口不消失。
     let lastBatch: ApplyReport?
-    /// 最近一次清理后的离线复核建议。
-    let lastReview: ApplyReviewAdvice?
     /// 跨页持有的顾问状态机：切去顾问或概览再切回清理时，保留当前扫描的分析结果。
     let advisor: AdvisorViewModel?
     let supplementingDomain: ScanDomain?
@@ -58,7 +56,6 @@ struct ScanResultsView: View {
         cleanedFindingIDs: Set<String>,
         cleanPhase: AppModel.CleanPhase,
         lastBatch: ApplyReport?,
-        lastReview: ApplyReviewAdvice?,
         advisor: AdvisorViewModel? = nil,
         supplementingDomain: ScanDomain? = nil,
         supplementScanError: String? = nil,
@@ -84,7 +81,6 @@ struct ScanResultsView: View {
         self.cleanedFindingIDs = cleanedFindingIDs
         self.cleanPhase = cleanPhase
         self.lastBatch = lastBatch
-        self.lastReview = lastReview
         self.advisor = advisor
         self.supplementingDomain = supplementingDomain
         self.supplementScanError = supplementScanError
@@ -132,7 +128,6 @@ struct ScanResultsView: View {
                 } else if let report = appliedReport {
                     ScanApplyResultPage(
                         report: report,
-                        review: lastReview,
                         home: scan.home,
                         onRetry: retrySkippedItems,
                         onRollback: onRollback,

@@ -84,8 +84,6 @@ package final class AppModel {
     /// 若那一批失败，`cleanPhase` 变成 `.failed`，上一批的撤销入口就再也回不来了——
     /// 而那些文件确实还在废纸篓里。所以撤销能力必须独立于当前阶段存活。
     package private(set) var lastBatch: ApplyReport?
-    /// 最近一次清理后的离线复核建议；没有清理结果时为 `nil`。
-    package private(set) var lastReview: ApplyReviewAdvice?
     /// 最近一次加载的用户配置；配置窗保存后也会回写这里。
     package var config = RinseConfig.default
     /// 最近一次配置写入失败的原因。
@@ -430,7 +428,6 @@ package final class AppModel {
                 items: items
             )
             let report = try await engine.apply(request)
-            lastReview = try? await engine.reviewClean(scopeLabel: scopeLabel, report: report)
             // 清理完成提示音：与扫描完成沿用同一个开关与同一段声音。
             CompletionChime.playIfEnabled()
             cleanedFindingIDs.formUnion(report.trashedOutcomes.map(\.findingID))
@@ -469,7 +466,6 @@ package final class AppModel {
     /// 收起清理结果条，回到普通浏览态（不影响 ``cleanedFindingIDs``）。
     package func dismissCleanResult() {
         guard !isCleaning else { return }
-        lastReview = nil
         cleanPhase = .idle
     }
 }
