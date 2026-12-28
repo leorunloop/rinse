@@ -336,7 +336,21 @@ extension ScanResultsView {
             activeStrategyID = nil
             inspectedFindingID = nil
         }
-        scanDelta = ScanDeltaStore.reconcile(scan: targetScan)
+        if let precomputed = targetScan.precomputed {
+            if scanDelta != precomputed.delta {
+                scanDelta = precomputed.delta
+            }
+        } else {
+            let scanToReconcile = targetScan
+            Task {
+                let delta = await Task.detached(priority: .utility) {
+                    ScanDeltaStore.reconcile(scan: scanToReconcile)
+                }.value
+                if scan.plan.generatedAtUnix == scanToReconcile.plan.generatedAtUnix {
+                    scanDelta = delta
+                }
+            }
+        }
         advisor?.syncScanAdvisor(for: targetScan.plan.generatedAtUnix)
     }
 

@@ -33,6 +33,29 @@ extension ScanFluidHorizonView {
         drawFocalBeacon(in: &context, focusX: focusX, focalY: focalY)
     }
 
+    /// 清理入口页的静止待命态：只保留淡参考轴与 3 层平缓丝绸水波，不画焦点光柱与光珠。
+    func drawRestingStage(
+        in context: inout GraphicsContext,
+        size: CGSize,
+        contrast: ColorSchemeContrast
+    ) {
+        guard size.width > 0, size.height > 0 else { return }
+
+        let midY = size.height * ScanStageMetrics.horizonBaselineFraction
+        drawHorizonAxis(in: &context, size: size, midY: midY, contrast: contrast)
+
+        for spec in Self.restingSilkLayers {
+            drawRibbon(
+                in: &context,
+                size: size,
+                midY: midY,
+                elapsed: 0,
+                focusU: nil,
+                spec: spec
+            )
+        }
+    }
+
     func drawAmbientGlow(
         in context: inout GraphicsContext,
         focusX: CGFloat,
@@ -131,7 +154,7 @@ extension ScanFluidHorizonView {
         size: CGSize,
         midY: CGFloat,
         elapsed: TimeInterval,
-        focusU: Double,
+        focusU: Double?,
         spec: SilkSpec
     ) {
         let width = size.width
@@ -175,7 +198,7 @@ extension ScanFluidHorizonView {
         linePath: Path,
         width: CGFloat,
         midY: CGFloat,
-        focusU: Double,
+        focusU: Double?,
         spec: SilkSpec
     ) {
         let shading = GraphicsContext.Shading.linearGradient(
@@ -203,7 +226,7 @@ extension ScanFluidHorizonView {
         }
         context.stroke(linePath, with: shading, style: strokeStyle)
 
-        if spec.hasSpecular {
+        if spec.hasSpecular, let focusU {
             let leftStop = max(0, focusU - ScanStageMetrics.focusSpread)
             let rightStop = min(1, focusU + ScanStageMetrics.focusSpread)
             let specularGradient = Gradient(stops: [
@@ -220,9 +243,18 @@ extension ScanFluidHorizonView {
         }
     }
 
-    func focalStrokeGradient(for spec: SilkSpec, focusU: Double) -> Gradient {
+    func focalStrokeGradient(for spec: SilkSpec, focusU: Double?) -> Gradient {
         let edgeAlpha = spec.strokeOpacity * ScanStageMetrics.edgeFadeOpacity
         let peakAlpha = spec.strokeOpacity
+        guard let focusU else {
+            let inset = ScanStageMetrics.restingEdgeFadeInset
+            return Gradient(stops: [
+                .init(color: spec.color.opacity(edgeAlpha), location: 0),
+                .init(color: spec.color.opacity(peakAlpha), location: inset),
+                .init(color: spec.color.opacity(peakAlpha), location: 1 - inset),
+                .init(color: spec.color.opacity(edgeAlpha), location: 1),
+            ])
+        }
         let leftStop = max(0, focusU - ScanStageMetrics.focusSpread)
         let rightStop = min(1, focusU + ScanStageMetrics.focusSpread)
         return Gradient(stops: [
@@ -238,14 +270,19 @@ extension ScanFluidHorizonView {
         u: Double,
         midY: CGFloat,
         elapsed: TimeInterval,
-        focusU: Double,
+        focusU: Double?,
         spec: SilkSpec
     ) -> CGFloat {
         let edgeTaper = pow(max(0, sin(.pi * u)), ScanStageMetrics.edgeTaperPower)
-        let distance = (u - focusU) / ScanStageMetrics.focusSpread
-        let focalEnergy =
-            ScanStageMetrics.focusBaseEnergy
-            + ScanStageMetrics.focusPeakEnergy * exp(-(distance * distance))
+        let focalEnergy: Double
+        if let focusU {
+            let distance = (u - focusU) / ScanStageMetrics.focusSpread
+            focalEnergy =
+                ScanStageMetrics.focusBaseEnergy
+                + ScanStageMetrics.focusPeakEnergy * exp(-(distance * distance))
+        } else {
+            focalEnergy = 1.0
+        }
         let baseAngle = u * spec.cycles * 2 * .pi - elapsed * spec.speed + spec.phase
         let secondaryAngle =
             u * spec.cycles * ScanStageMetrics.secondaryHarmonicRatio * 2 * .pi

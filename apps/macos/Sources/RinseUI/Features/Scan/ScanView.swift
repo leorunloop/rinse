@@ -58,25 +58,20 @@ struct ScanView: View {
 
     @ViewBuilder private var stageBody: some View {
         let transition = Theme.pageRevealTransition(reduceMotion: reduceMotion)
+        let showsScanStage =
+            model.scanPhase == .scanning
+            || (model.lastScan == nil && (model.scanPhase == .idle || model.scanPhase == .done))
         ZStack {
-            switch model.scanPhase {
-            case .scanning:
-                ScanProgressView(startedAt: model.scanStartedAt ?? Date())
-                    .background(Theme.background)
-                    .transition(transition)
-
-            case .done:
-                if let scan = model.lastScan {
-                    resultsView(for: scan, isStale: false)
-                        .background(Theme.background)
-                        .transition(transition)
-                } else {
-                    idleFallbackView
-                        .background(Theme.background)
-                        .transition(transition)
-                }
-
-            case .failed(let message):
+            if showsScanStage {
+                // 待扫描与扫描中保持同一个结构身份，点击「开始扫描」原地唤醒、零闪烁与零位移。
+                ScanProgressView(
+                    startedAt: model.scanPhase == .scanning ? (model.scanStartedAt ?? Date()) : nil,
+                    canScan: model.engineIncompatibilityMessage == nil,
+                    onStartScan: { Task { await model.scan() } }
+                )
+                .background(Theme.background)
+                .transition(transition)
+            } else if case .failed(let message) = model.scanPhase {
                 if isViewingPreviousResults, let scan = model.lastScan {
                     resultsView(for: scan, isStale: true)
                         .background(Theme.background)
@@ -93,17 +88,10 @@ struct ScanView: View {
                     .background(Theme.background)
                     .transition(transition)
                 }
-
-            case .idle:
-                if let scan = model.lastScan {
-                    resultsView(for: scan, isStale: false)
-                        .background(Theme.background)
-                        .transition(transition)
-                } else {
-                    idleFallbackView
-                        .background(Theme.background)
-                        .transition(transition)
-                }
+            } else if let scan = model.lastScan {
+                resultsView(for: scan, isStale: false)
+                    .background(Theme.background)
+                    .transition(transition)
             }
         }
         .animation(Theme.pageRevealAnimation(reduceMotion: reduceMotion), value: model.scanPhase)
@@ -137,31 +125,6 @@ struct ScanView: View {
         )
     }
 
-    private var idleFallbackView: some View {
-        CenteredMessage(
-            title: "尚未执行扫描",
-            detail: "点击开始只读扫描，检查缓存、日志与构建产物。"
-        ) {
-            Image(systemName: "sparkles")
-                .font(Theme.fontMessageIcon)
-                .foregroundStyle(Theme.accent)
-                .accessibilityHidden(true)
-        } accessory: {
-            HStack(spacing: Theme.spacing12) {
-                Button("开始扫描") {
-                    Task { await model.scan() }
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(model.engineIncompatibilityMessage != nil)
-
-                Button("返回概览") {
-                    model.openOverview()
-                }
-                .buttonStyle(SecondaryButtonStyle())
-            }
-            .padding(.top, Theme.spacing8)
-        }
-    }
 }
 
 /// 扫描页统一顶栏：一级态放 `RINSE` 字标与四段胶囊；进入清理结果二级页后切为 `< 清理结果` 并隐藏胶囊。

@@ -12,6 +12,24 @@ struct SilkSpec {
     let hasBloom: Bool
     let hasSpecular: Bool
 
+    /// 派生静止待命态的柔缓丝绸参数：压平振幅与不透明度，去掉高光与光晕。
+    func resting(amplitudeScale: CGFloat, opacityScale: Double) -> SilkSpec {
+        SilkSpec(
+            color: color,
+            amplitude: amplitude * amplitudeScale,
+            cycles: cycles,
+            speed: 0,
+            phase: phase,
+            lineWidth: lineWidth,
+            fillOpacity: fillOpacity * opacityScale,
+            strokeOpacity: strokeOpacity * opacityScale,
+            hasBloom: false,
+            hasSpecular: false
+        )
+    }
+}
+
+extension SilkSpec {
     init(color: Color, wave: ScanStageMetrics.SilkWave, hasBloom: Bool = false, hasSpecular: Bool = false) {
         self.color = color
         self.amplitude = wave.amplitude

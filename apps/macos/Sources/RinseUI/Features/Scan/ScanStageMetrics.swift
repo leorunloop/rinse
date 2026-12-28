@@ -88,6 +88,10 @@ enum ScanStageMetrics {
         amplitude: 42, cycles: 2.25, speed: 1.85, phase: 4.35,
         lineWidth: 1.9, fillOpacity: 0.13, strokeOpacity: 0.92
     )
+    /// 静止待命态水波的振幅缩放、不透明度缩放与左右淡出起止比例。
+    static let restingAmplitudeScale: CGFloat = 0.58
+    static let restingOpacityScale = 0.72
+    static let restingEdgeFadeInset = 0.16
 
     // MARK: 描边柔光（替代 120Hz 离屏阴影）
 

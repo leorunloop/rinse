@@ -27,40 +27,54 @@ struct ScanFluidHorizonView: View {
         coreCrestSpec,
     ]
 
+    static let restingSilkLayers: [SilkSpec] = silkLayers.prefix(3).map {
+        $0.resting(
+            amplitudeScale: ScanStageMetrics.restingAmplitudeScale,
+            opacityScale: ScanStageMetrics.restingOpacityScale
+        )
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
-    let startedAt: Date
+    /// 非空时进入 120Hz 扫描巡检态；为 `nil` 时呈现「静水待发」的纯静态水线。
+    let startedAt: Date?
 
     var body: some View {
         Group {
-            if reduceMotion {
-                Canvas { context, size in
-                    drawStage(
-                        in: &context,
-                        size: size,
-                        elapsed: 0,
-                        focusU: ScanStageMetrics.staticFocusU,
-                        yShift: 0,
-                        animated: false,
-                        contrast: contrast
-                    )
-                }
-            } else {
-                TimelineView(.animation) { timeline in
-                    let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
-                    let focal = ScanFocusTimeline.focus(at: elapsed)
+            if let startedAt {
+                if reduceMotion {
                     Canvas { context, size in
                         drawStage(
                             in: &context,
                             size: size,
-                            elapsed: elapsed,
-                            focusU: focal.u,
-                            yShift: focal.yShift,
-                            animated: true,
+                            elapsed: 0,
+                            focusU: ScanStageMetrics.staticFocusU,
+                            yShift: 0,
+                            animated: false,
                             contrast: contrast
                         )
                     }
+                } else {
+                    TimelineView(.animation) { timeline in
+                        let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
+                        let focal = ScanFocusTimeline.focus(at: elapsed)
+                        Canvas { context, size in
+                            drawStage(
+                                in: &context,
+                                size: size,
+                                elapsed: elapsed,
+                                focusU: focal.u,
+                                yShift: focal.yShift,
+                                animated: true,
+                                contrast: contrast
+                            )
+                        }
+                    }
+                }
+            } else {
+                Canvas { context, size in
+                    drawRestingStage(in: &context, size: size, contrast: contrast)
                 }
             }
         }

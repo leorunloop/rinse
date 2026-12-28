@@ -2,7 +2,7 @@ import Foundation
 import RinseContract
 
 /// 单条扫描发现相较上一次扫描的显著变化。
-enum ScanFindingDelta: Equatable {
+enum ScanFindingDelta: Equatable, Sendable {
     /// 上一次扫描不存在且本次体积达到显著阈值的新增项。
     case added(bytes: UInt64)
     /// 上一次扫描已存在且本次显著增长的条目。
@@ -33,7 +33,7 @@ enum ScanFindingDelta: Equatable {
 }
 
 /// 一次扫描与历史基准对账后的增量快照。
-struct ScanDeltaSnapshot: Equatable {
+struct ScanDeltaSnapshot: Equatable, Sendable {
     let previousGeneratedAtUnix: UInt64
     let deltasByFindingID: [String: ScanFindingDelta]
 

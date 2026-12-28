@@ -69,13 +69,19 @@ struct ScanResultsView: View {
         onRollback: @escaping () -> Void,
         onDismissResult: @escaping () -> Void
     ) {
-        var query = ScanResultQuery(
-            checkedFindingIDs: ScanResultQuery.checkedIDsByDefault(for: scan),
-            cleanedFindingIDs: cleanedFindingIDs
-        )
-        query.reconcile(with: scan)
-        self._query = State(initialValue: query)
-        self._snapshot = State(initialValue: query.snapshot(for: scan))
+        if cleanedFindingIDs.isEmpty, let precomputed = scan.precomputed {
+            self._query = State(initialValue: precomputed.query)
+            self._snapshot = State(initialValue: precomputed.snapshot)
+        } else {
+            var query = ScanResultQuery(
+                checkedFindingIDs: ScanResultQuery.checkedIDsByDefault(for: scan),
+                cleanedFindingIDs: cleanedFindingIDs
+            )
+            query.reconcile(with: scan)
+            self._query = State(initialValue: query)
+            self._snapshot = State(initialValue: query.snapshot(for: scan))
+        }
+        self._scanDelta = State(initialValue: scan.precomputed?.delta)
         self.scan = scan
         self.isShowingStaleFromFailure = isShowingStaleFromFailure
         self.cleanedFindingIDs = cleanedFindingIDs

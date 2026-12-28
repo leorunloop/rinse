@@ -370,7 +370,11 @@ package final class AppModel {
         do {
             let home = try await scanRoot()
             let plan = try await engine.scan(ScanRequest(home: home, panel: effectivePanel))
-            lastScan = CompletedScan(home: home, plan: plan)
+            // 在切换至结果页前先于后台线程完成全量归类、排序与历史增量落盘，避免切页瞬间主线程卡顿。
+            let preparedScan = await Task.detached(priority: .userInitiated) {
+                CompletedScan.prepare(home: home, plan: plan)
+            }.value
+            lastScan = preparedScan
             // 新一次扫描意味着列表重排：上一次的「已移入废纸篓」标记不再适用。
             cleanedFindingIDs = []
             cleanPhase = .idle
