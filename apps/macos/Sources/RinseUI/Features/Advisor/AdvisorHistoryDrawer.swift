@@ -133,11 +133,13 @@ struct AdvisorHistoryDrawer: View {
     }
 
     private var sessionList: some View {
-        ScrollView {
+        let groups = groupedSessions
+        let firstGroupID = groups.first?.id
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(groupedSessions.enumerated()), id: \.element.id) { index, group in
+                ForEach(groups) { group in
                     VStack(alignment: .leading, spacing: 0) {
-                        if index > 0 {
+                        if group.id != firstGroupID {
                             Rectangle()
                                 .fill(Theme.cardBorder)
                                 .frame(height: Theme.hairlineWidth)
@@ -151,7 +153,7 @@ struct AdvisorHistoryDrawer: View {
                                 .foregroundStyle(Theme.textTertiary(for: contrast))
                                 .padding(.horizontal, Theme.spacing8)
 
-                            VStack(alignment: .leading, spacing: Theme.spacing2) {
+                            LazyVStack(alignment: .leading, spacing: Theme.spacing2) {
                                 ForEach(group.sessions) { session in
                                     sessionRow(session)
                                         .transition(.opacity)

@@ -75,13 +75,7 @@ struct InstalledAppListView: View {
                             selected: model.selectedApp?.id == app.id,
                             isHovered: hoveredAppID == app.id,
                             isEnabled: !model.isBusy,
-                            onHoverChanged: { hovering in
-                                if hovering {
-                                    hoveredAppID = app.id
-                                } else if hoveredAppID == app.id {
-                                    hoveredAppID = nil
-                                }
-                            }
+                            onHoverChanged: { hoveredAppID.updateHover(app.id, isHovered: $0) }
                         ) {
                             Task { await model.select(app) }
                         }
@@ -138,37 +132,31 @@ private struct InstalledAppRow: View {
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: Theme.spacing8) {
-                Image(nsImage: FileIconCache.icon(for: app.path))
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: Self.iconSize, height: Self.iconSize)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
+                FileIconView(
+                    path: app.path,
+                    size: Self.iconSize,
+                    cornerRadius: Theme.radiusChip
+                )
                 VStack(alignment: .leading, spacing: Theme.spacing2) {
                     Text(app.name)
                         .font(Theme.fontBodyMedium)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
-                    HStack(spacing: Theme.spacing4) {
-                        if !app.version.isEmpty {
-                            Text("v\(app.version)")
-                                .font(Theme.fontMicro)
-                                .foregroundStyle(Theme.textTertiary(for: contrast))
-                        }
-                        if let badge = app.source.uninstallBadge {
-                            StatusBadge(
-                                title: badge,
-                                foreground: Theme.accent,
-                                background: Theme.accentSubtle,
-                                horizontalPadding: Theme.spacing4
-                            )
-                        }
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(Theme.fontMicro)
+                            .foregroundStyle(Theme.textTertiary(for: contrast))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
-                Spacer(minLength: Theme.spacing4)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Text(UninstallFormat.byteCount(app.bundleBytes))
                     .font(Theme.fontCaptionMono)
                     .foregroundStyle(Theme.textSecondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
             }
             .padding(.horizontal, Theme.spacing12)
             .padding(.vertical, Theme.spacing8)
@@ -177,7 +165,18 @@ private struct InstalledAppRow: View {
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
-        .onReliableHover { hovering in onHoverChanged(hovering) }
+        .onReliableHover(perform: onHoverChanged)
         .accessibilityLabel("\(app.name)，\(UninstallFormat.byteCount(app.bundleBytes))")
+    }
+
+    private var subtitle: String {
+        var parts: [String] = []
+        if !app.version.isEmpty {
+            parts.append("v\(app.version)")
+        }
+        if let badge = app.source.uninstallBadge {
+            parts.append(badge)
+        }
+        return parts.joined(separator: " · ")
     }
 }

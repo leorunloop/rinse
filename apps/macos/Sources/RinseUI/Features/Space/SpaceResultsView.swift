@@ -16,7 +16,6 @@ struct SpaceResultsView: View {
     let onAnalyzeDuplicateGroup: (SpaceDuplicateGroup) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @State private var hoveredEntryID: UInt32?
 
     private var maxEntryBytes: UInt64 {
         max(1, space.entries.map(\.allocBytes).max() ?? 1)
@@ -185,7 +184,7 @@ struct SpaceResultsView: View {
 
     @ViewBuilder private var headerFolderIcon: some View {
         if let path = space.breadcrumbs.last?.path {
-            Image(nsImage: SpaceIconCache.icon(for: path))
+            Image(nsImage: FileIconCache.icon(for: path))
                 .resizable()
                 .scaledToFit()
                 .frame(width: Theme.spaceHeaderFolderIconSize, height: Theme.spaceHeaderFolderIconSize)
@@ -226,66 +225,17 @@ struct SpaceResultsView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ScrollView(.vertical) {
-                        LazyVStack(spacing: Theme.spacing2) {
-                            ForEach(displayed) { entry in
-                                SpaceEntryRow(
-                                    entry: entry,
-                                    verdict: space.ai.verdict(for: entry.id, in: space),
-                                    barRatio: barRatio(for: entry, ceiling: ceiling),
-                                    isSelected: space.selectedEntryID == entry.id,
-                                    isHovered: hoveredEntryID == entry.id,
-                                    isStaged: space.stagedEntries[entry.id] != nil,
-                                    canStage: space.canStage(entry),
-                                    onHoverChanged: { hovering in
-                                        if hovering {
-                                            hoveredEntryID = entry.id
-                                        } else if hoveredEntryID == entry.id {
-                                            hoveredEntryID = nil
-                                        }
-                                    },
-                                    onSelect: {
-                                        space.select(entry)
-                                    },
-                                    onToggleStage: {
-                                        space.toggleStage(entry)
-                                    },
-                                    onOpen: {
-                                        Task { await space.open(entry) }
-                                    },
-                                    onPreview: {
-                                        SpaceQuickLook.toggle(path: entry.path)
-                                    },
-                                    onReveal: {
-                                        SpaceQuickLook.reveal(path: entry.path)
-                                    },
-                                    onCopyPath: {
-                                        SpaceQuickLook.copyPath(entry.path)
-                                    },
-                                    onExclude: { onExclude(entry) },
-                                    onGuide: onGuide
-                                )
-                            }
-                        }
-                        .padding(.vertical, Theme.spacing6)
-                    }
-                    .scrollIndicators(.never)
-                    .onReliableHover { inside in
-                        if !inside { hoveredEntryID = nil }
-                    }
-                    .onChange(of: space.mode) { hoveredEntryID = nil }
-                    .onChange(of: space.breadcrumbs.count) { hoveredEntryID = nil }
+                    SpaceEntriesScrollList(
+                        space: space,
+                        entries: displayed,
+                        ceiling: ceiling,
+                        onExclude: onExclude,
+                        onGuide: onGuide
+                    )
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private func barRatio(for entry: SpaceEntry, ceiling: UInt64) -> Double {
-        if space.mode == .directory {
-            return entry.shareRatio
-        }
-        return Double(entry.allocBytes) / Double(ceiling)
     }
 
     private var emptyState: some View {
@@ -368,5 +318,54 @@ private struct SpaceRestrictedBadgeButton: View {
         )
         .fixedSize()
         .help("有 \(skipped) 个目录因权限跳过，点此开启完全磁盘访问")
+    }
+}
+
+/// 独立持有悬停态的空间条目滚动列表，避免鼠标滑过时触发外层重算 `maxEntryBytes` 与 `filteredEntries`。
+private struct SpaceEntriesScrollList: View {
+    @Bindable var space: SpaceViewModel
+    let entries: [SpaceEntry]
+    let ceiling: UInt64
+    let onExclude: (SpaceEntry) -> Void
+    let onGuide: (SpaceGuideTarget) -> Void
+
+    @State private var hoveredEntryID: UInt32?
+
+    var body: some View {
+        let nowUnix = UInt64(Date().timeIntervalSince1970)
+        ScrollView(.vertical) {
+            LazyVStack(spacing: Theme.spacing2) {
+                ForEach(entries) { entry in
+                    SpaceEntryRow(
+                        entry: entry,
+                        verdict: space.ai.verdict(for: entry.id, in: space),
+                        barRatio: space.mode == .directory
+                            ? entry.shareRatio
+                            : Double(entry.allocBytes) / Double(ceiling),
+                        referenceNowUnix: nowUnix,
+                        isSelected: space.selectedEntryID == entry.id,
+                        isHovered: hoveredEntryID == entry.id,
+                        isStaged: space.stagedEntries[entry.id] != nil,
+                        canStage: space.canStage(entry),
+                        onHoverChanged: { hoveredEntryID.updateHover(entry.id, isHovered: $0) },
+                        onSelect: { space.select(entry) },
+                        onToggleStage: { space.toggleStage(entry) },
+                        onOpen: { Task { await space.open(entry) } },
+                        onPreview: { SpaceQuickLook.toggle(path: entry.path) },
+                        onReveal: { SpaceQuickLook.reveal(path: entry.path) },
+                        onCopyPath: { SpaceQuickLook.copyPath(entry.path) },
+                        onExclude: { onExclude(entry) },
+                        onGuide: onGuide
+                    )
+                }
+            }
+            .padding(.vertical, Theme.spacing6)
+        }
+        .scrollIndicators(.never)
+        .onReliableHover { inside in
+            if !inside { hoveredEntryID = nil }
+        }
+        .onChange(of: space.mode) { hoveredEntryID = nil }
+        .onChange(of: space.breadcrumbs.count) { hoveredEntryID = nil }
     }
 }

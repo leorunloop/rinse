@@ -83,6 +83,7 @@ struct OrphanResidueRow: View {
         HStack(alignment: .center, spacing: Theme.spacing8) {
             SelectionCircleButton(
                 isSelected: checked,
+                tracksHover: false,
                 accessibilityLabel: checked ? "取消勾选" : "勾选",
                 action: onToggle
             )

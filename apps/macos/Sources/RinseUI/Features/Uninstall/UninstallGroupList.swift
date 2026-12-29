@@ -77,19 +77,13 @@ struct UninstallGroupList: View {
             .background(Theme.surfaceSubtle)
 
             if expanded {
-                VStack(spacing: Theme.spacing2) {
+                LazyVStack(spacing: Theme.spacing2) {
                     ForEach(group.items) { item in
                         UninstallItemRow(
                             item: item,
                             checked: model.checkedItemIDs.contains(item.id),
                             isHovered: hoveredItemID == item.id,
-                            onHoverChanged: { hovering in
-                                if hovering {
-                                    hoveredItemID = item.id
-                                } else if hoveredItemID == item.id {
-                                    hoveredItemID = nil
-                                }
-                            },
+                            onHoverChanged: { hoveredItemID.updateHover(item.id, isHovered: $0) },
                             onToggle: { model.toggleItem(item.id) }
                         )
                     }
@@ -144,6 +138,7 @@ private struct UninstallItemRow: View {
         HStack(alignment: .center, spacing: Theme.spacing8) {
             SelectionCircleButton(
                 isSelected: checked,
+                tracksHover: false,
                 accessibilityLabel: checked ? "取消勾选 \(name)" : "勾选 \(name)",
                 action: onToggle
             )
@@ -212,10 +207,6 @@ private struct UninstallItemRow: View {
     }
 
     private var itemIcon: some View {
-        Image(nsImage: FileIconCache.icon(for: item.path))
-            .resizable()
-            .scaledToFit()
-            .frame(width: Theme.spacing24, height: Theme.spacing24)
-            .accessibilityHidden(true)
+        FileIconView(path: item.path, size: Theme.spacing24)
     }
 }

@@ -9,6 +9,8 @@ struct SpaceEntryRow: View {
     var verdict: SpaceEntryVerdict? = nil
     /// 列表内可视化比例条宽度比例（目录透视用目录占比，扁平切片用当前列表最大值归一化）。
     let barRatio: Double
+    /// 由列表容器统一传入的当前时间戳，避免每行重绘时重复读取系统时钟。
+    let referenceNowUnix: UInt64
     let isSelected: Bool
     let isHovered: Bool
     let isStaged: Bool
@@ -81,11 +83,7 @@ struct SpaceEntryRow: View {
 
     private var content: some View {
         HStack(spacing: Theme.spacing12) {
-            Image(nsImage: SpaceIconCache.icon(for: entry.path))
-                .resizable()
-                .scaledToFit()
-                .frame(width: Theme.spaceRowIconSize, height: Theme.spaceRowIconSize)
-                .accessibilityHidden(true)
+            FileIconView(path: entry.path, size: Theme.spaceRowIconSize)
 
             VStack(alignment: .leading, spacing: Theme.spacing2) {
                 HStack(spacing: Theme.spacing6) {
@@ -147,6 +145,7 @@ struct SpaceEntryRow: View {
             isEnabled: canStage,
             font: Theme.fontBody,
             frameSize: Theme.spacing20,
+            tracksHover: false,
             accessibilityLabel: isStaged ? "取消选择" : "加入待清理",
             helpText: stageHelp,
             action: onToggleStage
@@ -160,17 +159,7 @@ struct SpaceEntryRow: View {
         if entry.tags.contains(.dataless) {
             return "\(parentDirectoryPath) · 仅在云端"
         }
-        return "\(parentDirectoryPath) · \(modifiedAge)"
-    }
-
-    private var modifiedAge: String {
-        guard entry.modifiedUnix > 0 else { return "时间未知" }
-        let now = UInt64(Date().timeIntervalSince1970)
-        let days = entry.modifiedUnix < now ? (now - entry.modifiedUnix) / 86_400 : 0
-        if days > 3_650 {
-            return String(DisplayFormat.dateTime(unixSeconds: entry.modifiedUnix).prefix(10))
-        }
-        return DisplayFormat.age(days: days)
+        return "\(parentDirectoryPath) · \(entry.modifiedAge(referenceNowUnix: referenceNowUnix))"
     }
 
     private var parentDirectoryPath: String {
@@ -209,11 +198,15 @@ private struct SpaceTagChip: View {
     }
 }
 
-/// 真实文件图标缓存；委托给全局 `FileIconCache` 复用同一带上限缓存。
-@MainActor
-enum SpaceIconCache {
-    static func icon(for path: String) -> NSImage {
-        FileIconCache.icon(for: path)
+extension SpaceEntry {
+    /// 统一展示条目距参考时刻的相对变动时间，超十年时退回日期避免大天数刷屏。
+    func modifiedAge(referenceNowUnix: UInt64) -> String {
+        guard modifiedUnix > 0 else { return "时间未知" }
+        let days = modifiedUnix < referenceNowUnix ? (referenceNowUnix - modifiedUnix) / 86_400 : 0
+        if days > 3_650 {
+            return String(DisplayFormat.dateTime(unixSeconds: modifiedUnix).prefix(10))
+        }
+        return DisplayFormat.age(days: days)
     }
 }
 

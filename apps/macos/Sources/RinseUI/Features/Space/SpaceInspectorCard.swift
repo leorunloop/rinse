@@ -93,7 +93,7 @@ struct SpaceInspectorCard: View {
 
     private func identityHeader(_ entry: SpaceEntry) -> some View {
         HStack(alignment: .center, spacing: Theme.spacing12) {
-            Image(nsImage: SpaceIconCache.icon(for: entry.path))
+            Image(nsImage: FileIconCache.icon(for: entry.path))
                 .resizable()
                 .scaledToFit()
                 .frame(width: Theme.spaceInspectorHeaderIconSize, height: Theme.spaceInspectorHeaderIconSize)
@@ -195,7 +195,7 @@ struct SpaceInspectorCard: View {
     private func topChildRow(_ child: SpaceEntry, ceiling: UInt64) -> some View {
         let ratio = max(0.06, min(1, Double(child.allocBytes) / Double(ceiling)))
         return HStack(spacing: Theme.spacing8) {
-            Image(nsImage: SpaceIconCache.icon(for: child.path))
+            Image(nsImage: FileIconCache.icon(for: child.path))
                 .resizable()
                 .scaledToFit()
                 .frame(width: Theme.spaceInspectorChildIconSize, height: Theme.spaceInspectorChildIconSize)

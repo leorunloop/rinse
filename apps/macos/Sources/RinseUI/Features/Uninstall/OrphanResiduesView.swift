@@ -8,8 +8,6 @@ struct OrphanResiduesView: View {
     let onRequestCleanup: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @State private var hoveredGroupID: String?
-    @State private var hoveredItemID: String?
     private static let railWidth: CGFloat = 276
 
     var body: some View {
@@ -126,32 +124,7 @@ struct OrphanResiduesView: View {
                 .padding(Theme.spacing16)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            ScrollView {
-                LazyVStack(spacing: Theme.spacing2) {
-                    ForEach(orphans.visibleGroups) { group in
-                        OrphanGroupRow(
-                            group: group,
-                            selected: orphans.selectedGroupID == group.id,
-                            isHovered: hoveredGroupID == group.id,
-                            onHoverChanged: { hovering in
-                                if hovering {
-                                    hoveredGroupID = group.id
-                                } else if hoveredGroupID == group.id {
-                                    hoveredGroupID = nil
-                                }
-                            }
-                        ) {
-                            orphans.select(group)
-                        }
-                    }
-                }
-                .padding(Theme.spacing8)
-            }
-            .scrollIndicators(.never)
-            .onReliableHover { inside in
-                if !inside { hoveredGroupID = nil }
-            }
-            .onChange(of: orphans.visibleGroups.count) { hoveredGroupID = nil }
+            OrphanGroupScrollList(orphans: orphans)
         }
     }
 
@@ -257,34 +230,7 @@ struct OrphanResiduesView: View {
     }
 
     private func itemsList(_ group: OrphanGroup) -> some View {
-        ScrollView {
-            LazyVStack(spacing: Theme.spacing2) {
-                ForEach(group.items) { item in
-                    OrphanResidueRow(
-                        item: item,
-                        checked: orphans.checkedItemIDs.contains(item.id),
-                        isHovered: hoveredItemID == item.id,
-                        onHoverChanged: { hovering in
-                            if hovering {
-                                hoveredItemID = item.id
-                            } else if hoveredItemID == item.id {
-                                hoveredItemID = nil
-                            }
-                        }
-                    ) {
-                        orphans.toggleItem(item.id)
-                    }
-                }
-            }
-            .padding(.vertical, Theme.spacing6)
-        }
-        .id(group.id)
-        .scrollIndicators(.never)
-        .onReliableHover { inside in
-            if !inside { hoveredItemID = nil }
-        }
-        .onChange(of: group.id) { hoveredItemID = nil }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        OrphanItemsScrollList(orphans: orphans, group: group)
     }
 
     private var selectionSummary: String {
@@ -307,5 +253,66 @@ struct OrphanResiduesView: View {
         .padding(.horizontal, Theme.spacing20)
         .padding(.vertical, Theme.spacing12)
         .background(Theme.surfaceSubtle)
+    }
+}
+
+/// 独立持有悬停态的孤立分组左栏滚动列表。
+private struct OrphanGroupScrollList: View {
+    let orphans: OrphanModel
+    @State private var hoveredGroupID: String?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: Theme.spacing2) {
+                ForEach(orphans.visibleGroups) { group in
+                    OrphanGroupRow(
+                        group: group,
+                        selected: orphans.selectedGroupID == group.id,
+                        isHovered: hoveredGroupID == group.id,
+                        onHoverChanged: { hoveredGroupID.updateHover(group.id, isHovered: $0) }
+                    ) {
+                        orphans.select(group)
+                    }
+                }
+            }
+            .padding(Theme.spacing8)
+        }
+        .scrollIndicators(.never)
+        .onReliableHover { inside in
+            if !inside { hoveredGroupID = nil }
+        }
+        .onChange(of: orphans.visibleGroups.count) { hoveredGroupID = nil }
+    }
+}
+
+/// 独立持有悬停态的孤立残留条目右栏滚动列表。
+private struct OrphanItemsScrollList: View {
+    let orphans: OrphanModel
+    let group: OrphanGroup
+    @State private var hoveredItemID: String?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: Theme.spacing2) {
+                ForEach(group.items) { item in
+                    OrphanResidueRow(
+                        item: item,
+                        checked: orphans.checkedItemIDs.contains(item.id),
+                        isHovered: hoveredItemID == item.id,
+                        onHoverChanged: { hoveredItemID.updateHover(item.id, isHovered: $0) }
+                    ) {
+                        orphans.toggleItem(item.id)
+                    }
+                }
+            }
+            .padding(.vertical, Theme.spacing6)
+        }
+        .id(group.id)
+        .scrollIndicators(.never)
+        .onReliableHover { inside in
+            if !inside { hoveredItemID = nil }
+        }
+        .onChange(of: group.id) { hoveredItemID = nil }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

@@ -8,12 +8,12 @@ struct SpaceDuplicateGroupCard: View {
     let group: SpaceDuplicateGroup
     let verdict: SpaceDuplicateGroupVerdict?
     let isAnalyzingVerdict: Bool
-    let hoveredEntryID: UInt32?
-    let onHoverChanged: (UInt32, Bool) -> Void
+    let referenceNowUnix: UInt64
     let onExclude: (SpaceEntry) -> Void
     let onAnalyzeGroup: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hoveredEntryID: UInt32?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,15 +26,19 @@ struct SpaceDuplicateGroupCard: View {
                         group: group,
                         entry: entry,
                         roleBadge: roleBadge(for: entry, verdict: verdict),
+                        referenceNowUnix: referenceNowUnix,
                         isHovered: hoveredEntryID == entry.id,
-                        onHoverChanged: { hovering in onHoverChanged(entry.id, hovering) },
+                        onHoverChanged: { hoveredEntryID.updateHover(entry.id, isHovered: $0) },
                         onExclude: onExclude
                     )
                 }
             }
             .padding(.vertical, Theme.spacing6)
         }
-        .cardChrome()
+        .cardChrome(showsShadow: false)
+        .onReliableHover { inside in
+            if !inside { hoveredEntryID = nil }
+        }
     }
 
     private var header: some View {
@@ -165,6 +169,7 @@ private struct SpaceDuplicateFileRow: View {
     let group: SpaceDuplicateGroup
     let entry: SpaceEntry
     let roleBadge: SpaceVerdictKind?
+    let referenceNowUnix: UInt64
     let isHovered: Bool
     let onHoverChanged: (Bool) -> Void
     let onExclude: (SpaceEntry) -> Void
@@ -229,6 +234,7 @@ private struct SpaceDuplicateFileRow: View {
             isEnabled: canStage,
             font: Theme.fontBody,
             frameSize: Theme.spacing20,
+            tracksHover: false,
             accessibilityLabel: isStaged ? "取消选择 \(entry.name)" : "选择 \(entry.name)",
             helpText: stageHelp
         ) {
@@ -238,11 +244,7 @@ private struct SpaceDuplicateFileRow: View {
 
     private var rowContent: some View {
         HStack(spacing: Theme.spacing12) {
-            Image(nsImage: SpaceIconCache.icon(for: entry.path))
-                .resizable()
-                .scaledToFit()
-                .frame(width: Theme.spaceRowIconSize, height: Theme.spaceRowIconSize)
-                .accessibilityHidden(true)
+            FileIconView(path: entry.path, size: Theme.spaceRowIconSize)
             VStack(alignment: .leading, spacing: Theme.spacing2) {
                 HStack(spacing: Theme.spacing6) {
                     Text(entry.name)
@@ -260,7 +262,7 @@ private struct SpaceDuplicateFileRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: Theme.spacing8)
-            Text(modifiedAge)
+            Text(entry.modifiedAge(referenceNowUnix: referenceNowUnix))
                 .font(Theme.fontMicro)
                 .foregroundStyle(Theme.textTertiary(for: contrast))
                 .monospacedDigit()
@@ -275,16 +277,6 @@ private struct SpaceDuplicateFileRow: View {
 
     private var parentPath: String {
         DisplayFormat.abbreviatedHomePath((entry.path as NSString).deletingLastPathComponent)
-    }
-
-    private var modifiedAge: String {
-        guard entry.modifiedUnix > 0 else { return "时间未知" }
-        let now = UInt64(Date().timeIntervalSince1970)
-        let days = entry.modifiedUnix < now ? (now - entry.modifiedUnix) / 86_400 : 0
-        if days > 3_650 {
-            return String(DisplayFormat.dateTime(unixSeconds: entry.modifiedUnix).prefix(10))
-        }
-        return DisplayFormat.age(days: days)
     }
 
     private var stageHelp: String {

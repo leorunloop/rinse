@@ -31,13 +31,7 @@ struct ApplyProblemTable: View {
                             row: row,
                             home: home,
                             isHovered: hoveredRowID == row.id,
-                            onHoverChanged: { hovering in
-                                if hovering {
-                                    hoveredRowID = row.id
-                                } else if hoveredRowID == row.id {
-                                    hoveredRowID = nil
-                                }
-                            }
+                            onHoverChanged: { hoveredRowID.updateHover(row.id, isHovered: $0) }
                         )
                     }
                 }

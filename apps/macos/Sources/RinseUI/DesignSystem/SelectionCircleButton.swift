@@ -6,6 +6,8 @@ struct SelectionCircleButton: View {
     var isEnabled = true
     var font: Font = Theme.fontCardIcon
     var frameSize: CGFloat? = nil
+    /// 在高频滚动列表中可关闭内层悬停追踪，避免每行重复挂接第二个 `NSView`。
+    var tracksHover = true
     let accessibilityLabel: String
     var helpText: String? = nil
     let action: () -> Void
@@ -25,7 +27,7 @@ struct SelectionCircleButton: View {
         }
         .buttonStyle(PressedOpacityButtonStyle())
         .disabled(!isEnabled)
-        .onReliableHover { isHovered = $0 }
+        .onReliableHover(isEnabled: tracksHover) { isHovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
         .help(helpText ?? "")
         .accessibilityLabel(accessibilityLabel)

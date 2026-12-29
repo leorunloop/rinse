@@ -29,7 +29,7 @@ struct SpaceVerdictBadge: View {
 
     private var background: Color {
         switch verdict {
-        case .delete: Theme.accentSubtle
+        case .delete: Theme.accent.opacity(Theme.tintFillOpacity)
         case .review: Theme.caution.opacity(Theme.tintFillOpacity)
         case .keep: Theme.surfaceSubtle
         }

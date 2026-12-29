@@ -335,7 +335,6 @@ extension ScanResultsView {
         if resetSelection {
             activeStrategyID = nil
             inspectedFindingID = nil
-            hoveredRowID = nil
         }
         if let precomputed = targetScan.precomputed {
             if scanDelta != precomputed.delta {

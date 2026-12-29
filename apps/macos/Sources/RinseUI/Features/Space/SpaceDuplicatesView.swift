@@ -9,7 +9,6 @@ struct SpaceDuplicatesView: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hoveredEntryID: UInt32?
 
     var body: some View {
         Group {
@@ -42,7 +41,7 @@ struct SpaceDuplicatesView: View {
                 scanningStage(nil)
             }
         }
-        .onChange(of: space.duplicateSnapshot?.status) { hoveredEntryID = nil }
+
         .animation(
             reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration),
             value: space.duplicateSnapshot?.status
@@ -123,28 +122,19 @@ struct SpaceDuplicatesView: View {
     }
 
     private func resultContent(_ page: SpaceDuplicatePage) -> some View {
-        LazyVStack(spacing: Theme.cardGap) {
+        let nowUnix = UInt64(Date().timeIntervalSince1970)
+        return LazyVStack(spacing: Theme.cardGap) {
             ForEach(page.groups) { group in
                 SpaceDuplicateGroupCard(
                     space: space,
                     group: group,
                     verdict: space.ai.duplicateVerdict(for: group.id),
                     isAnalyzingVerdict: space.ai.analyzingDuplicateGroupID == group.id,
-                    hoveredEntryID: hoveredEntryID,
-                    onHoverChanged: { entryID, hovering in
-                        if hovering {
-                            hoveredEntryID = entryID
-                        } else if hoveredEntryID == entryID {
-                            hoveredEntryID = nil
-                        }
-                    },
+                    referenceNowUnix: nowUnix,
                     onExclude: onExclude,
                     onAnalyzeGroup: { onAnalyzeGroup(group) }
                 )
             }
-        }
-        .onReliableHover { inside in
-            if !inside { hoveredEntryID = nil }
         }
     }
 

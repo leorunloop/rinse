@@ -70,14 +70,14 @@ struct UninstallDetailView: View {
     }
 
     private func planContent(_ plan: UninstallPlanReport) -> some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                hero(plan)
+        VStack(spacing: 0) {
+            hero(plan)
+            ScrollView {
                 UninstallGroupList(model: model, plan: plan)
             }
+            .id(plan.app.id)
+            .scrollIndicators(.never)
         }
-        .id(plan.app.id)
-        .scrollIndicators(.never)
     }
 
     private func hero(_ plan: UninstallPlanReport) -> some View {
@@ -102,7 +102,7 @@ struct UninstallDetailView: View {
                             StatusBadge(
                                 title: badge,
                                 foreground: Theme.accent,
-                                background: Theme.accentSubtle,
+                                background: Theme.accent.opacity(Theme.tintFillOpacity),
                                 horizontalPadding: Theme.spacing4
                             )
                         }

@@ -9,7 +9,6 @@ struct MemoryDrainRows: View {
     @Binding var confirmingGroupID: String?
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedTab: Tab = .subprocesses
     @State private var appSearchText = ""
     @State private var tabContentHeights: [Tab: CGFloat] = [:]
@@ -91,14 +90,18 @@ struct MemoryDrainRows: View {
             cardHeader
 
             ScrollView(.vertical) {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     tabContent
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { height in
-                    tabContentHeights[selectedTab] = height
+                    let capped = min(height, maxScrollHeight)
+                    let current = tabContentHeights[selectedTab] ?? 0
+                    if abs(capped - current) >= 1 {
+                        tabContentHeights[selectedTab] = capped
+                    }
                 }
             }
             .frame(height: scrollHeight)
@@ -107,7 +110,6 @@ struct MemoryDrainRows: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .frame(height: cardHeight)
-        .animation(reduceMotion ? nil : Theme.gentleSpring, value: cardHeight)
         .cardChrome()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -150,9 +152,10 @@ struct MemoryDrainRows: View {
         } else if filteredAppGroups.isEmpty {
             emptyState("没有匹配“\(trimmedAppSearch)”的应用")
         } else {
-            ForEach(Array(filteredAppGroups.enumerated()), id: \.element.id) { item in
-                if item.offset > 0 { rowDivider }
-                appRow(item.element)
+            let firstID = filteredAppGroups.first?.id
+            ForEach(filteredAppGroups) { group in
+                if group.id != firstID { rowDivider }
+                appRow(group)
             }
         }
     }
@@ -183,9 +186,10 @@ struct MemoryDrainRows: View {
         if model.protectedGroups.isEmpty {
             emptyState("没有可展示的系统关键进程。")
         } else {
-            ForEach(Array(model.protectedGroups.enumerated()), id: \.element.id) { item in
-                if item.offset > 0 { rowDivider }
-                protectedRow(item.element)
+            let firstID = model.protectedGroups.first?.id
+            ForEach(model.protectedGroups) { group in
+                if group.id != firstID { rowDivider }
+                protectedRow(group)
             }
         }
     }
@@ -193,7 +197,7 @@ struct MemoryDrainRows: View {
     private func appRow(_ group: MemoryProcessGroup) -> some View {
         HStack(alignment: .center, spacing: Theme.spacing12) {
             MemoryDrainIcon(
-                icon: FileIconCache.optionalIcon(for: group.bundlePath),
+                path: group.bundlePath,
                 size: Metrics.iconSize
             )
 
@@ -229,7 +233,7 @@ struct MemoryDrainRows: View {
     private func protectedRow(_ group: MemoryProcessGroup) -> some View {
         HStack(alignment: .center, spacing: Theme.spacing12) {
             MemoryDrainIcon(
-                icon: FileIconCache.optionalIcon(for: group.bundlePath),
+                path: group.bundlePath,
                 size: Metrics.iconSize
             )
             VStack(alignment: .leading, spacing: Theme.spacing2) {
@@ -268,20 +272,16 @@ struct MemoryDrainRows: View {
     }
 }
 
-/// 有真实图标时显示图标，否则显示中性的齿轮占位。
+/// 有真实路径时异步加载缩放图标，否则显示中性的齿轮占位。
 struct MemoryDrainIcon: View {
-    let icon: NSImage?
+    let path: String?
     let size: CGFloat
 
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        if let icon {
-            Image(nsImage: icon)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
+        if let path, !path.isEmpty {
+            FileIconView(path: path, size: size)
         } else {
             Image(systemName: "gearshape")
                 .font(Theme.fontTitle)

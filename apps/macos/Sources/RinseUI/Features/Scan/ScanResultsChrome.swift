@@ -39,44 +39,21 @@ extension ScanResultsView {
         if snapshot.findingRows.isEmpty {
             emptyState
         } else {
-            let showsCategoryTag = showsCategoryColumn
-            let showsFilteredBadge = (query.tab == .all)
-            let rows = snapshot.findingRows
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        ScanFindingRow(
-                            finding: row.finding,
-                            home: scan.home,
-                            category: row.category,
-                            showsCategoryTag: showsCategoryTag,
-                            showsFilteredBadge: showsFilteredBadge,
-                            relativeShare: row.relativeShare,
-                            isSelected: row.isSelected,
-                            showsCheckbox: canCheckRows,
-                            isChecked: row.isChecked,
-                            isCleaned: row.isCleaned,
-                            onToggleCheck: { toggleCheck(row.finding.id) },
-                            onExclude: { onExclude(row.finding.path) },
-                            skipReason: row.skipReason,
-                            advisorSubtitle: advisorResult?.adviceByFindingID[row.finding.id]?.subtitle,
-                            deltaBadge: scanDelta?.deltasByFindingID[row.finding.id]?.badgeText,
-                            showsAgeColumn: showsAgeColumn,
-                            isInspected: inspectedFindingID == row.finding.id,
-                            isHovered: hoveredRowID == row.finding.id,
-                            onHoverChanged: { hoveredRowID.updateHover(row.finding.id, isHovered: $0) },
-                            onInspect: { toggleInspectFinding(row.finding.id) },
-                            showsHairline: index < rows.count - 1
-                        )
-                    }
-                }
-                .padding(.bottom, Theme.spacing8)
-                .transaction { $0.animation = nil }
-            }
-            .scrollIndicators(.automatic)
-            .onReliableHover { inside in
-                if !inside { hoveredRowID = nil }
-            }
+            ScanFindingsScrollList(
+                rows: snapshot.findingRows,
+                home: scan.home,
+                showsCategoryTag: showsCategoryColumn,
+                showsFilteredBadge: query.tab == .all,
+                canCheckRows: canCheckRows,
+                showsAgeColumn: showsAgeColumn,
+                inspectedFindingID: inspectedFindingID,
+                adviceByFindingID: advisorResult?.adviceByFindingID,
+                deltasByFindingID: scanDelta?.deltasByFindingID,
+                resetToken: scanListResetToken,
+                onToggleCheck: toggleCheck,
+                onExclude: onExclude,
+                onInspect: toggleInspectFinding
+            )
         }
     }
 
@@ -85,31 +62,17 @@ extension ScanResultsView {
         if snapshot.skippedRows.isEmpty {
             emptyState
         } else {
-            let showsCategoryTag = showsCategoryColumn
-            let rows = snapshot.skippedRows
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        ScanSkippedRow(
-                            index: index + 1,
-                            item: row.item,
-                            home: scan.home,
-                            showsCategoryTag: showsCategoryTag,
-                            relativeShare: row.relativeShare,
-                            isHovered: hoveredRowID == row.item.id,
-                            onHoverChanged: { hoveredRowID.updateHover(row.item.id, isHovered: $0) },
-                            showsHairline: index < rows.count - 1
-                        )
-                    }
-                }
-                .padding(.bottom, Theme.spacing8)
-                .transaction { $0.animation = nil }
-            }
-            .scrollIndicators(.automatic)
-            .onReliableHover { inside in
-                if !inside { hoveredRowID = nil }
-            }
+            ScanSkippedScrollList(
+                rows: snapshot.skippedRows,
+                home: scan.home,
+                showsCategoryTag: showsCategoryColumn,
+                resetToken: scanListResetToken
+            )
         }
+    }
+
+    private var scanListResetToken: String {
+        "\(scan.plan.generatedAtUnix)-\(query.tab)-\(query.selectedCategory?.id ?? "all")-\(query.sort)"
     }
 
     var detailToolbar: some View {
@@ -335,5 +298,100 @@ private struct ScanChromeSortButton: View {
         .onReliableHover { isHovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isHovered)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// 独立持有悬停态的扫描发现滚动列表，避免鼠标划过时重绘顶层摘要卡、构成条与分类侧栏。
+private struct ScanFindingsScrollList: View {
+    let rows: [ScanFindingRowItem]
+    let home: String
+    let showsCategoryTag: Bool
+    let showsFilteredBadge: Bool
+    let canCheckRows: Bool
+    let showsAgeColumn: Bool
+    let inspectedFindingID: String?
+    let adviceByFindingID: [String: ScanFindingAdvice]?
+    let deltasByFindingID: [String: ScanFindingDelta]?
+    let resetToken: String
+    let onToggleCheck: (String) -> Void
+    let onExclude: (String) -> Void
+    let onInspect: (String) -> Void
+
+    @State private var hoveredRowID: String?
+
+    var body: some View {
+        let lastID = rows.last?.id
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(rows) { row in
+                    ScanFindingRow(
+                        finding: row.finding,
+                        home: home,
+                        category: row.category,
+                        showsCategoryTag: showsCategoryTag,
+                        showsFilteredBadge: showsFilteredBadge,
+                        relativeShare: row.relativeShare,
+                        isSelected: row.isSelected,
+                        showsCheckbox: canCheckRows,
+                        isChecked: row.isChecked,
+                        isCleaned: row.isCleaned,
+                        onToggleCheck: { onToggleCheck(row.finding.id) },
+                        onExclude: { onExclude(row.finding.path) },
+                        skipReason: row.skipReason,
+                        advisorSubtitle: adviceByFindingID?[row.finding.id]?.subtitle,
+                        deltaBadge: deltasByFindingID?[row.finding.id]?.badgeText,
+                        showsAgeColumn: showsAgeColumn,
+                        isInspected: inspectedFindingID == row.finding.id,
+                        isHovered: hoveredRowID == row.finding.id,
+                        onHoverChanged: { hoveredRowID.updateHover(row.finding.id, isHovered: $0) },
+                        onInspect: { onInspect(row.finding.id) },
+                        showsHairline: row.id != lastID
+                    )
+                }
+            }
+            .padding(.bottom, Theme.spacing8)
+            .transaction { $0.animation = nil }
+        }
+        .scrollIndicators(.automatic)
+        .onReliableHover { inside in
+            if !inside { hoveredRowID = nil }
+        }
+        .onChange(of: resetToken) { _, _ in hoveredRowID = nil }
+    }
+}
+
+/// 独立持有悬停态的已过滤明细滚动列表。
+private struct ScanSkippedScrollList: View {
+    let rows: [ScanSkippedRowItem]
+    let home: String
+    let showsCategoryTag: Bool
+    let resetToken: String
+
+    @State private var hoveredRowID: String?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    ScanSkippedRow(
+                        index: index + 1,
+                        item: row.item,
+                        home: home,
+                        showsCategoryTag: showsCategoryTag,
+                        relativeShare: row.relativeShare,
+                        isHovered: hoveredRowID == row.item.id,
+                        onHoverChanged: { hoveredRowID.updateHover(row.item.id, isHovered: $0) },
+                        showsHairline: index < rows.count - 1
+                    )
+                }
+            }
+            .padding(.bottom, Theme.spacing8)
+            .transaction { $0.animation = nil }
+        }
+        .scrollIndicators(.automatic)
+        .onReliableHover { inside in
+            if !inside { hoveredRowID = nil }
+        }
+        .onChange(of: resetToken) { _, _ in hoveredRowID = nil }
     }
 }
