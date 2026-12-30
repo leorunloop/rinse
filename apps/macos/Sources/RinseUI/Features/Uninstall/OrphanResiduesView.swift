@@ -161,7 +161,7 @@ struct OrphanResiduesView: View {
     }
 
     private func groupHero(_ group: OrphanGroup) -> some View {
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             HStack(alignment: .top, spacing: Theme.spacing16) {
                 IconBadge(
                     systemName: "archivebox",
@@ -247,7 +247,7 @@ struct OrphanResiduesView: View {
             Button("移入废纸篓") {
                 onRequestCleanup()
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(PrimaryButtonStyle(tint: Theme.danger))
             .disabled(orphans.checkedItems.isEmpty)
         }
         .padding(.horizontal, Theme.spacing20)
@@ -275,9 +275,12 @@ private struct OrphanGroupScrollList: View {
                     }
                 }
             }
-            .padding(Theme.spacing8)
+            .padding(.horizontal, Theme.spacing8)
+            .padding(.top, Theme.spacing8)
+            .padding(.bottom, Theme.spacing16)
         }
         .scrollIndicators(.never)
+        .bottomFadeOverlay()
         .onReliableHover { inside in
             if !inside { hoveredGroupID = nil }
         }

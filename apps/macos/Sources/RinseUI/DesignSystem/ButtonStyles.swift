@@ -2,6 +2,8 @@ import SwiftUI
 
 /// 主行动按钮：一屏最多一个，固定胶囊、32pt 高，海盐青渐变 + 轻投影。
 struct PrimaryButtonStyle: ButtonStyle {
+    var tint: Color = Theme.accent
+
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,8 +22,8 @@ struct PrimaryButtonStyle: ButtonStyle {
 
         let buttonFill = LinearGradient(
             colors: [
-                Theme.accent.opacity(fillOpacity * Theme.buttonGradientTopOpacity),
-                Theme.accent.opacity(fillOpacity),
+                tint.opacity(fillOpacity * Theme.buttonGradientTopOpacity),
+                tint.opacity(fillOpacity),
             ],
             startPoint: .top,
             endPoint: .bottom
@@ -66,7 +68,7 @@ struct PrimaryButtonStyle: ButtonStyle {
                 }
             }
             .shadow(
-                color: isEnabled ? Theme.accent.opacity(Theme.accentGlowOpacity) : .clear,
+                color: isEnabled ? tint.opacity(Theme.accentGlowOpacity) : .clear,
                 radius: shadowRadius,
                 x: 0,
                 y: shadowY

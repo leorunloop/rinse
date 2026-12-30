@@ -245,13 +245,13 @@ struct ScanAdvisorStrip: View {
         Group {
             if let inspectedFinding {
                 HStack(spacing: Theme.spacing8) {
-                    ScanAdvisorFooterButton(
+                    PanelFooterButton(
                         icon: "bubble.left",
                         title: "继续对话",
                         action: { onAskAboutFinding(inspectedFinding) }
                     )
 
-                    ScanAdvisorFooterButton(
+                    PanelFooterButton(
                         icon: isInspectedFindingCleaned ? "checkmark" : "trash",
                         title: isInspectedFindingCleaned ? "已清理" : "清理此项",
                         isPrimary: !isInspectedFindingCleaned,
@@ -267,20 +267,20 @@ struct ScanAdvisorStrip: View {
             } else {
                 switch state {
                 case .ready:
-                    ScanAdvisorFooterButton(
+                    PanelFooterButton(
                         icon: "bubble.left",
                         title: "继续对话",
                         action: onContinueInAdvisor
                     )
                     .help("带着本次扫描结果前往智能顾问深入对话")
                 case .unconfigured:
-                    ScanAdvisorFooterButton(
+                    PanelFooterButton(
                         icon: "slider.horizontal.3",
                         title: "去配置模型",
                         action: onOpenProviders
                     )
                 case .failed:
-                    ScanAdvisorFooterButton(
+                    PanelFooterButton(
                         icon: "arrow.clockwise",
                         title: "重试分析",
                         action: onRetry
@@ -334,64 +334,5 @@ private struct ScanAdvisorStrategyRow: View {
         .onReliableHover(perform: onHoverChanged)
         .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: isActive)
         .accessibilityAddTraits(isActive ? .isSelected : [])
-    }
-}
-
-/// 检视栏底部按钮：支持主操作（海盐青实底）与次级操作（暖白微边圆角矩形）。
-private struct ScanAdvisorFooterButton: View {
-    private static let buttonHeight: CGFloat = 34
-    private static let cornerRadius: CGFloat = Theme.spacing8
-
-    let icon: String
-    let title: String
-    var isPrimary = false
-    let action: () -> Void
-
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-        let activeHover = isHovered && isEnabled
-
-        Button(action: action) {
-            HStack(spacing: Theme.spacing4) {
-                Image(systemName: icon)
-                    .font(Theme.fontCaption)
-                    .foregroundStyle(
-                        isPrimary
-                            ? Theme.onAccent
-                            : (activeHover ? Theme.textPrimary : Theme.textSecondary)
-                    )
-                Text(title)
-                    .font(Theme.fontCaption)
-                    .fontWeight(isPrimary ? .medium : .regular)
-                    .foregroundStyle(isPrimary ? Theme.onAccent : Theme.textPrimary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: Self.buttonHeight)
-            .background(
-                isPrimary
-                    ? (activeHover ? Theme.accent.opacity(Theme.buttonHoverOpacity) : Theme.accent)
-                    : (activeHover ? Theme.surfaceRaised : Theme.surfaceSubtle),
-                in: shape
-            )
-            .overlay {
-                if !isPrimary {
-                    shape.strokeBorder(
-                        Theme.cardBorder(for: contrast, isHovered: activeHover),
-                        lineWidth: Theme.hairlineWidth
-                    )
-                }
-            }
-            .contentShape(shape)
-        }
-        .buttonStyle(PressedOpacityButtonStyle())
-        .opacity(isEnabled ? 1 : Theme.disabledOpacity)
-        .onReliableHover { isHovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: Theme.transitionDuration), value: activeHover)
     }
 }

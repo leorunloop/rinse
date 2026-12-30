@@ -2,7 +2,7 @@ import AppKit
 import RinseContract
 import SwiftUI
 
-/// 右卡内部连续关联清单：浅纸分组条 + 发丝线表格行，不再套小卡片。
+/// 右卡内部连续关联清单：单条应用本体直接折叠为一行，其余分组为浅纸分组条 + 三态选择圈。
 struct UninstallGroupList: View {
     let model: UninstallModel
     let plan: UninstallPlanReport
@@ -27,20 +27,45 @@ struct UninstallGroupList: View {
                 groupSection(group)
             }
         }
+        .padding(.bottom, Theme.spacing16)
         .onReliableHover { inside in
             if !inside { hoveredItemID = nil }
         }
     }
 
-    private func groupSection(_ group: (category: UninstallCategory, items: [UninstallItem])) -> some View {
-        let allChecked =
-            !group.items.isEmpty
-            && group.items.allSatisfy { model.checkedItemIDs.contains($0.id) }
+    @ViewBuilder private func groupSection(
+        _ group: (category: UninstallCategory, items: [UninstallItem])
+    ) -> some View {
+        if group.category == .appBundle, group.items.count == 1, let single = group.items.first {
+            UninstallItemRow(
+                item: single,
+                inlineBadge: "应用本体",
+                checked: model.checkedItemIDs.contains(single.id),
+                isHovered: hoveredItemID == single.id,
+                onHoverChanged: { hoveredItemID.updateHover(single.id, isHovered: $0) },
+                onToggle: { model.toggleItem(single.id) }
+            )
+            .padding(.vertical, Theme.spacing4)
+        } else {
+            collapsibleGroupSection(group)
+        }
+    }
+
+    private func collapsibleGroupSection(
+        _ group: (category: UninstallCategory, items: [UninstallItem])
+    ) -> some View {
+        let checkedCount = group.items.count { model.checkedItemIDs.contains($0.id) }
+        let allChecked = !group.items.isEmpty && checkedCount == group.items.count
+        let isIndeterminate = checkedCount > 0 && checkedCount < group.items.count
         let expanded = !collapsed.contains(group.category)
         let bytes = group.items.reduce(0) { $0 + $1.bytes }
         return VStack(spacing: 0) {
             HStack(spacing: Theme.spacing8) {
-                checkButton(checked: allChecked, label: "全选\(group.category.uninstallLabel)") {
+                SelectionCircleButton(
+                    isSelected: allChecked,
+                    isIndeterminate: isIndeterminate,
+                    accessibilityLabel: "全选\(group.category.uninstallLabel)"
+                ) {
                     model.setCategory(group.category, checked: !allChecked)
                 }
                 .disabled(group.items.isEmpty)
@@ -112,19 +137,12 @@ struct UninstallGroupList: View {
                 .accessibilityHidden(true)
         }
     }
-
-    private func checkButton(
-        checked: Bool,
-        label: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        SelectionCircleButton(isSelected: checked, accessibilityLabel: label, action: action)
-    }
 }
 
 /// 单条关联项：无行间分割线，悬停浮出内缩圆角浅纸底，右侧保留固定访达槽位避免数字抖动。
 private struct UninstallItemRow: View {
     let item: UninstallItem
+    var inlineBadge: String? = nil
     let checked: Bool
     let isHovered: Bool
     let onHoverChanged: (Bool) -> Void
@@ -151,6 +169,14 @@ private struct UninstallItemRow: View {
                         .font(Theme.fontBodyMedium)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
+                    if let inlineBadge {
+                        StatusBadge(
+                            title: inlineBadge,
+                            foreground: Theme.textSecondary,
+                            background: Theme.surfaceRaised,
+                            horizontalPadding: Theme.spacing6
+                        )
+                    }
                     if item.confidence == .heuristic {
                         StatusBadge(
                             title: "弱关联",

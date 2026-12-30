@@ -6,6 +6,7 @@ import SwiftUI
 struct UninstallDetailView: View {
     let model: UninstallModel
     let onRequestIntent: (UninstallIntent) -> Void
+    var onOpenFullDiskAccess: (() -> Void)? = nil
 
     @Environment(\.colorSchemeContrast) private var contrast
     private static let heroIconSize: CGFloat = 48
@@ -72,11 +73,32 @@ struct UninstallDetailView: View {
     private func planContent(_ plan: UninstallPlanReport) -> some View {
         VStack(spacing: 0) {
             hero(plan)
+            updateBanner(plan)
             ScrollView {
                 UninstallGroupList(model: model, plan: plan)
             }
             .id(plan.app.id)
             .scrollIndicators(.never)
+            .bottomFadeOverlay()
+        }
+    }
+
+    /// 选中应用有可见更新时，在 Hero 与关联文件之间给一条轻量引导，不影响卸载勾选。
+    @ViewBuilder private func updateBanner(_ plan: UninstallPlanReport) -> some View {
+        if let update = model.softwareUpdates.availableUpdate(for: plan.app.bundleID) {
+            NoticeBox(
+                tone: .info,
+                icon: "arrow.down.circle",
+                title: "发现新版本 v\(update.targetVersion)",
+                detail: "先更新到最新版本，再决定是否卸载；更新不会改动你的个人数据。"
+            ) {
+                Button("前往更新") {
+                    model.openSoftwareUpdate(for: update.id)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+            }
+            .padding(.horizontal, Theme.spacing20)
+            .padding(.bottom, Theme.spacing12)
         }
     }
 
@@ -130,8 +152,9 @@ struct UninstallDetailView: View {
             .padding(.horizontal, Theme.spacing20)
             .padding(.vertical, Theme.spacing16)
 
-            if !statusItems(plan).isEmpty {
-                statusStrip(statusItems(plan))
+            let items = statusItems(plan)
+            if !items.isEmpty {
+                statusStrip(items)
                     .padding(.horizontal, Theme.spacing20)
                     .padding(.bottom, Theme.spacing12)
             }
@@ -140,43 +163,73 @@ struct UninstallDetailView: View {
         }
     }
 
-    private func statusItems(_ plan: UninstallPlanReport) -> [(icon: String, text: String)] {
-        var items: [(String, String)] = []
+    private struct StatusItem {
+        enum Action {
+            case openFullDiskAccess
+        }
+
+        let icon: String
+        let text: String
+        var action: Action? = nil
+    }
+
+    private func statusItems(_ plan: UninstallPlanReport) -> [StatusItem] {
+        var items: [StatusItem] = []
         if !plan.runningProcesses.isEmpty {
             items.append(
-                (
-                    "bolt.horizontal",
-                    "正在运行：\(plan.runningProcesses.map(\.name).joined(separator: "、"))；卸载前将请求退出。"
+                StatusItem(
+                    icon: "bolt.horizontal",
+                    text: "正在运行：\(plan.runningProcesses.map(\.name).joined(separator: "、"))；卸载前将请求退出。"
                 )
             )
         }
         if case .homebrewCask = plan.app.source {
-            items.append(("shippingbox", "由 Homebrew Cask 管理；卸载后不会自动执行 brew uninstall。"))
+            items.append(StatusItem(icon: "shippingbox", text: "由 Homebrew Cask 管理；卸载后不会自动执行 brew uninstall。"))
         }
         if plan.app.hasOfficialUninstaller {
-            items.append(("wand.and.stars", "检测到官方卸载器；Rinse 将按扫描清单逐项移入废纸篓。"))
+            items.append(StatusItem(icon: "wand.and.stars", text: "检测到官方卸载器；Rinse 将按扫描清单逐项移入废纸篓。"))
         }
         if plan.app.hasSystemExtension {
-            items.append(("puzzlepiece.extension", "包含系统扩展，可能需要重新启动相关应用。"))
+            items.append(StatusItem(icon: "puzzlepiece.extension", text: "包含系统扩展，可能需要重新启动相关应用。"))
         }
-        items.append(contentsOf: plan.notes.map { ("info.circle", $0) })
+        for note in plan.notes {
+            if note.contains("完全磁盘访问") {
+                items.append(
+                    StatusItem(
+                        icon: "info.circle",
+                        text: "未开启完全磁盘访问，部分目录大小暂显示为 0 B",
+                        action: onOpenFullDiskAccess == nil ? nil : .openFullDiskAccess
+                    )
+                )
+            } else {
+                items.append(StatusItem(icon: "info.circle", text: note))
+            }
+        }
         return items
     }
 
-    private func statusStrip(_ items: [(icon: String, text: String)]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.spacing4) {
+    private func statusStrip(_ items: [StatusItem]) -> some View {
+        VStack(alignment: .leading, spacing: Theme.spacing6) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                HStack(alignment: .top, spacing: Theme.spacing6) {
+                HStack(alignment: .center, spacing: Theme.spacing6) {
                     Image(systemName: item.icon)
                         .font(Theme.fontInlineIcon)
                         .foregroundStyle(Theme.textTertiary(for: contrast))
                     Text(item.text)
                         .font(Theme.fontCaption)
                         .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: Theme.spacing8)
+                    if item.action == .openFullDiskAccess, let onOpenFullDiskAccess {
+                        Button("前往开启", action: onOpenFullDiskAccess)
+                            .buttonStyle(
+                                TintedPillButtonStyle(tint: Theme.textSecondary, background: Theme.surfaceRaised))
+                    }
                 }
             }
         }
-        .padding(Theme.spacing12)
+        .padding(.horizontal, Theme.spacing12)
+        .padding(.vertical, Theme.spacing8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surfaceSubtle, in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
     }
@@ -194,7 +247,7 @@ struct UninstallDetailView: View {
                 Button("彻底卸载") {
                     onRequestIntent(.fullUninstall)
                 }
-                .buttonStyle(PrimaryButtonStyle())
+                .buttonStyle(PrimaryButtonStyle(tint: Theme.danger))
                 .disabled(model.checkedItems.isEmpty || model.isBusy)
             }
             .padding(.horizontal, Theme.spacing20)

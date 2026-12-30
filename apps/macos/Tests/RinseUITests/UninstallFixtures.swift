@@ -68,6 +68,21 @@ enum UninstallFixtures {
         return decodeUnversioned([InstalledApp].self, from: json)
     }
 
+    static func app(for name: String, source: AppSource) -> InstalledApp {
+        let sourceJSON: String =
+            switch source {
+            case .appStore: "\"app_store\""
+            case .homebrewCask(let cask): "{\"homebrew_cask\":{\"cask_name\":\"\(cask)\"}}"
+            case .direct, .unknown: "\"\(source == .direct ? "direct" : "unknown")\""
+            }
+        let json = """
+            {"name":"\(name)","bundle_id":"com.example.\(name)","version":"1.0",
+             "path":"/Applications/\(name).app","bundle_bytes":1000,"source":\(sourceJSON),
+             "last_used_unix":null,"has_official_uninstaller":false,"has_system_extension":false}
+            """
+        return decodeUnversioned(InstalledApp.self, from: json)
+    }
+
     static var plan: UninstallPlanReport {
         let json = """
             {

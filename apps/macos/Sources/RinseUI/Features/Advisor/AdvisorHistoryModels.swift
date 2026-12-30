@@ -64,26 +64,14 @@ package protocol AdvisorHistoryStore: Sendable {
 /// 本地会话历史 JSON 存储：落在 `$HOME/Library/Application Support/Rinse/advisor-history.json`。
 package struct FileAdvisorHistoryStore: AdvisorHistoryStore {
     package static let maxSessions = 30
-    private let fileURL: URL
+    private let fileURL: URL?
 
     package init(fileURL: URL? = nil) {
-        if let fileURL {
-            self.fileURL = fileURL
-        } else {
-            let support =
-                FileManager.default.urls(
-                    for: .applicationSupportDirectory,
-                    in: .userDomainMask
-                ).first ?? FileManager.default.homeDirectoryForCurrentUser
-            self.fileURL =
-                support
-                .appendingPathComponent("Rinse", isDirectory: true)
-                .appendingPathComponent("advisor-history.json", isDirectory: false)
-        }
+        self.fileURL = fileURL ?? AppSupportStore.fileURL(named: "advisor-history.json")
     }
 
     package func load() -> [AdvisorConversationSession] {
-        guard let data = try? Data(contentsOf: fileURL) else { return [] }
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let decoded = try? decoder.decode([AdvisorConversationSession].self, from: data) else {
@@ -93,13 +81,12 @@ package struct FileAdvisorHistoryStore: AdvisorHistoryStore {
     }
 
     package func save(_ sessions: [AdvisorConversationSession]) throws {
+        guard let fileURL else { return }
         let trimmed = Array(sessions.sorted { $0.updatedAt > $1.updatedAt }.prefix(Self.maxSessions))
-        let directory = fileURL.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(trimmed)
-        try data.write(to: fileURL, options: [.atomic])
+        try AppSupportStore.writeAtomic(data, to: fileURL)
     }
 }

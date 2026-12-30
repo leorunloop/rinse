@@ -44,7 +44,6 @@ package final class AppUpdateModel {
 
     private enum PreferenceKey {
         static let lastAutoCheckAt = "rinse.update.lastAutoCheckAt"
-        static let lastNotifiedTag = "rinse.update.lastNotifiedTag"
     }
 
     package private(set) var state: State = .idle
@@ -70,6 +69,7 @@ package final class AppUpdateModel {
     @ObservationIgnored private var activeInstallTask: Task<Void, Never>?
     @ObservationIgnored private var isAutoChecking = false
     @ObservationIgnored private var isDownloadCancelled = false
+    @ObservationIgnored private var dismissedToastTag: String?
 
     package init(
         checker: any AppUpdateChecking = GitHubUpdateService(),
@@ -120,8 +120,11 @@ package final class AppUpdateModel {
         }
     }
 
-    /// 关闭新版本顶部轻提示。
+    /// 关闭新版本顶部轻提示；当前会话不再重复弹出同版本，但保留左上角品牌徽标。
     package func dismissUpdateToast() {
+        if let tag = pendingToastRelease?.tagName {
+            dismissedToastTag = tag
+        }
         pendingToastRelease = nil
     }
 
@@ -165,7 +168,7 @@ package final class AppUpdateModel {
         guard !isBusy, !isAutoChecking else { return }
         let currentTimestamp = now().timeIntervalSince1970
         let lastCheckedAt = userDefaults.double(forKey: PreferenceKey.lastAutoCheckAt)
-        if lastCheckedAt > 0, currentTimestamp - lastCheckedAt < autoCheckIntervalSeconds {
+        if state != .idle, lastCheckedAt > 0, currentTimestamp - lastCheckedAt < autoCheckIntervalSeconds {
             return
         }
         let currentVersion = currentVersionProvider()
@@ -255,10 +258,7 @@ package final class AppUpdateModel {
         }
         if latestSemVer > currentSemVer {
             state = .available(info)
-            if isSilent, !isPresentingSheet,
-                userDefaults.string(forKey: PreferenceKey.lastNotifiedTag) != info.tagName
-            {
-                userDefaults.set(info.tagName, forKey: PreferenceKey.lastNotifiedTag)
+            if isSilent, !isPresentingSheet, dismissedToastTag != info.tagName {
                 pendingToastRelease = info
             }
         } else {
@@ -429,7 +429,7 @@ package final class AppUpdateModel {
     private func markCurrentAvailableReleaseNotified() {
         switch state {
         case .available(let info), .downloaded(let info, _):
-            userDefaults.set(info.tagName, forKey: PreferenceKey.lastNotifiedTag)
+            dismissedToastTag = info.tagName
         default:
             break
         }

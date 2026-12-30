@@ -133,18 +133,7 @@ enum ScanDeltaStore {
     }
 
     private static var defaultStoreURL: URL? {
-        guard
-            let appSupport = FileManager.default.urls(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask
-            ).first
-        else {
-            return nil
-        }
-        return
-            appSupport
-            .appendingPathComponent("Rinse", isDirectory: true)
-            .appendingPathComponent("scan-delta-baseline.json")
+        AppSupportStore.fileURL(named: "scan-delta-baseline.json")
     }
 
     private static func loadHistory(from url: URL?) -> StoredHistory {
@@ -158,10 +147,7 @@ enum ScanDeltaStore {
     }
 
     private static func saveHistory(_ history: StoredHistory, to url: URL?) {
-        guard let url else { return }
-        let dir = url.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(history) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let url, let data = try? JSONEncoder().encode(history) else { return }
+        try? AppSupportStore.writeAtomic(data, to: url)
     }
 }

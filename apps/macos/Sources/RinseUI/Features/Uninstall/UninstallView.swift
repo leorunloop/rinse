@@ -2,7 +2,7 @@ import RinseContract
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 软件卸载页：顶栏三段胶囊、双模式入口、拖入扫描、Master-Detail 与结果页。
+/// 应用页：主视图为纯粹双栏，软件更新/孤立残留从左卡底栏 Push 进入，与卸载结果共用导航栈。
 struct UninstallView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: AppModel
@@ -23,23 +23,18 @@ struct UninstallView: View {
                 uninstall: uninstall,
                 isFullScreen: isFullScreen,
                 isResult: isShowingResult,
+                isPushed: isPushed,
                 resultTitle: headerTitle,
                 isBusy: uninstall.isBusy,
                 mode: uninstall.mode,
-                onBack: { uninstall.dismissExecutionResult() },
-                onRefresh: {
-                    if uninstall.mode == .installedApps {
-                        Task { await uninstall.reloadInstalledApps() }
-                    } else {
-                        Task { await uninstall.orphans.scan() }
-                    }
-                }
+                onBack: handleBack,
+                onRefresh: refreshCurrentMode
             )
-            NavigationPushStage(isPushed: isShowingResult) {
+            NavigationPushStage(isPushed: isPushed) {
                 browseContent
                     .pageContentFrame()
             } detail: {
-                resultContent
+                pushedContent
                     .pageContentFrame()
             }
         }
@@ -82,18 +77,33 @@ struct UninstallView: View {
         }
     }
 
+    private var isPushed: Bool {
+        isShowingResult || uninstall.mode != .installedApps
+    }
+
     private var headerTitle: String {
-        switch uninstall.executePhase {
-        case .executing(.fullUninstall): "正在彻底卸载"
-        case .executing(.resetDataOnly): "正在重置数据"
-        case .executing(.orphanCleanup): "正在清理残留"
-        case .rollingBack: "正在撤销卸载"
-        default: "卸载结果"
+        if isShowingResult {
+            switch uninstall.executePhase {
+            case .executing(.fullUninstall): return "正在彻底卸载"
+            case .executing(.resetDataOnly): return "正在重置数据"
+            case .executing(.orphanCleanup): return "正在清理残留"
+            case .rollingBack: return "正在撤销卸载"
+            default: return "卸载结果"
+            }
+        }
+        return "应用"
+    }
+
+    private func handleBack() {
+        if isShowingResult {
+            uninstall.dismissExecutionResult()
+        } else {
+            uninstall.mode = .installedApps
         }
     }
 
     private var browseContent: some View {
-        VStack(spacing: Theme.spacing12) {
+        VStack(spacing: Theme.spacing8) {
             if let dropError = uninstall.dropError {
                 NoticeBox(tone: .caution, icon: "info.circle", detail: dropError, showsBorder: false) {
                     Button {
@@ -105,39 +115,51 @@ struct UninstallView: View {
                     .accessibilityLabel("关闭提示")
                 }
             }
-            modeBar
-            if uninstall.mode == .installedApps {
-                installedContent
-            } else {
+            HStack(alignment: .top, spacing: Theme.cardGap) {
+                InstalledAppListView(model: uninstall)
+                UninstallDetailView(
+                    model: uninstall,
+                    onRequestIntent: { intent in
+                        pendingIntent = intent
+                        forceQuitProcesses = false
+                        isShowingConfirm = true
+                    },
+                    onOpenFullDiskAccess: { model.openFullDiskAccessSettings() }
+                )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private var pushedContent: some View {
+        if isShowingResult {
+            resultContent
+        } else {
+            switch uninstall.mode {
+            case .updates:
+                SoftwareUpdateView(
+                    softwareUpdates: uninstall.softwareUpdates,
+                    installedApps: uninstall.installedApps
+                )
+            case .orphans:
                 OrphanResiduesView(orphans: uninstall.orphans) {
                     isShowingOrphanConfirm = true
                 }
+            case .installedApps:
+                EmptyView()
             }
         }
     }
 
-    private var modeBar: some View {
-        HStack(spacing: Theme.spacing12) {
-            SegmentedPillControl(
-                options: [UninstallMode.installedApps, .orphans],
-                selection: uninstall.mode,
-                title: { $0 == .installedApps ? "已安装应用" : "孤立残留" },
-                onSelect: { uninstall.mode = $0 }
-            )
-            Spacer()
+    private func refreshCurrentMode() {
+        switch uninstall.mode {
+        case .installedApps:
+            Task { await uninstall.reloadInstalledApps() }
+        case .updates:
+            Task { await uninstall.softwareUpdates.checkForUpdates(apps: uninstall.installedApps) }
+        case .orphans:
+            Task { await uninstall.orphans.scan() }
         }
-    }
-
-    private var installedContent: some View {
-        HStack(alignment: .top, spacing: Theme.cardGap) {
-            InstalledAppListView(model: uninstall)
-            UninstallDetailView(model: uninstall) { intent in
-                pendingIntent = intent
-                forceQuitProcesses = false
-                isShowingConfirm = true
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder private var resultContent: some View {
@@ -246,20 +268,37 @@ struct UninstallView: View {
     }
 }
 
-/// 卸载页统一顶栏：一级态居中胶囊；结果页隐藏胶囊并显示返回。
+/// 应用页统一顶栏：主态居中胶囊；推入态（软件更新 / 孤立残留 / 结果页）左上显示 `< 应用` 或结果标题。
 private struct UninstallHeaderBar: View {
     let uninstall: UninstallModel
     let isFullScreen: Bool
     let isResult: Bool
+    let isPushed: Bool
     let resultTitle: String
     let isBusy: Bool
     let mode: UninstallMode
     let onBack: () -> Void
     let onRefresh: () -> Void
 
+    private var refreshLabel: String {
+        switch mode {
+        case .installedApps: "刷新应用列表"
+        case .updates: "检查更新"
+        case .orphans: "重新扫描孤立残留"
+        }
+    }
+
+    private var isRefreshDisabled: Bool {
+        switch mode {
+        case .installedApps: uninstall.appsPhase == .loading
+        case .updates: uninstall.softwareUpdates.isChecking
+        case .orphans: uninstall.orphans.scanPhase == .scanning
+        }
+    }
+
     var body: some View {
         HStack(spacing: Theme.spacing4) {
-            if isResult {
+            if isPushed {
                 ChromeBackButton(title: resultTitle, action: onBack)
                     .help(isBusy ? "正在处理，请稍候" : "返回应用列表 (Esc)")
                     .accessibilityLabel("返回应用列表")
@@ -274,13 +313,9 @@ private struct UninstallHeaderBar: View {
                         .font(Theme.fontCaption)
                 }
                 .buttonStyle(ChromeGhostIconButtonStyle())
-                .help(mode == .installedApps ? "刷新应用列表" : "重新扫描孤立残留")
-                .accessibilityLabel(mode == .installedApps ? "刷新应用列表" : "重新扫描孤立残留")
-                .disabled(
-                    mode == .installedApps
-                        ? uninstall.appsPhase == .loading
-                        : uninstall.orphans.scanPhase == .scanning
-                )
+                .help(refreshLabel)
+                .accessibilityLabel(refreshLabel)
+                .disabled(isRefreshDisabled)
             }
         }
         .pageHeaderChrome(isFullScreen: isFullScreen)

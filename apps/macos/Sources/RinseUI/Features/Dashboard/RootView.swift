@@ -134,7 +134,7 @@ package struct RootView: View {
             tone: .success,
             message: "发现新版本 \(release.latestVersion)",
             actionLabel: "查看更新",
-            autoDismissSeconds: Theme.toastSuccessDurationSeconds
+            autoDismissSeconds: nil
         )
     }
 

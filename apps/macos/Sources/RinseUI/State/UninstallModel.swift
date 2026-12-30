@@ -2,10 +2,12 @@ import Foundation
 import Observation
 import RinseContract
 
-/// 卸载页的两种模式。
+/// 应用页的三种模式。
 package enum UninstallMode: Equatable, Sendable {
     /// 已安装应用。
     case installedApps
+    /// 软件更新。
+    case updates
     /// 孤立残留分组审阅。
     case orphans
 }
@@ -90,6 +92,8 @@ package final class UninstallModel {
     package var mode: UninstallMode = .installedApps
     /// 孤立残留状态机。
     package let orphans: OrphanModel
+    /// 第三方应用更新状态机；与 Rinse 自更新隔离。
+    package let softwareUpdates: SoftwareUpdateModel
     /// 孤立残留组数。
     package var orphanGroupCount: Int { orphans.groups.count }
     /// 应用列表状态。
@@ -128,12 +132,17 @@ package final class UninstallModel {
     package init(
         engine: any RinseEngine,
         system: any UninstallSystemService,
-        home: @escaping @Sendable () async throws -> String
+        home: @escaping @Sendable () async throws -> String,
+        softwareUpdates: SoftwareUpdateModel? = nil
     ) {
         self.engine = engine
         self.system = system
         self.home = home
+        self.softwareUpdates = softwareUpdates ?? SoftwareUpdateModel()
         orphans = OrphanModel(engine: engine, home: home)
+        self.softwareUpdates.onUpgraded = { [weak self] in
+            await self?.reloadInstalledApps()
+        }
     }
 
     /// 当前扫描报告。
@@ -212,6 +221,12 @@ package final class UninstallModel {
     package func reloadInstalledApps() async {
         appsPhase = .idle
         await loadInstalledApps(selectFirst: false)
+    }
+
+    /// 从详情页跳到「软件更新」并定位该条更新。
+    package func openSoftwareUpdate(for itemID: String) {
+        softwareUpdates.focus(itemID: itemID)
+        mode = .updates
     }
 
     /// 选择应用并立即只读扫描。
